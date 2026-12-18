@@ -72,3 +72,9 @@ test('prototype-named words never throw', () => {
   const r = autoBroll(edit([shot('s', 3, 6, 'constructor toString __proto__ hasOwnProperty client')]), rows);
   assert.equal(r.placements[0].rowId, 'b');
 });
+
+test('R46: a shot carrying an MG (stat/list/word lockup) gets no auto B-roll; a plain shot does', () => {
+  const mgShot = { ...shot('m', 4, 8, 'client handshake'), mg: { kind: 'stat', text: '10%' } } as unknown as Shot;
+  const r = autoBroll(edit([mgShot, shot('p', 9, 12, 'client handshake')]), rows);
+  assert.deepEqual(r.placements.map((p) => p.shotKey), ['p']);
+});

@@ -38,7 +38,7 @@ export function runAiEdit(p: Project, c: AiChoices, rows: (LibRow & { fields: Na
   let tl = defaultTimeline(edit, q);
   if (c.broll) tl = placeAuto(tl, autoBroll(edit, rows, { aspect: c.aspect }).placements, rows);
   if (c.creative) tl = withCreative(tl, creativeItems(edit, q.seed, c.face));
-  return commitTimeline(q, carryAudio(p.timeline, tl, soundOf(q.sound).sfx, edit.duration));
+  return commitTimeline(q, carryAudio(p.timeline, tl, edit.duration));
 }
 
 /**
@@ -46,10 +46,10 @@ export function runAiEdit(p: Project, c: AiChoices, rows: (LibRow & { fields: Na
  * timeline: live tracks onto its first live track of the kind, a muted track as a muted copy (it stays silent).
  * A "+" bed spans the new edit; a built-in effect the new auto SFX list plays again is dropped (it would double).
  */
-function carryAudio(old: Timeline | undefined, tl: Timeline, sfx: readonly string[], dur: number): Timeline {
+function carryAudio(old: Timeline | undefined, tl: Timeline, dur: number): Timeline {
   for (const t of old?.tracks ?? []) {
     if (t.kind !== 'music' && t.kind !== 'sfx' && t.kind !== 'audio') continue;
-    const hand = t.items.filter((i) => i.props.auto !== true && !(t.kind === 'sfx' && i.asset?.kind === 'gen' && sfx.includes(i.asset.id)))
+    const hand = t.items.filter((i) => i.props.auto !== true && !(t.kind === 'sfx' && i.props.sfx))
       .map((i) => (i.props.bed === true ? { ...i, end: dur } : i));
     if (hand.length) tl = t.muted ? { ...tl, tracks: [...tl.tracks, { ...t, items: hand }] } : liveTrack(tl, t.kind, hand);
   }

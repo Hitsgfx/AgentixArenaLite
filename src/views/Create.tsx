@@ -885,7 +885,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="ed-main">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={openShot} hideShotStrip={!!tlShown} />
+          onShot={openShot} hideShotStrip={!!tlShown} active={active && !tplOpen} />
         {tlShown && <TimelineEditor active={active && !tplOpen} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
           onShot={openShot}
           onSelect={(ids) => {

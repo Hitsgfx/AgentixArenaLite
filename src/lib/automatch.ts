@@ -48,7 +48,7 @@ export function autoBroll(
   const minShot = o.minShot ?? 1.5, want = o.aspect && ORI[o.aspect];
   const used = new Set<string>(), placements: Placement[] = [];
   for (const sh of edit.shots) {
-    if (sh.mg?.kind === 'hook' || sh.outE - sh.outS < minShot) continue;
+    if (sh.mg || sh.outE - sh.outS < minShot) continue;
     const words = `${sh.text} ${sh.kw}`.split(/[^A-Za-z0-9']+/).filter(Boolean);
     let best: Row | undefined, bs = 0;
     for (const r of pool) {

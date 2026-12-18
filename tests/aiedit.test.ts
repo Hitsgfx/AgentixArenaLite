@@ -113,3 +113,12 @@ test('I3: a carried built-in effect the new auto SFX also plays is dropped (no d
   assert.equal(a.muted, true);
   assert.deepEqual(a.items.map((i) => i.id), ['a1']);
 });
+
+test("R45: a built-in SFX the user added with '+' (gen asset, no props.sfx) survives a re-run", async () => {
+  const { addSfx } = await import('../src/lib/musicadd.ts');
+  const p0 = runAiEdit(proj(), pick({ cuts: false }), []);
+  const p1 = { ...p0, timeline: addSfx(p0.timeline!, { kind: 'gen', id: 'whoosh' }, 1.0, 0.5, 5, { name: 'Whoosh' }) };
+  const p2 = runAiEdit(p1, pick({ cuts: false }), []);
+  const hand = p2.timeline!.tracks.filter((t) => t.kind === 'sfx').flatMap((t) => t.items).filter((i) => i.props.auto !== true);
+  assert.equal(hand.length, 1);
+});

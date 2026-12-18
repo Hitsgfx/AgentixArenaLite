@@ -27,11 +27,13 @@ interface Props {
   onShot?: (key: string) => void;
   /** The timeline editor is mounted below: hide the named shot strip (R33). */
   hideShotStrip?: boolean;
+  /** Space plays only while the Editor tab is in front and no dialog is open (the hidden editor stays mounted). */
+  active?: boolean;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip }: Props) {
+export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip, active = true }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -168,7 +170,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (e.code === 'Space' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') { e.preventDefault(); toggle(); }
+      if (active && e.code === 'Space' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') { e.preventDefault(); toggle(); }
       if (e.code === 'Escape') onSelect(null);
     };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
