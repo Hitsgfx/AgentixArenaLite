@@ -56,7 +56,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
                 <option value="">Auto · {LAYOUT_NAMES[s.auto]}</option>
                 {LAYOUTS.map((l) => <option key={l} value={l} disabled={l === 'broll' && !brolls.length}>{LAYOUT_NAMES[l]}{l === 'broll' && !brolls.length ? ' (add clips first)' : !cutout && CUT[l] ? ` (${CUT[l]})` : ''}</option>)}
               </select>
-              {(e.layout || e.text || e.card || e.broll) && <button className="ibtn" title="Back to auto" onClick={() => onEdit(s.key, null)}><Icon name="reset" size={14} /></button>}
+              {(e.layout || e.text || e.card || e.broll || e.mg === null) && <button className="ibtn" title="Back to auto" onClick={() => onEdit(s.key, null)}><Icon name="reset" size={14} /></button>}
             </div>
             <div className="shot-b">
               <span className="shot-say">“{s.text.length > 90 ? s.text.slice(0, 88) + '…' : s.text}”</span>

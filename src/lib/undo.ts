@@ -1,0 +1,74 @@
+// Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
+import { buildEdit, type Edit, type ShotEdit } from './style.ts';
+import { timelineSegs, shotEditsOf, capsFromTimeline, type Timeline } from './tracks.ts';
+import type { Project } from './db.ts';
+import type { Pack } from './packs.ts';
+import type { HookStyle } from './looks.ts';
+
+const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas'] as const;
+type LookKey = (typeof LOOK)[number];
+/**
+ * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
+ * change needs them back. Set only when there is no timeline (the timeline holds its own).
+ */
+export interface Snap { timeline?: Timeline; shotEdits?: Record<string, ShotEdit>; look: Pick<Project, LookKey> }
+
+export function createUndo(cap = 100) {
+  const back: Snap[] = [], fwd: Snap[] = [];
+  return {
+    push(s: Snap) { back.push(s); if (back.length > cap) back.shift(); fwd.length = 0; },
+    undo(cur: Snap): Snap | null { const s = back.pop(); if (!s) return null; fwd.push(cur); return s; },
+    redo(cur: Snap): Snap | null { const s = fwd.pop(); if (!s) return null; back.push(cur); return s; },
+    canUndo: () => back.length > 0,
+    canRedo: () => fwd.length > 0,
+  };
+}
+
+/** Saves tl on the project; p.shotEdits is cleared because the timeline now holds them. */
+export function commitTimeline(p: Project, tl: Timeline): Project {
+  return { ...p, timeline: tl, shotEdits: {} };
+}
+
+export function snapOf(p: Project): Snap {
+  const look = Object.fromEntries(LOOK.map((k) => [k, p[k]])) as Snap['look'];
+  return p.timeline ? { timeline: p.timeline, look } : { shotEdits: p.shotEdits, look };
+}
+
+export function applySnap(p: Project, s: Snap): Project {
+  return { ...p, ...s.look, timeline: s.timeline, shotEdits: s.timeline ? {} : s.shotEdits ?? {} };
+}
+
+/** Which undoable fields differ by reference: the look keys, then timeline, then shotEdits. */
+export function changedKeys(a: Project, b: Project): string[] {
+  return [...LOOK, 'timeline', 'shotEdits'].filter((k) => a[k as LookKey] !== b[k as LookKey]);
+}
+
+/** One shot's override set or cleared (null = back to auto). null values (mg: null, broll: null) are real overrides. */
+export function patchShotEdits(cur: Record<string, ShotEdit>, key: string, patch: ShotEdit | null): Record<string, ShotEdit> {
+  const next = { ...cur };
+  if (patch && Object.values(patch).some((v) => v !== undefined)) next[key] = patch; else delete next[key];
+  return next;
+}
+
+/** A shot-edits change: into the saved timeline when there is one (through commitTimeline), else into p.shotEdits as before. */
+export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => Record<string, ShotEdit>): Partial<Project> {
+  return p.timeline ? commitTimeline(p, { ...p.timeline, shotEdits: f(p.timeline.shotEdits) }) : { shotEdits: f(p.shotEdits ?? {}) };
+}
+
+/** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits and its hand captions. */
+export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
+  const base = { cutout: p.cutout !== false, hook: o.hook };
+  const tl = p.timeline;
+  if (!tl) return buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base });
+  const segs = timelineSegs(tl);
+  const auto = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: tl.shotEdits });
+  const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: shotEditsOf(tl, auto) });
+  return { ...e, caps: capsFromTimeline(tl, e.segs) ?? e.caps };
+}
+
+/** Focus is in a text field, so Cmd/Ctrl+Z belongs to it. Sliders, colour pickers and buttons don't count. */
+export function isTypingTarget(el: { tagName?: string; type?: string; isContentEditable?: boolean } | null): boolean {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && !/^(range|color|checkbox|radio|button|submit|reset|file|image)$/.test(el.type ?? 'text');
+}

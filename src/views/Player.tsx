@@ -8,6 +8,8 @@ import { resolveText, type Hit, type LayerId } from '../lib/text';
 import { loadSegmenter } from '../lib/segment';
 import { load3D } from '../lib/three3d';
 import { BrollPreview, type BrollAsset } from '../lib/broll';
+import { drawOverlays, itemsAt } from '../lib/overlay';
+import type { Timeline } from '../lib/tracks';
 import { audioCtx } from '../lib/sound';
 import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt, movedPast, blockLabel } from '../lib/timeline';
 
@@ -16,7 +18,7 @@ export { LAYOUT_NAMES, LAYOUT_COLORS };
 type Look = Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
 interface Props {
   url: string; edit: Edit; pack: Pack; W: number; H: number; face: Face; captions: boolean; look: Look;
-  brolls: BrollAsset[]; sel: LayerId | null; onSelect: (l: LayerId | null) => void; onMove: (l: LayerId, x: number, y: number) => void;
+  brolls: BrollAsset[]; timeline?: Timeline; sel: LayerId | null; onSelect: (l: LayerId | null) => void; onMove: (l: LayerId, x: number, y: number) => void;
   onTime?: (t: number) => void; seekRef?: React.MutableRefObject<((t: number) => void) | null>;
   /** Music + effects in output time; gain matches the export's voice normalization. */
   bed?: { buf: AudioBuffer; gain: number } | null;
@@ -26,15 +28,15 @@ interface Props {
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, sel, onSelect, onMove, onTime, seekRef, bed, onShot }: Props) {
+export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const [hover, setHover] = useState(false);
   const st = useRef({ t: 0, seg: 0, playing: false, frame: 0 });
-  const props = useRef({ edit, pack, W, H, face, captions, look, sel });
-  props.current = { edit, pack, W, H, face, captions, look, sel };
+  const props = useRef({ edit, pack, W, H, face, captions, look, sel, timeline });
+  props.current = { edit, pack, W, H, face, captions, look, sel, timeline };
   const hits = useRef<Hit[]>([]);
   const bp = useRef<BrollPreview | null>(null);
   const drag = useRef<{ id: LayerId; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
@@ -91,11 +93,15 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     const s = st.current;
     const si = p.edit.shots.findIndex((x) => s.t >= x.outS && s.t < x.outE);
     const sh = p.edit.shots[si];
-    bp.current?.pauseExcept(sh?.layout === 'broll' ? sh.broll?.id ?? null : null);
+    // hand-made timeline clips playing now keep playing too
+    const live = p.timeline ? itemsAt(p.timeline, s.t, ['broll', 'media']).flatMap(({ item }) => (item.asset?.kind === 'local' ? [item.asset.id] : [])) : [];
+    bp.current?.pauseExcept(sh?.layout === 'broll' ? sh.broll?.id ?? null : null, ...live);
     renderFrame(ctx, cw, ch, ready ? { img: v, w: v.videoWidth, h: v.videoHeight } : null, p.edit, p.pack, {
       ...p.look, keyer: p.look.key ? sharedKeyer() : null, face: p.face, captions: p.captions, t: s.t, frameIdx: s.frame++,
       srcT: v.currentTime, hits: hs, sel: p.sel, broll: (id, lt) => bp.current?.frame(id, lt, s.playing) ?? null,
     });
+    // drive assets go to the registered source inside drawOverlays
+    if (p.timeline) drawOverlays(ctx, cw, ch, p.timeline, s.t, { frame: (a, lt) => (a.kind === 'local' ? bp.current?.frame(a.id, lt, s.playing) ?? null : null), pack: p.pack, text: p.look.text, capStyle: p.look.capStyle });
     hits.current = hs;
   };
 

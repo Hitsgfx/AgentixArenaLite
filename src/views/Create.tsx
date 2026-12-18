@@ -4,7 +4,8 @@ import { PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_C
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
-import { buildEdit, hashStr, type Word } from '../lib/style';
+import { hashStr, type Word } from '../lib/style';
+import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download } from '../lib/export';
@@ -116,6 +117,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const relinkRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const canvasPhotoRef = useRef<HTMLInputElement>(null);
+  const undoRef = useRef(createUndo(100));
+  const lastPush = useRef({ at: 0, keys: '' });
 
   useEffect(() => { setPackChoice(defaultPack); }, [defaultPack]);
   useEffect(() => { setCapChoice(defaultCap); }, [defaultCap]);
@@ -143,6 +146,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     p.cutout ??= true;
     p.brolls ??= [];
     setBgTab(p.bg.type);
+    undoRef.current = createUndo(100);
     setProject(p);
     setExp({ p: 0, running: false });
     setPhoto(null);
@@ -244,7 +248,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const canvasBg = project?.canvas;
   const pack = useMemo<Pack>(() => withBase({ ...basePack, group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif }, canvasBg, canvasPhoto), [basePack, groupPick, motifPick, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
-  const edit = useMemo(() => (project ? buildEdit(project.words, project.srcDur, pack, project.seed, { edits: project.shotEdits, cutout: project.cutout !== false, hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
   const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 
@@ -305,10 +309,18 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
 
   const saveTimer = useRef<number>(0);
-  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), keepExport = false) => {
+  /** undoable = false is for undo/redo themselves. */
+  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), keepExport = false, undoable = true) => {
     setProject((p) => {
       if (!p) return p;
       const n = { ...p, ...(typeof patch === 'function' ? patch(p) : patch) };
+      const keys = changedKeys(p, n).join();
+      if (undoable && keys) {
+        // A drag or slider sends a burst of the same change: one undo step for the whole gesture.
+        const at = performance.now();
+        if (keys !== lastPush.current.keys || at - lastPush.current.at > 400) undoRef.current.push(snapOf(p));
+        lastPush.current = { at, keys };
+      }
       clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => { save(n); }, 500);
       return n;
@@ -322,11 +334,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (keys) for (const k of keys) delete cur[k]; else for (const k of Object.keys(cur)) delete cur[k];
     return { textProps: { ...(p.textProps ?? {}), [l]: cur as Partial<TextProps> } };
   });
-  const shotEdit = (key: string, patch: ShotEdit | null) => upd((p) => {
-    const next = { ...(p.shotEdits ?? {}) };
-    if (patch && Object.values(patch).some((v) => v != null)) next[key] = patch; else delete next[key];
-    return { shotEdits: next };
-  });
+  const shotEdit = (key: string, patch: ShotEdit | null) => upd((p) => withShotEdits(p, (cur) => patchShotEdits(cur, key, patch)));
   /** Reads the files into B-roll assets and returns the new asset ids. */
   const addBroll = async (files: File[], say = toast): Promise<string[]> => {
     const added: BrollAsset[] = [];
@@ -338,23 +346,26 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (added.length) upd((p) => ({ brolls: [...(p.brolls ?? []), ...added] }));
     return added.map((a) => a.id);
   };
-  const removeBroll = (id: string) => upd((p) => {
-    const next = { ...(p.shotEdits ?? {}) };
-    for (const [k, e] of Object.entries(next)) if (e.broll?.id === id) next[k] = { ...e, layout: e.layout === 'broll' ? undefined : e.layout, broll: undefined };
-    return { brolls: (p.brolls ?? []).filter((b) => b.id !== id), shotEdits: next };
-  });
+  const removeBroll = (id: string) => upd((p) => ({
+    ...withShotEdits(p, (cur) => {
+      const next = { ...cur };
+      for (const [k, e] of Object.entries(next)) if (e.broll?.id === id) next[k] = { ...e, layout: e.layout === 'broll' ? undefined : e.layout, broll: undefined };
+      return next;
+    }),
+    brolls: (p.brolls ?? []).filter((b) => b.id !== id),
+  }));
   const autoPlace = () => {
     if (!edit || !project?.brolls?.length) return;
     const clips = project.brolls.filter((b) => b.blob);
     let k = 0;
-    upd((p) => {
-      const next = { ...(p.shotEdits ?? {}) };
+    upd((p) => withShotEdits(p, (cur) => {
+      const next = { ...cur };
       for (const s of edit.shots) {
         if (!s.hint?.pick || s.layout === 'broll' || !clips.length) continue;
         next[s.key] = { ...(next[s.key] ?? {}), layout: 'broll', broll: { id: clips[k++ % clips.length].id, mode: 'full' } };
       }
-      return { shotEdits: next };
-    });
+      return next;
+    }));
   };
   const setKey = (k: Partial<Project['screen']['key']>) => project && upd({ screen: { ...project.screen, key: { ...project.screen.key, ...k } } });
 
@@ -396,7 +407,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(sound, liveSfx.length) ? await buildBed(edit, sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
+      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline: project.timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
       upd({ exported: Date.now() }, true);
@@ -469,10 +480,27 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
-  const reset = () => { abortRef.current?.abort(); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo; a text field keeps its own undo.
+  const projRef = useRef(project);
+  projRef.current = project;
+  useEffect(() => {
+    if (stage !== 'editor') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || isTypingTarget(e.target as HTMLElement | null)) return;
+      const p = projRef.current;
+      if (!p) return;
+      e.preventDefault();
+      const s = e.shiftKey ? undoRef.current.redo(snapOf(p)) : undoRef.current.undo(snapOf(p));
+      if (s) { upd((cur) => applySnap(cur, s), false, false); lastPush.current = { at: 0, keys: '' }; }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Library → Use: route the asset into the input this project already has.
   useEffect(() => {
@@ -492,7 +520,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           if (i < 0) i = shotAt(edit.shots, t);
           if (i < 0) { say('B-roll added'); return; }
           const key = edit.shots[i].key;
-          upd((p) => ({ shotEdits: { ...(p.shotEdits ?? {}), [key]: { ...(p.shotEdits?.[key] ?? {}), layout: 'broll', broll: { id, mode: 'full' } } } }));
+          upd((p) => withShotEdits(p, (cur) => ({ ...cur, [key]: { ...(cur[key] ?? {}), layout: 'broll', broll: { id, mode: 'full' } } })));
           say(`B-roll added to shot ${i + 1}`);
           return;
         }
@@ -644,7 +672,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       </div>
       <div className="ed">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
-          brolls={project.brolls ?? []} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
+          brolls={project.brolls ?? []} timeline={project.timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
           onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} />
         <div className="side">
           <div className="card">
@@ -865,13 +893,13 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           {tab === 'shots' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Shots</div><div className="card-n">{edit.shots.length} shots</div></div>
-              <ShotsPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
+              <ShotsPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
             </div>
           )}
 
           {tab === 'broll' && (
             <div className="card">
-              <BrollPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)} />
+              <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)} />
             </div>
           )}
 

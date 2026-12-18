@@ -74,7 +74,7 @@ export class BrollPreview {
     }
     return v.readyState >= 2 && v.videoWidth ? { img: v, w: v.videoWidth, h: v.videoHeight } : null;
   }
-  pauseExcept(id: string | null) { for (const [k, e] of this.els) if (k !== id && e.kind === 'video') (e.el as HTMLVideoElement).pause(); }
+  pauseExcept(...keep: (string | null)[]) { for (const [k, e] of this.els) if (!keep.includes(k) && e.kind === 'video') (e.el as HTMLVideoElement).pause(); }
   dispose() { for (const [id, e] of this.els) this.drop(id, e); }
 }
 
