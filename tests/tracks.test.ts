@@ -311,3 +311,23 @@ test('R13 syncAuto: no auto captions next to hand ones; a re-added auto item nev
   assert.equal(new Set(ids).size, ids.length, 'ids unique');
   assert.equal(sb.tracks.find((t) => t.kind === 'broll')!.items.length, 2);
 });
+
+test('R19 syncAuto: three detach cycles give unique ids; the newest auto music and B-roll still detach', () => {
+  const e = old();
+  let p = proj();
+  let tl = defaultTimeline(e, p);
+  const autoIn = (x: any, k: string) => x.tracks.find((t: any) => t.kind === k).items.find((i: any) => i.props.auto === true);
+  for (let n = 1; n <= 3; n++) {
+    const m = detach(tl, autoIn(tl, 'music').id, p, pack.group);
+    assert.equal(m.p.sound!.music, 'off', `cycle ${n}: the newest auto music detaches`);
+    const b = detach(m.tl, autoIn(m.tl, 'broll').id, m.p, pack.group);
+    assert.equal(b.tl.shotEdits.w12.broll, null, `cycle ${n}: the newest auto B-roll detaches`);
+    p = { ...b.p, sound: { ...b.p.sound, music: 'auto' } }; // music back on
+    b.tl.shotEdits.w12 = { ...b.tl.shotEdits.w12, broll: { id: 'b1', mode: 'full' } }; // re-picked in the Shots panel
+    tl = syncAuto(b.tl, viaTl(b.tl, e), p);
+    const ids = tl.tracks.flatMap((t) => t.items.map((i) => i.id));
+    assert.equal(new Set(ids).size, ids.length, `cycle ${n}: ids unique`);
+  }
+  assert.deepEqual(tl.tracks.find((t) => t.kind === 'music')!.items.map((i) => i.id), ['auto:music', 'auto:music~auto', 'auto:music~auto2', 'auto:music~auto3']);
+  assert.equal(detach(tl, autoIn(tl, 'music').id, p, pack.group).p.sound!.music, 'off', 'the newest auto music is detachable');
+});

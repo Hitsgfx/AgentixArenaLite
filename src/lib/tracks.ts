@@ -85,6 +85,8 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
   const all = tl.tracks.flatMap((t) => t.items);
   const handCaps = tl.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.props.hand === true));
   const taken = new Set(all.filter((i) => i.props.auto !== true).map((i) => i.id)); // a detached item keeps its auto: id
+  // R19: id~auto, id~auto2, id~auto3… until free (each detach cycle leaves one more taken id)
+  const freeId = (id: string) => { let n = 1, x = `${id}~auto`; while (taken.has(x)) x = `${id}~auto${++n}`; taken.add(x); return x; };
   const seen = new Set<TrackKind>();
   // A track R15 switched off keeps the auto items it had: the edit has none for it, and hiding must not empty the track.
   const live = autoLive(tl);
@@ -96,7 +98,7 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
       const first = !seen.has(t.kind);
       seen.add(t.kind);
       const fresh = first && !(t.kind === 'caption' && handCaps) ? d.tracks.find((x) => x.kind === t.kind)?.items ?? [] : [];
-      return { ...t, items: [...t.items.filter((i) => i.props.auto !== true), ...fresh.map((i) => (taken.has(i.id) ? { ...i, id: `${i.id}~auto` } : i))] };
+      return { ...t, items: [...t.items.filter((i) => i.props.auto !== true), ...fresh.map((i) => (taken.has(i.id) ? { ...i, id: freeId(i.id) } : i))] };
     }),
   };
 }
