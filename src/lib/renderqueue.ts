@@ -68,6 +68,12 @@ export function createQueue(run: (job: Job, onProgress: (p: number) => void, sig
   };
 }
 
+/** Jobs that just finished or failed between two lists, once per job (progress ticks give none). */
+export function transitions(prev: Job[], next: Job[]): { job: Job; to: 'done' | 'failed' }[] {
+  const was = new Map(prev.map((j) => [j.id, j.state]));
+  return next.filter((j) => (j.state === 'done' || j.state === 'failed') && was.get(j.id) !== j.state).map((job) => ({ job, to: job.state as 'done' | 'failed' }));
+}
+
 /** The app's one queue. Finished Blobs live in memory only: they go when the tab closes or the job is removed. */
 export const renders = createQueue((job, onProgress, signal) => {
   if (!job.go) return Promise.reject(new Error('Nothing to render.'));

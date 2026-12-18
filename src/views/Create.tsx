@@ -12,6 +12,7 @@ import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
 import { renders } from '../lib/renderqueue';
+import { useActive } from './Renders';
 import { applyTemplate, type Template } from '../lib/templates';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
@@ -430,6 +431,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     return buf;
   };
 
+  const rendering = useActive() > 0; // R41: the package's V3 render shares the export cache
   const openId_ = useRef<string | undefined>(undefined);
   openId_.current = project?.id;
   /** Adds this edit to the render list. Everything below is this render's values, so later edits or another project don't change it. */
@@ -754,7 +756,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
             <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running} title="One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media">{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : 'One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
             {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}

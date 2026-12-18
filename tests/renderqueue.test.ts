@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createQueue, RENDER_NOTICE, type Job } from '../src/lib/renderqueue.ts';
+import { createQueue, RENDER_NOTICE, transitions, type Job } from '../src/lib/renderqueue.ts';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 /** A run whose jobs finish only when the test says so. */
@@ -120,4 +120,20 @@ test('remove only drops finished jobs and frees their blob', async () => {
   h.pending.get('a')!.ok(new Blob(['x'])); await tick();
   h.q.remove(a.id);
   assert.equal(h.q.list().length, 0);
+});
+
+test('transitions: once per job when it turns done or failed, never on progress', async () => {
+  const h = harness();
+  const seen: string[] = [];
+  let prev = h.q.list();
+  h.q.subscribe((next) => { for (const t of transitions(prev, next)) seen.push(`${t.job.name}:${t.to}`); prev = next; });
+  h.q.add({ projectId: 'p', name: 'a' }); h.q.add({ projectId: 'p', name: 'b' }); const c = h.q.add({ projectId: 'p', name: 'c' });
+  await tick();
+  h.pending.get('a')!.onProgress(0.3); h.pending.get('a')!.onProgress(0.6);
+  assert.deepEqual(seen, []);
+  h.pending.get('a')!.ok(new Blob([])); await tick();
+  h.pending.get('b')!.fail(new Error('x')); await tick();
+  h.q.cancel(c.id); await tick(); // cancelled: the user did it, no toast
+  h.q.remove(h.q.list()[0].id); // removing a done job is not a new transition
+  assert.deepEqual(seen, ['a:done', 'b:failed']);
 });

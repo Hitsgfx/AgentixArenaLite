@@ -9,7 +9,8 @@ import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBl
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 import Renders, { useActive } from './views/Renders';
-import { RENDER_NOTICE } from './lib/renderqueue';
+import { RENDER_NOTICE, renders, transitions } from './lib/renderqueue';
+import { download } from './lib/export';
 import type { LibTab } from './lib/libindex';
 import type { LibRowLike } from './lib/libuse';
 
@@ -85,6 +86,17 @@ export default function App() {
     // dev only: try Library → Use from the console before the Library screen sends it
     if (import.meta.env.DEV) (window as any).__aalUse = (blob: Blob, name: string, tab: LibTab | 'stock', shot?: string) => setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row: { id: 'dev:' + name, name, tab }, blob, shot }));
   }, []);
+  useEffect(() => {
+    // The old export downloaded by itself; now say when a render finishes or fails.
+    let prev = renders.list();
+    return renders.subscribe((next) => {
+      for (const { job, to } of transitions(prev, next)) {
+        if (to === 'done') toast(`Render done: ${job.name}`, { label: 'Download', run: () => job.blob && download(job.blob, job.file ?? `${job.name}.mp4`) });
+        else toast(`Render failed: ${job.name}`, { label: 'Open Renders', run: () => go('renders') });
+      }
+      prev = next;
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!exporting) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
