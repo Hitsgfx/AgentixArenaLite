@@ -1,6 +1,6 @@
 import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type Pack } from '../lib/packs';
+import { PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
@@ -36,7 +36,7 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, type Item } from '../lib/tracks';
+import { syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, shotEditsOf, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
@@ -48,11 +48,12 @@ import { noiseGate } from '../lib/cleanup';
 import { parseClipName, type NameFields } from '../lib/brollname';
 import type { LibRow } from '../lib/libindex';
 import AiSetup from './start/AiSetup';
+import { MorphGroup, openFrom } from '../components/Morph';
 
 /** I4: the start dialog's Gallery as a picker for the open project (its own shape only, so the aspect never changes). */
 function TemplatePicker({ aspect, onPick, onClose }: { aspect: Aspect; onPick: (t: Template) => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => { if (ref.current) openFrom(ref.current); }, []);
   return (
     <dialog ref={ref} className="start" onClose={onClose} aria-labelledby="tpl-h">
       <div className="start-head">
@@ -84,7 +85,7 @@ type Tab = 'style' | 'text' | 'shots' | 'broll' | 'sound' | 'captions' | 'subtit
 const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'style', name: 'Style', icon: 'palette' }, { id: 'text', name: 'Text', icon: 'type' }, { id: 'shots', name: 'Shots', icon: 'shots' },
   { id: 'broll', name: 'B-roll', icon: 'film' }, { id: 'sound', name: 'Sound', icon: 'music' }, { id: 'captions', name: 'Captions', icon: 'captions' },
-  { id: 'subtitles', name: 'Subtitles', icon: 'captions' },
+  { id: 'subtitles', name: 'Subtitles', icon: 'letter' },
 ];
 
 type StepKey = 'read' | 'model' | 'listen' | 'design';
@@ -315,6 +316,12 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (id) allTemplates().then((ts) => setTplName(ts.find((t) => t.id === id)?.name ?? null)).catch(() => {});
   }, [project?.templateId]);
   // Old projects show the automatic timeline; nothing is written until the first real change (applyTl seeds it, so its ids hold).
+  // Shot key -> the layout a Main Video clip forces on it (shotEditsOf with no shot edits gives only the clip layouts).
+  const clipLayouts = useMemo(() => {
+    const out: Record<string, LayoutKind> = {};
+    if (timeline && edit) for (const [k, e] of Object.entries(shotEditsOf({ ...timeline, shotEdits: {} }, edit))) if (e.layout) out[k] = e.layout;
+    return out;
+  }, [timeline, edit]);
   const tlShown = useMemo(() => timeline ?? (edit && project ? defaultTimeline(edit, project) : undefined), [timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
   const tlRefused = useMemo(() => (tlSel && tlShown && project ? detach(tlShown, tlSel, project, pack.group).refused : undefined), [tlShown, tlSel, pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -916,9 +923,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tlSel && tlShown && <Inspector tl={tlShown} id={tlSel} now={now} apply={applyTl} refused={tlRefused} />}
 
-          <div className="tabs">
-            {TABS.map((tb) => <button key={tb.id} className={tab === tb.id ? 'on' : ''} onClick={() => setTab(tb.id)}><Icon name={tb.icon} size={15} />{tb.name}</button>)}
-          </div>
+          <MorphGroup className="tabs" value={tab} onChange={(v) => setTab(v as Tab)} options={TABS.map((tb) => ({ id: tb.id, label: <><Icon name={tb.icon} size={15} />{tb.name}</> }))} />
 
           {tab === 'style' && (
             <>
@@ -1112,7 +1117,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           {tab === 'shots' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Shots</div><div className="card-n">{edit.shots.length} shots</div></div>
-              <ShotsPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
+              <ShotsPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} clipLayouts={clipLayouts} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
             </div>
           )}
 
@@ -1133,7 +1138,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               timelineBeds={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.bed === true).map((i) => String(i.props.name ?? 'Music'))} />
           )}
           {tab === 'subtitles' && (
-            <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)} seed={project.seed} face={project.face}
+            <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={project.capStyle} now={now} name={fileSafe(project.name)} seed={project.seed} face={project.face}
               onStyle={(id) => upd({ capStyle: id })} onOp={(f) => upd((p) => withTimeline(p, edit, f))} onSeek={(t) => seekRef.current?.(t)} toast={toast} />
           )}
           {tab === 'captions' && (

@@ -12,10 +12,11 @@ interface Props {
   edit: Edit;
   /** The synced timeline (or the default one before the first change): caption items and their ids. */
   tl: Timeline;
-  pack: Pack; capStyle: CaptionStyleId; now: number; name: string;
+  /** project.capStyle: 'auto' follows the preset's own style. */
+  pack: Pack; capStyle: CaptionStyleId | 'auto'; now: number; name: string;
   /** project.seed and project.face: where creative subtitles go. */
   seed: number; face: { x: number; y: number };
-  onStyle: (id: CaptionStyleId) => void;
+  onStyle: (id: CaptionStyleId | 'auto') => void;
   /** One undo step: Create runs f inside withTimeline. */
   onOp: (f: (tl: Timeline) => Timeline) => void;
   onSeek: (t: number) => void;
@@ -84,6 +85,7 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, se
       <div className="card">
         <div className="card-h"><div className="card-t">Caption style</div></div>
         <div className="capgrid">
+          <StyleChip pack={pack} id={pack.capStyle} name="Preset" on={capStyle === 'auto'} onClick={() => onStyle('auto')} />
           {CAPTION_STYLES.map((c) => <StyleChip key={c.id} pack={pack} id={c.id} name={c.name} on={capStyle === c.id} onClick={() => onStyle(c.id)} />)}
         </div>
       </div>

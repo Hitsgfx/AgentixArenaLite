@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon';
+import { MorphGroup } from '../../components/Morph';
 import { MUSIC_CATS, TRACKS, SFX, renderLoop, renderSfx, playPreview, stopPreview, decodeMusic, normalize, type SfxId, type Track } from '../../lib/sound';
 import { loadIndex, cachedIndex, fetchAsset } from '../../lib/drive';
 import { facets, type LibRow } from '../../lib/libindex';
@@ -116,10 +117,7 @@ export default function MusicPanel({ onAddMusic, onAddSfx, toast }: Props) {
     <div className="card">
       <div className="card-h">
         <div className="card-t row"><Icon name="music" size={16} /> Add to the timeline</div>
-        <div className="seg small">
-          <button className={tab === 'music' ? 'on' : ''} onClick={() => setTab('music')}>Music</button>
-          <button className={tab === 'sfx' ? 'on' : ''} onClick={() => setTab('sfx')}>SFX</button>
-        </div>
+        <MorphGroup className="seg small" value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ id: 'music', label: 'Music' }, { id: 'sfx', label: 'SFX' }]} />
       </div>
       <input className="input" style={{ width: '100%', marginBottom: 8 }} placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search music and effects" />
       {tab === 'music' && (

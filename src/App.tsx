@@ -13,6 +13,7 @@ import { RENDER_NOTICE, renders, transitions } from './lib/renderqueue';
 import { download } from './lib/export';
 import type { LibTab } from './lib/libindex';
 import type { LibRowLike } from './lib/libuse';
+import { MorphGroup } from './components/Morph';
 
 const Icon = {
   projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 4v5" /></svg>,
@@ -126,11 +127,8 @@ export default function App() {
           <span className="brand-name">ΛGENTIX ΛRENΛ</span>
         </a>
         <nav className="topnav" aria-label="Main">
-          {TABS.map((t) => (
-            <button key={t.id} className={'tab' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
-              {Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}
-            </button>
-          ))}
+          <MorphGroup className="topnav-g" nav value={tab} onChange={(v) => go(v as Tab)}
+            options={TABS.map((t) => ({ id: t.id, label: <>{Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}</> }))} />
         </nav>
         <div className="topbar-user">
           <span title={user?.email}>{user?.email}{user?.preview ? ' (preview)' : ''}</span>

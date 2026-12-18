@@ -53,7 +53,7 @@ export function springAt(t: number, cfg: SpringCfg = {}) {
 }
 
 const settleCache = new Map<string, number>();
-function settleTime(cfg: SpringCfg) {
+export function settleTime(cfg: SpringCfg) {
   const key = `${cfg.stiffness ?? 100}|${cfg.damping ?? 10}|${cfg.mass ?? 1}`;
   let T = settleCache.get(key);
   if (T == null) {

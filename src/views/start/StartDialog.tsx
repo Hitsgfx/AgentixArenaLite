@@ -3,6 +3,7 @@ import type { Template } from '../../lib/templates';
 import type { Aspect } from '../../lib/packs';
 import { MAX_SEC } from '../Create';
 import Gallery from './Gallery';
+import { MorphGroup, openFrom } from '../../components/Morph';
 
 export interface StartPick { file: File; template: Template | null; aspect?: Aspect }
 const TABS: (Aspect | 'all')[] = ['all', '9:16', '4:5', '16:9', '1:1'];
@@ -15,7 +16,7 @@ export default function StartDialog({ onConfirm, onClose }: { onConfirm: (s: Sta
   const [over, setOver] = useState(false);
   const [tab, setTab] = useState<Aspect | 'all'>('all');
   const [picked, setPicked] = useState<Template | null>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => { if (ref.current) openFrom(ref.current); }, []);
 
   return (
     <dialog ref={ref} className="start" onClose={onClose} aria-labelledby="start-h">
@@ -38,9 +39,7 @@ export default function StartDialog({ onConfirm, onClose }: { onConfirm: (s: Sta
       </section>
       <section>
         <h2 className="start-step"><span>2</span>Pick a template (optional)</h2>
-        <div className="cats" role="tablist" aria-label="Shape">
-          {TABS.map((a) => <button key={a} role="tab" aria-selected={tab === a} className={tab === a ? 'on' : ''} onClick={() => setTab(a)}>{a === 'all' ? 'All' : a}</button>)}
-        </div>
+        <MorphGroup className="cats" role="tablist" aria-label="Shape" value={tab} onChange={(v) => setTab(v as Aspect | 'all')} options={TABS.map((a) => ({ id: a, label: a === 'all' ? 'All' : a }))} />
         <Gallery aspect={tab} picked={picked} onPick={setPicked} />
       </section>
       <div className="start-foot">

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ASPECTS, type Aspect } from '../../lib/packs';
 import { aiSegs, type AiChoices } from '../../lib/aiedit';
 import type { Word } from '../../lib/style';
+import { MorphGroup } from '../../components/Morph';
 
 type Flag = 'cuts' | 'broll' | 'cleanup' | 'effects' | 'subtitles';
 const CHIPS: { id: Flag; name: string; note: string }[] = [
@@ -71,7 +72,7 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
           <div className="ai-side">
             <div className="card">
               <div className="card-h"><div className="card-t">Output</div></div>
-              <div className="seg">{SHAPES.map((a) => <button key={a} className={c.aspect === a ? 'on' : ''} onClick={() => set({ aspect: a })}>{a}</button>)}</div>
+              <MorphGroup className="seg" value={c.aspect} onChange={(a) => set({ aspect: a as Aspect })} options={SHAPES.map((a) => ({ id: a, label: a }))} />
             </div>
             <div className="card">
               <div className="card-h"><div className="card-t">What the AI does</div></div>

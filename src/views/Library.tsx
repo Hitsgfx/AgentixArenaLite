@@ -4,6 +4,7 @@ import { renderDemo } from '../lib/render';
 import { GROUPS, MOTIFS, type GroupId } from '../lib/looks';
 import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
+import { MorphGroup } from '../components/Morph';
 import DriveTab from './library/DriveTab';
 import StockTab from './library/StockTab';
 import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
@@ -63,14 +64,10 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
         <DeviceNote />
       </div>
       <p className="lede">Ready-made looks by subject, and caption templates you can mix with any of them.</p>
-      <div className="seg" style={{ maxWidth: 360, marginBottom: 22 }}>
-        <button className={tab === 'presets' ? 'on' : ''} onClick={() => setTab('presets')}>Presets · {PACKS.length}</button>
-        <button className={tab === 'captions' ? 'on' : ''} onClick={() => setTab('captions')}>Captions · {CAPTION_STYLES.length}</button>
-      </div>
-      <div className="cats" role="tablist" aria-label="Team library" style={{ marginBottom: 18 }}>
-        {LIB_TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.name}</button>)}
-        <button className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>Stock</button>
-      </div>
+      <MorphGroup className="seg" style={{ maxWidth: 360, marginBottom: 22 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
+        options={[{ id: 'presets', label: `Presets · ${PACKS.length}` }, { id: 'captions', label: `Captions · ${CAPTION_STYLES.length}` }]} />
+      <MorphGroup className="cats" role="tablist" aria-label="Team library" style={{ marginBottom: 18 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
+        options={[...LIB_TABS.map((t) => ({ id: t.id, label: t.name })), { id: 'stock', label: 'Stock' }]} />
 
       {tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />
       : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} exporting={exporting} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
