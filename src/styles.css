@@ -183,6 +183,19 @@ input, select, textarea { font: inherit; color: inherit; }
 .pname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pmeta { font-size: 12px; color: var(--mute); }
 .pacts { display: flex; gap: 8px; margin-top: 10px; }
+.pwrap { display: grid; grid-template-columns: 190px 1fr; gap: 22px; align-items: start; }
+.fside { display: flex; flex-direction: column; gap: 3px; position: sticky; top: 12px; }
+.fside button { text-align: left; height: 34px; padding: 0 10px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.fside button:hover { color: var(--ink); background: var(--bg2); }
+.fside button.on { background: var(--panel2); color: var(--ink); box-shadow: inset 2px 0 0 var(--orange); }
+.fside .num { margin-left: auto; font-size: 11px; color: var(--mute); background: var(--bg); border-radius: 999px; padding: 2px 7px; }
+.frow { display: flex; } .frow > button:first-child { flex: 1; min-width: 0; }
+.frow .fx { width: 30px; justify-content: center; color: var(--mute); }
+.fside .fnew { color: var(--blue2); }
+.fside .fin { height: 34px; font-size: 13px; padding: 0 10px; }
+.fside .ftrash { margin-top: 10px; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; }
+.fsel { margin-top: 8px; height: 30px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); color: var(--ink2); font-size: 12px; padding: 0 8px; }
+@media (max-width: 720px) { .pwrap { grid-template-columns: 1fr; } .fside { position: static; flex-direction: row; flex-wrap: wrap; } .fside .ftrash { margin-top: 0; border-top: 0; } }
 .empty { text-align: center; padding: 70px 20px; background: var(--bg2); border: 1px dashed var(--line2); border-radius: 22px; color: var(--mute); }
 .empty h3 { color: var(--ink); font-family: var(--disp); font-size: 20px; margin: 0 0 6px; }
 

@@ -66,7 +66,14 @@ export interface Project {
   cleanup?: boolean;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
   timeline?: Timeline;
+  /** Projects-page folder; missing/null = no folder. Owned by the folder functions below, never by the editor. */
+  folderId?: string | null;
+  /** Soft delete time; missing/null = not in Trash. */
+  trashedAt?: number | null;
 }
+
+export interface Folder { id: string; name: string; created: number }
+export { purgeDue, projectTab } from './folders.ts';
 
 export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline'> & { hasVideo: boolean };
 
@@ -81,6 +88,9 @@ async function writeRaw(p: Project) {
 /** Save; if the browser is out of space, first drop the library cache, then saved videos from the oldest projects, and retry. */
 export async function saveProject(p: Project): Promise<{ freed: string[] }> {
   p.updated = Date.now();
+  // The editor stays mounted while Projects moves/trashes, so its copy never decides these two.
+  const cur = (await get('m:' + p.id)) as ProjectMeta | undefined;
+  if (cur) { p.folderId = cur.folderId; p.trashedAt = cur.trashedAt; }
   const freed: string[] = [];
   let libCleared = false;
   for (let attempt = 0; attempt < 9; attempt++) {
@@ -112,6 +122,26 @@ export async function loadProject(id: string) {
   return p;
 }
 export async function deleteProject(id: string) { await del('p:' + id); await del('m:' + id); }
+/** Changes a few fields without bumping `updated` (moving or trashing isn't an edit). */
+async function patch(id: string, f: Pick<Project, 'folderId' | 'trashedAt'>) {
+  const full = (await get('p:' + id)) as Project | undefined;
+  if (full) await writeRaw({ ...full, ...f });
+}
+export const moveProject = (id: string, folderId: string | null) => patch(id, { folderId });
+export const trashProject = (id: string) => patch(id, { trashedAt: Date.now() });
+export const restoreProject = (id: string) => patch(id, { trashedAt: null });
+
+export async function listFolders(): Promise<Folder[]> {
+  const ks = (await keys()).filter((k) => String(k).startsWith('f:'));
+  return ((await Promise.all(ks.map((k) => get(k)))).filter(Boolean) as Folder[]).sort((a, b) => a.created - b.created);
+}
+export async function saveFolder(f: Folder) { await set('f:' + f.id, f); }
+/** Its projects (trashed ones too) move to no folder; none are deleted or trashed. */
+export async function deleteFolder(id: string) {
+  for (const m of await listProjects()) if (m.folderId === id) await patch(m.id, { folderId: null });
+  await del('f:' + id);
+}
+
 export async function listProjects(): Promise<ProjectMeta[]> {
   const ks = (await keys()).filter((k) => String(k).startsWith('m:'));
   const metas = await Promise.all(ks.map((k) => get(k)));

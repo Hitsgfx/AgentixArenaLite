@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { listProjects, deleteProject, removeVideo, storageInfo, type ProjectMeta } from '../lib/db';
+import { listProjects, deleteProject, removeVideo, storageInfo, listFolders, saveFolder, deleteFolder, moveProject, trashProject, restoreProject, purgeDue, type ProjectMeta, type Folder } from '../lib/db';
+import { inView, forgetText, TRASH_DAYS_MS, type ProjectTab } from '../lib/folders';
+import { renders } from '../lib/renderqueue';
 import { packById } from '../lib/packs';
 import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
@@ -16,10 +18,38 @@ const ago = (ts: number) => {
 
 export default function Projects({ onOpen, onChange, onNew }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null);
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [where, setWhere] = useState<string | null>(null); // null = all folders, 'trash', or a folder id
+  const [tab, setTab] = useState<ProjectTab>('all');
+  const [naming, setNaming] = useState<string | null>(null); // new folder name being typed
   const [store, setStore] = useState<{ used: number; quota: number } | null>(null);
-  const load = () => { listProjects().then(setList).catch(() => setList([])); storageInfo().then(setStore); };
+  const load = async () => {
+    storageInfo().then(setStore);
+    listFolders().then(setFolders).catch(() => setFolders([]));
+    try {
+      let l = await listProjects();
+      // 30-day trash: never while a render for that project is queued or running.
+      const busy = new Set(renders.list().filter((j) => j.state === 'queued' || j.state === 'running').map((j) => j.projectId));
+      const due = purgeDue(l, Date.now(), busy);
+      if (due.length) { for (const id of due) await deleteProject(id); l = l.filter((m) => !due.includes(m.id)); onChange(); }
+      setList(l);
+    } catch { setList([]); }
+  };
   useEffect(() => { load(); }, []);
+  const act = async (f: Promise<unknown>) => { await f; await load(); onChange(); };
+  const addFolder = async () => {
+    const name = naming?.trim();
+    setNaming(null);
+    if (name) await act(saveFolder({ id: crypto.randomUUID(), name, created: Date.now() }));
+  };
+  const dropFolder = async (f: Folder) => {
+    if (!window.confirm(`Delete the folder "${f.name}"? Its projects stay in All projects.`)) return;
+    if (where === f.id) setWhere(null);
+    await act(deleteFolder(f.id));
+  };
+  const trashed = (list ?? []).filter((p) => p.trashedAt != null);
+  const shown = (list ?? []).filter((p) => inView(p, where, tab));
+  const folderIds = new Set(folders.map((f) => f.id));
 
   const freeAll = async () => {
     for (const p of list ?? []) if (p.hasVideo) await removeVideo(p.id);
@@ -47,35 +77,76 @@ export default function Projects({ onOpen, onChange, onNew }: { onOpen: (id: str
       {list === null ? null : list.length === 0 ? (
         <div className="empty"><h3>No projects yet</h3>Upload a video and it will show up here.<div style={{ marginTop: 16 }}><button className="btn btn-o" onClick={onNew}>New video</button></div></div>
       ) : (
-        <div className="pgrid">
-          {list.map((p) => {
-            const pk = packById(p.packId === 'auto' ? p.autoPackId : p.packId);
-            return (
-              <div key={p.id} className="pcard">
-                <div className="pthumb" style={{ backgroundImage: p.thumb ? `url(${p.thumb})` : undefined }} onClick={() => onOpen(p.id)}>
-                  <span className="pbadge">{fmt(p.srcDur)} · {p.aspect}</span>
-                  {!p.hasVideo && <span className="pbadge warn">video removed</span>}
-                </div>
-                <div className="pbody">
-                  <div className="pname" title={p.name}>{p.name}</div>
-                  <div className="pmeta row"><Icon name={pk.icon} size={13} /> {pk.subject} · edited {ago(p.updated)}{p.exported ? ' · exported' : ''}</div>
-                  <div className="pacts">
-                    {confirm === p.id ? (
-                      <>
-                        <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={async () => { await deleteProject(p.id); setConfirm(null); load(); onChange(); }}>Delete</button>
-                        <button className="btn btn-g btn-sm" onClick={() => setConfirm(null)}>Keep</button>
-                      </>
-                    ) : (
-                      <>
-                        <button className="btn btn-o btn-sm" onClick={() => onOpen(p.id)}>Open</button>
-                        <button className="btn btn-g btn-sm" onClick={() => setConfirm(p.id)}>Delete</button>
-                      </>
-                    )}
-                  </div>
-                </div>
+        <div className="pwrap">
+          <nav className="fside" aria-label="Folders">
+            <button className={where === null ? 'on' : ''} onClick={() => setWhere(null)}>All projects</button>
+            {folders.map((f) => (
+              <div key={f.id} className="frow">
+                <button className={where === f.id ? 'on' : ''} onClick={() => setWhere(f.id)} title={f.name}>{f.name}</button>
+                <button className="fx" aria-label={`Delete folder ${f.name}`} onClick={() => dropFolder(f)}>×</button>
               </div>
-            );
-          })}
+            ))}
+            {naming === null ? (
+              <button className="fnew" onClick={() => setNaming('')}>+ New</button>
+            ) : (
+              <input className="input fin" autoFocus placeholder="Folder name" aria-label="New folder name" value={naming} onChange={(e) => setNaming(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); if (e.key === 'Escape') setNaming(null); }} onBlur={addFolder} />
+            )}
+            <button className={`ftrash ${where === 'trash' ? 'on' : ''}`} onClick={() => setWhere('trash')}><Icon name="trash" size={14} /> Trash{trashed.length > 0 && <span className="num">{trashed.length}</span>}</button>
+          </nav>
+          <div>
+            {where === 'trash' ? (
+              <p className="note" style={{ margin: '0 0 12px' }}>Projects in Trash are deleted for good after 30 days. Restore one to open it again.</p>
+            ) : (
+              <div className="seg small" style={{ maxWidth: 360, marginBottom: 14 }} role="tablist">
+                {(['all', 'edited', 'exported'] as const).map((t) => (
+                  <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'all' ? 'All' : t === 'edited' ? 'Edited' : 'Exported'}</button>
+                ))}
+              </div>
+            )}
+            {shown.length === 0 ? (
+              <div className="empty" style={{ padding: '40px 20px' }}>{where === 'trash' ? 'Trash is empty.' : 'No projects here.'}</div>
+            ) : (
+              <div className="pgrid">
+                {shown.map((p) => {
+                  const pk = packById(p.packId === 'auto' ? p.autoPackId : p.packId);
+                  const inTrash = p.trashedAt != null;
+                  const daysLeft = inTrash ? Math.max(0, Math.ceil((p.trashedAt! + TRASH_DAYS_MS - Date.now()) / 86_400_000)) : 0;
+                  return (
+                    <div key={p.id} className="pcard">
+                      <div className="pthumb" style={{ backgroundImage: p.thumb ? `url(${p.thumb})` : undefined, cursor: inTrash ? 'default' : undefined }} onClick={inTrash ? undefined : () => onOpen(p.id)}>
+                        <span className="pbadge">{fmt(p.srcDur)} · {p.aspect}</span>
+                        {!p.hasVideo && <span className="pbadge warn">video removed</span>}
+                      </div>
+                      <div className="pbody">
+                        <div className="pname" title={p.name}>{p.name}</div>
+                        <div className="pmeta row"><Icon name={pk.icon} size={13} /> {inTrash ? `in Trash · deleted in ${daysLeft} day${daysLeft === 1 ? '' : 's'}` : `${pk.subject} · edited ${ago(p.updated)}${p.exported ? ' · exported' : ''}`}</div>
+                        {inTrash ? (
+                          <div className="pacts">
+                            <button className="btn btn-o btn-sm" onClick={() => act(restoreProject(p.id))}>Restore</button>
+                            <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={() => { if (window.confirm(forgetText(p.name))) act(deleteProject(p.id)); }}>Delete forever</button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="pacts">
+                              <button className="btn btn-o btn-sm" onClick={() => onOpen(p.id)}>Open</button>
+                              <button className="btn btn-g btn-sm" onClick={() => act(trashProject(p.id))}>Move to Trash</button>
+                            </div>
+                            {folders.length > 0 && (
+                              <select className="fsel" aria-label={`Folder for ${p.name}`} value={p.folderId && folderIds.has(p.folderId) ? p.folderId : ''} onChange={(e) => act(moveProject(p.id, e.target.value || null))}>
+                                <option value="">No folder</option>
+                                {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                              </select>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -56,7 +56,7 @@ export default function App() {
   };
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
-  const refresh = () => listProjects().then((l) => setCount(l.length)).catch(() => {});
+  const refresh = () => listProjects().then((l) => setCount(l.filter((m) => m.trashedAt == null).length)).catch(() => {});
   const onStage = (s: Stage) => {
     const prev = prevStage.current; prevStage.current = s; setStage(s);
     const to = stageTab(s, route.tab); if (to) go(to);
