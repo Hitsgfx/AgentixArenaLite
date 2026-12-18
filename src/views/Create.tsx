@@ -5,7 +5,7 @@ import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } fr
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
 import { hashStr, type Word } from '../lib/style';
-import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget } from '../lib/undo';
+import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, withTimeline, renderEdit, isTypingTarget } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
@@ -18,6 +18,7 @@ import TextPanel from './editor/TextPanel';
 import ShotsPanel from './editor/ShotsPanel';
 import BrollPanel from './editor/BrollPanel';
 import SoundPanel from './editor/SoundPanel';
+import SubtitlesPanel from './editor/SubtitlesPanel';
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -26,7 +27,7 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto, liveSound, type Item } from '../lib/tracks';
+import { syncAuto, liveSound, defaultTimeline, capsFromTimeline, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob } from '../lib/overlay';
 
 /** A still of one background motif in the current palette. */
@@ -44,10 +45,11 @@ const HOOK_NAMES = { lockup: 'Kinetic', lower: 'Classic' } as const;
 const BASE_NAMES = { preset: 'Preset', color: 'Colour', gradient: 'Gradient', photo: 'Photo' } as const;
 const HOOK_NOTES = { lockup: 'Two fonts, big word rises in, centred', lower: 'One-font title with a highlight word' } as const;
 
-type Tab = 'style' | 'text' | 'shots' | 'broll' | 'sound' | 'captions';
+type Tab = 'style' | 'text' | 'shots' | 'broll' | 'sound' | 'captions' | 'subtitles';
 const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'style', name: 'Style', icon: 'palette' }, { id: 'text', name: 'Text', icon: 'type' }, { id: 'shots', name: 'Shots', icon: 'shots' },
   { id: 'broll', name: 'B-roll', icon: 'film' }, { id: 'sound', name: 'Sound', icon: 'music' }, { id: 'captions', name: 'Captions', icon: 'captions' },
+  { id: 'subtitles', name: 'Subtitles', icon: 'captions' },
 ];
 
 type StepKey = 'read' | 'model' | 'listen' | 'design';
@@ -390,6 +392,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
   const editCaption = (gi: number, text: string) => {
     if (!project || !edit) return;
+    // Hand-made captions hold their own words: a transcript edit would not show.
+    if (project.timeline && capsFromTimeline(project.timeline)) { toast('These captions are hand-made now: edit them in the Subtitles tab.'); return; }
     const g = edit.caps[gi];
     const idx = g.words.map((w) => w.i!).filter((i) => i != null);
     if (!idx.length) return;
@@ -928,6 +932,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               onClearUpload={() => upd((pr) => ({ music: undefined, sound: { ...soundOf(pr.sound), music: soundOf(pr.sound).music === 'upload' ? 'auto' : soundOf(pr.sound).music } }))}
               userSfx={project.userSfx ?? []} onRemoveUserSfx={(i) => upd((p) => ({ userSfx: (p.userSfx ?? []).filter((_, k) => k !== i) }))}
               status={soundNote} />
+          )}
+          {tab === 'subtitles' && (
+            <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)}
+              onStyle={(id) => upd({ capStyle: id })} onOp={(f) => upd((p) => withTimeline(p, edit, f))} onSeek={(t) => seekRef.current?.(t)} toast={toast} />
           )}
           {tab === 'captions' && (
             <>
