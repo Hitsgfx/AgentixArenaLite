@@ -274,7 +274,10 @@ export function setTrack(tl: Timeline, trackId: string, patch: Partial<Pick<Trac
   return { ...tl, tracks: tl.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) };
 }
 
-/** Reorder a track (later tracks draw on top). Main Video stays first: it never moves and nothing goes above it. */
+/**
+ * Reorder a track (later tracks draw on top). Main Video stays first: it never moves and nothing goes above it.
+ * Refused (same tl) when the first track of the kind would change: auto items and the R15 on/off gate live on that track.
+ */
 export function moveTrack(tl: Timeline, trackId: string, toIndex: number): Timeline {
   const from = tl.tracks.findIndex((t) => t.id === trackId);
   if (from < 0 || tl.tracks[from] === mainTrack(tl)) return tl;
@@ -282,7 +285,8 @@ export function moveTrack(tl: Timeline, trackId: string, toIndex: number): Timel
   const [t] = tracks.splice(from, 1);
   const lo = tracks[0] === mainTrack(tl) ? 1 : 0;
   tracks.splice(Math.max(lo, Math.min(tracks.length, toIndex)), 0, t);
-  return { ...tl, tracks };
+  const firstOf = (ts: Track[]) => ts.find((x) => x.kind === t.kind);
+  return firstOf(tracks) === firstOf(tl.tracks) ? { ...tl, tracks } : tl;
 }
 
 /** Empty, unlocked tracks only; never the last video track. */

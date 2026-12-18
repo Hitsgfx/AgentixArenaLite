@@ -7,7 +7,7 @@ import Icon from '../../components/Icon';
 import { mainTrack, timelineSegs, type Timeline, type Track, type Item, type TrackKind, type KeyProp } from '../../lib/tracks';
 import { moveItem, trimItem, blade, removeItems, duplicateItem, addTrack, setTrack, moveTrack, deleteTrack, addItem, moveKey, snapTime, snapTargets, type Result } from '../../lib/tledit';
 import { timeToX, xToTime, visibleRange, spansOf, nextEdit, clampTrim, boxSelect, snapMove, keyDiamonds, type Span } from '../../lib/tlview';
-import { timelineBlocks, blockLabel, movedPast, LAYOUT_NAMES, type TlBlock } from '../../lib/timeline';
+import { timelineBlocks, blockLabel, movedPast, shotAt, LAYOUT_NAMES, type TlBlock } from '../../lib/timeline';
 import { isTypingTarget } from '../../lib/undo';
 import type { Edit, MG } from '../../lib/style';
 import type { BrollAsset } from '../../lib/broll';
@@ -21,10 +21,18 @@ interface Props {
   apply: (op: TlOp, detachIds?: string[]) => boolean;
   /** The selection changed (the Inspector follows a single selected item). */
   onSelect?: (ids: string[]) => void;
+  /** A click (no drag) on a Main Video shot opens it in the Shots panel (the Player's shot strip is hidden, R33). */
+  onShot?: (key: string) => void;
 }
 
 const ROW_H = 34, RULER_H = 22, FRAME = 1 / 30, ZMAX = 400;
 const ADD: [TrackKind, string][] = [['text', 'Text'], ['broll', 'B-roll'], ['media', 'Media'], ['caption', 'Captions'], ['audio', 'Audio'], ['music', 'Music'], ['sfx', 'Sound effects']];
+/** Why two tracks of one kind keep their order (tledit moveTrack refuses it): auto content and its on/off live on the first one. */
+const SAME_KIND: Partial<Record<TrackKind, string>> = {
+  broll: 'The first B-roll track holds the automatic B-roll', text: 'The first Text track holds the automatic text',
+  caption: 'The first Captions track holds the automatic captions', music: 'The first Music track holds the automatic music',
+  sfx: 'The first Sound effects track holds the automatic effects',
+};
 const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60];
 const fmt = (t: number, fine: boolean) => `${Math.floor(t / 60)}:${(t % 60).toFixed(fine ? 1 : 0).padStart(fine ? 4 : 2, '0')}`;
 
@@ -106,7 +114,7 @@ type Drag =
   | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; s: Span; w: number; targets: number[]; el: HTMLElement; moved: boolean; to: number; bound: number }
   | { kind: 'key'; id: string; props: KeyProp[]; x0: number; t0: number; t: number; len: number; start: number; el: HTMLElement; moved: boolean };
 
-export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect }: Props) {
+export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect, onShot }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -331,7 +339,11 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       return;
     }
     for (const el of d.els) el.style.transform = '';
-    if (!d.moved) { if (!e.shiftKey && sel.size > 1 && sel.has(d.id)) setSel(new Set([d.id])); return; }
+    if (!d.moved) {
+      if (!e.shiftKey && sel.size > 1 && sel.has(d.id)) setSel(new Set([d.id]));
+      if (d.main && !e.shiftKey) { const i = shotAt(edit.shots, tAt(e.clientX)); if (i >= 0) onShot?.(edit.shots[i].key); }
+      return;
+    }
     const dest = d.row !== d.row0 ? tl.tracks[d.row].id : undefined;
     if (Math.abs(d.dt) < 1e-6 && !dest) return;
     apply(run(d.ids, (t, id) => moveItem(t, id, d.spans.get(id)!.start + d.dt, dest)), autoIds(d.ids));
@@ -386,10 +398,14 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
           <div style={{ height: RULER_H }} />
           {tl.tracks.map((t, i) => (
             <div key={t.id} className="tle-head" style={{ height: ROW_H }}>
-              {t !== main && <span className="tle-ord">
-                <button disabled={i <= 1} onClick={() => shift(t, -1)} title="Move track up (draws under the tracks below it)" aria-label="Move track up">▴</button>
-                <button disabled={i === tl.tracks.length - 1} onClick={() => shift(t, 1)} title="Move track down (draws over the tracks above it)" aria-label="Move track down">▾</button>
-              </span>}
+              {t !== main && (() => {
+                const same = (by: number) => tl.tracks[i + by]?.kind === t.kind;
+                const why = SAME_KIND[t.kind] ?? 'Tracks of the same kind keep their order';
+                return <span className="tle-ord">
+                  <button disabled={i <= 1 || same(-1)} onClick={() => shift(t, -1)} title={same(-1) ? why : 'Move track up (draws under the tracks below it)'} aria-label="Move track up">▴</button>
+                  <button disabled={i === tl.tracks.length - 1 || same(1)} onClick={() => shift(t, 1)} title={same(1) ? why : 'Move track down (draws over the tracks above it)'} aria-label="Move track down">▾</button>
+                </span>;
+              })()}
               <input defaultValue={t.name} key={t.name} aria-label="Track name" onBlur={(e) => rename(t, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
               <button className={t.hidden ? 'on' : ''} aria-pressed={t.hidden} onClick={() => flag(t, 'hidden')} title={t.hidden ? 'Show' : 'Hide'}><Icon name={t.hidden ? 'eyeOff' : 'eye'} size={13} /></button>
               <button className={t.muted ? 'on' : ''} aria-pressed={t.muted} onClick={() => flag(t, 'muted')} title={t.muted ? 'Unmute' : 'Mute'}><Icon name="wave" size={13} /></button>

@@ -68,3 +68,12 @@ test('moveTrack: Main Video stays first', () => {
   assert.equal(moveTrack(t0, 'v', 2), t0, 'Main Video does not move');
   assert.deepEqual(moveTrack(t0, 'b', 99).tracks.map((t) => t.id), ['v', 't', 'L', 'b']);
 });
+
+test('moveTrack: refuses a move that changes which track is first of its kind (R15 gate / auto items live there)', () => {
+  const t0: Timeline = { ...fixture(), tracks: [...fixture().tracks, tr('b2', 'broll', [], { hidden: true }) as any] };
+  // order: v, b, t, L, b2
+  assert.equal(moveTrack(t0, 'b2', 1), t0, 'a second B-roll track cannot go above the first');
+  assert.equal(moveTrack(t0, 'b', 4), t0, 'the first B-roll track cannot go below the second');
+  assert.deepEqual(moveTrack(t0, 'b2', 2).tracks.map((t) => t.id), ['v', 'b', 'b2', 't', 'L'], 'moving it among other kinds is fine');
+  assert.deepEqual(moveTrack(t0, 'b', 3).tracks.map((t) => t.id), ['v', 't', 'L', 'b', 'b2']);
+});

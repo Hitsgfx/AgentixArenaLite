@@ -258,6 +258,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   // Old projects show the automatic timeline; nothing is written until the first real change (applyTl seeds it, so its ids hold).
   const tlShown = useMemo(() => timeline ?? (edit && project ? defaultTimeline(edit, project) : undefined), [timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
+  // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
+  const tlRefused = useMemo(() => (tlSel && tlShown && project ? detach(tlShown, tlSel, project, pack.group).refused : undefined), [tlShown, tlSel, pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
   const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 
@@ -708,6 +710,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   }
 
   if (!project || !edit) return null;
+  const openShot = (k: string) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); };
   const cur = edit.caps.findIndex((c) => now >= c.outS && now < c.outE);
   const cut = project.srcDur - edit.duration;
   const counts = edit.shots.reduce<Record<string, number>>((a, s) => ((a[s.layout] = (a[s.layout] ?? 0) + 1), a), {});
@@ -724,8 +727,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="ed-main">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} hideShotStrip={!!tlShown} />
+          onShot={openShot} hideShotStrip={!!tlShown} />
         {tlShown && <TimelineEditor tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+          onShot={openShot}
           onSelect={(ids) => {
             const id = ids.length === 1 ? ids[0] : null;
             setTlSel(id);
@@ -766,7 +770,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </label>
           </div>
 
-          {tlSel && tlShown && <Inspector tl={tlShown} id={tlSel} now={now} apply={applyTl} />}
+          {tlSel && tlShown && <Inspector tl={tlShown} id={tlSel} now={now} apply={applyTl} refused={tlRefused} />}
 
           <div className="tabs">
             {TABS.map((tb) => <button key={tb.id} className={tab === tb.id ? 'on' : ''} onClick={() => setTab(tb.id)}><Icon name={tb.icon} size={15} />{tb.name}</button>)}

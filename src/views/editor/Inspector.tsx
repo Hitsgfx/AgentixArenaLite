@@ -1,6 +1,6 @@
 // Inspector for the item selected in the timeline (Task 1.3): keyed x / y / scale / rotation / opacity / volume, an ease,
 // "Link to speech", and on Main Video clips a layout select. Every change is one apply() (one undo step), detaching an auto item first.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { mainTrack, timelineSegs, type Timeline, type KeyProp, type Ease, type TrackKind } from '../../lib/tracks';
 import { setKey, removeKey, setProps, linkToSpeech } from '../../lib/tledit';
 import { spansOf } from '../../lib/tlview';
@@ -9,7 +9,19 @@ import { LAYOUT_NAMES } from '../Player';
 import { LAYOUTS } from './ShotsPanel';
 import type { TlOp } from './TimelineEditor';
 
-interface Props { tl: Timeline; id: string; now: number; apply: (op: TlOp, detachIds?: string[]) => boolean }
+interface Props {
+  tl: Timeline; id: string; now: number; apply: (op: TlOp, detachIds?: string[]) => boolean;
+  /** Why this auto item can't be detached (so not edited here), from Create's probe; rows are disabled and this shows once. */
+  refused?: string;
+}
+
+/** A number field that follows `value` while it isn't focused and never remounts, so typing during playback keeps focus. */
+function NumField({ value, onCommit, ...rest }: { value: number; onCommit: (raw: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onBlur'>) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { const el = ref.current; if (el && document.activeElement !== el) el.value = String(value); }, [value]);
+  return <input ref={ref} className="tp-in" type="number" defaultValue={value} {...rest}
+    onBlur={(e) => onCommit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />;
+}
 
 const KIND: Record<TrackKind, string> = { video: 'Main Video clip', broll: 'B-roll', text: 'Text', caption: 'Caption', media: 'Media', audio: 'Audio', music: 'Music', sfx: 'Sound effect' };
 // Stored units (overlay.ts): x, y 0..1 of the frame; scale 1 = 100 %; rotation degrees; opacity 0..1; volume gain 1 = 100 %.
@@ -23,7 +35,7 @@ const EASES: [Ease, string][] = [['linear', 'Linear'], ['in', 'Ease in'], ['out'
 const VIDEO_LAYOUTS = LAYOUTS.filter((l) => l !== 'broll');
 const KEY_EPS = 1e-3;
 
-export default function Inspector({ tl, id, now, apply }: Props) {
+export default function Inspector({ tl, id, now, apply, refused }: Props) {
   const [ease, setEase] = useState<Ease>('linear');
   const sp = useMemo(() => spansOf(tl, timelineSegs(tl)), [tl]);
   const track = tl.tracks.find((t) => t.items.some((i) => i.id === id));
@@ -68,6 +80,7 @@ export default function Inspector({ tl, id, now, apply }: Props) {
   const here = (Object.keys(item.keys ?? {}) as KeyProp[]).filter((p) => keyAt(p));
   const easeShown = here.length ? keyAt(here[0])!.ease : ease;
   const audio = track.kind === 'music' || track.kind === 'sfx' || track.kind === 'audio';
+  const off = track.locked || !!refused;
 
   const commit = (p: KeyProp, f: number, raw: string) => {
     const v = +raw / f;
@@ -88,10 +101,11 @@ export default function Inspector({ tl, id, now, apply }: Props) {
   const link = () => run((x) => { const r = linkToSpeech(x, id, timelineSegs(x)); return r === x ? { ok: false, reason: "This can't be linked to speech here." } : r; });
 
   return card(<>
+    {refused && <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>{refused}</div>}
     {track.kind === 'text' && (
       <div className="tp-row">
         <span className="ins-l">Text</span>
-        <input className="tp-in" key={`${id}:${String(item.props.text ?? '')}`} defaultValue={typeof item.props.text === 'string' ? item.props.text : ''} disabled={track.locked}
+        <input className="tp-in" key={`${id}:${String(item.props.text ?? '')}`} defaultValue={typeof item.props.text === 'string' ? item.props.text : ''} disabled={off}
           placeholder="Words on screen" aria-label="Text"
           onBlur={(e) => { const v = e.target.value; if (v.trim() && v !== item.props.text) run((x) => setProps(x, id, { text: v })); }}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
@@ -103,10 +117,9 @@ export default function Inspector({ tl, id, now, apply }: Props) {
       return (
         <div className="tp-row" key={p}>
           <span className="ins-l">{name}</span>
-          <input className="tp-in" type="number" key={`${id}:${p}:${shown}`} defaultValue={shown} disabled={track.locked} aria-label={name}
-            onBlur={(e) => commit(p, f, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+          <NumField key={`${id}:${p}`} value={shown} disabled={off} aria-label={name} onCommit={(raw) => commit(p, f, raw)} />
           <span className="ins-u">{unit}</span>
-          <button className={'ins-key' + (k ? ' on' : keyed ? ' part' : '')} disabled={track.locked || !inside} aria-pressed={!!k}
+          <button className={'ins-key' + (k ? ' on' : keyed ? ' part' : '')} disabled={off || !inside} aria-pressed={!!k}
             title={!inside ? 'Move the playhead onto this item to keyframe it' : k ? 'Remove this keyframe' : 'Add a keyframe at the playhead'}
             onClick={() => toggleKey(p)}>{k ? '◆' : '◇'}</button>
         </div>
@@ -114,14 +127,14 @@ export default function Inspector({ tl, id, now, apply }: Props) {
     })}
     <div className="tp-row">
       <span className="ins-l">Ease</span>
-      <select className="sel sm" value={easeShown} disabled={track.locked} aria-label="Ease" onChange={(e) => pickEase(e.target.value as Ease)}>
+      <select className="sel sm" value={easeShown} disabled={off} aria-label="Ease" onChange={(e) => pickEase(e.target.value as Ease)}>
         {EASES.map(([e, n]) => <option key={e} value={e}>{n}</option>)}
       </select>
     </div>
     <div className="hint">{here.length ? 'Ease of the keyframes at the playhead (into the next one).' : 'Ease for new keyframes. Drag a diamond on the timeline to move a keyframe.'}</div>
     <div className="tp-row" style={{ marginTop: 8 }}>
       {item.anchor ? <span className="note">Linked to speech: it follows your cuts.</span>
-        : <button className="btn btn-g btn-sm" disabled={track.locked} onClick={link} title="Pin it to the words playing under it, so cuts move it">Link to speech</button>}
+        : <button className="btn btn-g btn-sm" disabled={off} onClick={link} title="Pin it to the words playing under it, so cuts move it">Link to speech</button>}
     </div>
   </>);
 }
