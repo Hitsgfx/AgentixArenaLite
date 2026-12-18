@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLONE_LAYOUT_TEMPLATES, rebootTemplates, allTemplates, applyTemplate, groupTemplates, type Template } from '../src/lib/templates.ts';
+import { CLONE_LAYOUT_TEMPLATES, rebootTemplates, allTemplates, applyTemplate, groupTemplates, demoLayout, type Template } from '../src/lib/templates.ts';
 import { PACKS, packById } from '../src/lib/packs.ts';
 import { renderEdit } from '../src/lib/undo.ts';
 import { defaultTimeline } from '../src/lib/tracks.ts';
@@ -129,4 +129,13 @@ test('every Clone layout template builds an edit', () => {
     const used = new Set(e.shots.map((s) => s.layout));
     assert.ok(Object.keys(t.look!.layouts!).some((l) => used.has(l as never)), `${t.name}: ${[...used]}`);
   }
+});
+
+test('R32 demoLayout: the three card templates demo their own layout; the rest keep the pack demo', () => {
+  const by = (n: string) => CLONE_LAYOUT_TEMPLATES.find((t) => t.name === n)!;
+  assert.equal(demoLayout(by('Floating Card')), 'float');
+  assert.equal(demoLayout(by('Gallery Cards')), 'gallery');
+  assert.equal(demoLayout(by('Stacked Cards')), 'stacked');
+  assert.equal(CLONE_LAYOUT_TEMPLATES.filter((t) => demoLayout(t)).length, 3);
+  assert.equal(demoLayout(rebootTemplates()[0]), undefined);
 });

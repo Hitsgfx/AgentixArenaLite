@@ -8,6 +8,9 @@ export interface Placement { shotKey: string; start: number; end: number; rowId:
 type Row = LibRow & { fields: NameFields };
 
 export const BETTER_PICKS_ENABLED = false;
+/** autoBroll's reasons, also the toasts' copy (Create). */
+export const NO_BROLL_INDEX = 'No B-roll index yet. Say "refresh library", or connect Drive.';
+export const NO_BROLL_MATCH = 'No B-roll matched this edit.';
 
 export function stem(w: string): string {
   const s = w.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -41,7 +44,7 @@ export function autoBroll(
   edit: Edit, rows: Row[], o: { minShot?: number; aspect?: keyof typeof ORI } = {},
 ): { placements: Placement[]; reason?: string } {
   const pool = rows.filter((r) => r.tab === 'broll').sort((a, b) => (a.id < b.id ? -1 : 1));
-  if (!pool.length) return { placements: [], reason: 'No B-roll index yet. Say "refresh library", or connect Drive.' };
+  if (!pool.length) return { placements: [], reason: NO_BROLL_INDEX };
   const minShot = o.minShot ?? 1.5, want = o.aspect && ORI[o.aspect];
   const used = new Set<string>(), placements: Placement[] = [];
   for (const sh of edit.shots) {
@@ -57,7 +60,7 @@ export function autoBroll(
     }
     if (best) { used.add(best.id); placements.push({ shotKey: sh.key, start: sh.outS, end: sh.outE, rowId: best.id, score: bs }); }
   }
-  return placements.length ? { placements } : { placements, reason: 'No B-roll matched this edit.' };
+  return placements.length ? { placements } : { placements, reason: NO_BROLL_MATCH };
 }
 
 /** The preview rendition's Drive media URL (no token in it; the preview pool fetches it with the user's token). */

@@ -8,6 +8,7 @@ import { PACKS } from './packs.ts';
 import { GROUPS } from './looks.ts';
 import { loadOldStyles, FAMILY_GROUPS, type OldStyle } from './oldstyles.ts';
 import { loadPinterest } from './pinterest.ts';
+import { CARD_LAYOUTS, type CardLayout } from './layouts.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
 export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean }
@@ -26,6 +27,9 @@ export interface Template {
 }
 
 const ALL_ASPECTS: Aspect[] = ['9:16', '4:5', '16:9', '1:1'];
+
+/** R32: the card layout a template's rendered demo shows (Floating Card, Gallery Cards, Stacked Cards); undefined = the pack's own. */
+export const demoLayout = (t: Template): CardLayout | undefined => CARD_LAYOUTS.find((k) => t.look?.layouts?.[k]);
 
 // Packs picked from the closest PACKS entry; the reason for each is in .agentix/template-notes.md.
 const clone = (name: string, packId: string, layouts: Partial<Record<LayoutKind, number>>, aspect: Aspect): Template => ({

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { placeAuto, previewUrlOf } from '../src/lib/automatch.ts';
-import { fetchForExport, clearExportCache, driveIds, previewId, overLimit, lastUse, driveSizes, EXPORT_LIMIT } from '../src/lib/clipcache.ts';
+import { fetchForExport, clearExportCache, driveIds, previewId, overLimit, lastUse, driveSizes, EXPORT_LIMIT, driveExport } from '../src/lib/clipcache.ts';
 import { anchoredTime, type Timeline, type Item } from '../src/lib/tracks.ts';
 import type { LibRow } from '../src/lib/libindex.ts';
 
@@ -138,4 +138,33 @@ test('fetchForExport: a cancel ends as "cancelled" and leaves nothing cached', a
   await assert.rejects(m, /^Error: cancelled$/);
   const again = await fetchForExport([], undefined, { size: noSize });
   assert.equal(again.size, 0);
+});
+
+test('driveExport (queued renders): no Drive items gives only the progress, unchanged', () => {
+  const seen: number[] = [];
+  const o = driveExport(tl(), (p) => seen.push(p));
+  assert.deepEqual(Object.keys(o), ['onProgress']);
+  o.onProgress(0.5);
+  assert.deepEqual(seen, [0.5]);
+  assert.deepEqual(Object.keys(driveExport(undefined, () => {})), ['onProgress']);
+});
+
+test('driveExport: Drive items give all four hooks; downloads are 0–30 %, rendering 30–100 %', async () => {
+  const seen: number[] = [];
+  const o = driveExport(tl([{ id: 'a', start: 0, end: 1, asset: { kind: 'drive', id: 'd1' }, props: {} }]), (p) => seen.push(p), { size: noSize, get: async (id, _s, on) => { on?.(0.5); return new Blob([id]); } });
+  assert.ok('prepare' in o && 'cleanup' in o && 'overlayFrames' in o && 'audioBlob' in o);
+  await o.prepare!();
+  assert.ok(seen.length && seen.every((p) => p >= 0 && p <= 0.3), String(seen));
+  assert.equal(seen.at(-1), 0.3);
+  seen.length = 0;
+  o.onProgress(0); o.onProgress(1);
+  assert.deepEqual(seen.map((p) => +p.toFixed(6)), [0.3, 1]);
+  o.cleanup!();
+});
+
+test('driveExport: prepare refuses Drive clips over the 1.5 GB limit before downloading', async () => {
+  let got = 0;
+  const o = driveExport(tl([{ id: 'a', start: 0, end: 1, asset: { kind: 'drive', id: 'd1' }, props: { size: EXPORT_LIMIT + 1 } }]), () => {}, { size: noSize, get: async () => { got++; return new Blob([]); } });
+  await assert.rejects(o.prepare!(), /too much to export/);
+  assert.equal(got, 0);
 });

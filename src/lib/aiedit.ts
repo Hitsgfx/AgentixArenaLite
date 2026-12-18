@@ -5,7 +5,9 @@ import { SOUND_DEFAULT, soundOf } from './sound.ts';
 import { defaultTimeline } from './tracks.ts';
 import { commitTimeline } from './undo.ts';
 import { cutRetakes } from './retakes.ts';
-import { creativeItems, withCreative, autoBroll, placeAuto, type NameFields } from './lanes.ts';
+import { creativeItems, withCreative } from './creative.ts';
+import { autoBroll, placeAuto } from './automatch.ts';
+import type { NameFields } from './brollname.ts';
 import type { LibRow } from './libindex.ts';
 import type { Project } from './db.ts';
 

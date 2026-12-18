@@ -2,7 +2,7 @@ import { visualFor, drawVisual, lightLeak, vignette } from './scenes';
 import { layerFor, drawGraphicsCaption, drawTypography, greatInOut, type MotionQuality, type TextLayer } from './motion';
 // One renderer for preview AND export, so they always match.
 // Layer order (graphics rules): theme bg → B-roll → A-roll → cut-out → fade overlay → text → captions.
-import type { Pack, Bg, CaptionStyleId } from './packs';
+import type { Pack, Bg, CaptionStyleId, LayoutKind } from './packs';
 import { BG_GRADIENTS } from './packs';
 import type { Edit, Shot, MG } from './style';
 import { drawCaption } from './captions';
@@ -937,14 +937,15 @@ function mgIndex(edit: Edit, si: number) {
 
 let demoSpk: HTMLCanvasElement | null = null;
 const demoWords = (pack: Pack) => ['Here’s', 'how', 'to', 'grow', pack.subject.toLowerCase(), 'fast'];
-export function renderDemo(ctx: CanvasRenderingContext2D, W: number, H: number, pack: Pack, t: number, capStyle?: CaptionStyleId, onlyCaption = false) {
+/** layout (R32): both demo shots use it in place of the group's signature layouts (the gallery's card templates). */
+export function renderDemo(ctx: CanvasRenderingContext2D, W: number, H: number, pack: Pack, t: number, capStyle?: CaptionStyleId, onlyCaption = false, layout?: LayoutKind) {
   const ws = demoWords(pack).map((w, i) => ({ w, s: 0.25 + i * 0.32, e: 0.25 + i * 0.32 + 0.28 }));
   const base = { text: '', kw: pack.subject, auto: 'full' as const };
   // Each style group shows its own signature layouts (no cut-out in demos, so skip the ones that need it).
   const sig = (Object.entries(groupById(pack.group).layouts) as [Shot['layout'], number][])
     .filter(([k]) => !['full', 'punch', 'card', 'frame', 'sticker', 'duotone'].includes(k))
     .sort((a, b) => b[1] - a[1]).map(([k]) => k);
-  const [l1, l2] = [sig[0] ?? 'split', sig[1] ?? 'circle'];
+  const [l1, l2] = layout ? [layout, layout] : [sig[0] ?? 'split', sig[1] ?? 'circle'];
   const fake: Edit = {
     duration: 6, segs: [], words: [], hookEnd: 0,
     shots: onlyCaption ? [{ ...base, key: 'd0', outS: 0, outE: 6, layout: 'full', zoom: 1 }] : [

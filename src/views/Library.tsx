@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PACKS, FONT_LOADS, CAPTION_STYLES, packById, type CaptionStyleId } from '../lib/packs';
+import { PACKS, FONT_LOADS, CAPTION_STYLES, packById, type CaptionStyleId, type LayoutKind } from '../lib/packs';
 import { renderDemo } from '../lib/render';
 import { GROUPS, MOTIFS, type GroupId } from '../lib/looks';
 import Icon from '../components/Icon';
@@ -10,7 +10,7 @@ import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
 import { loadIndex, cachedIndex, type DriveState } from '../lib/drive';
 import type { LibRowLike } from '../lib/libuse';
 
-type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean };
+type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean; layout?: LayoutKind };
 
 /** Animates only the canvases on screen, at ~24 fps, to keep the page light. */
 export function useDemoLoop() {
@@ -32,7 +32,7 @@ export function useDemoLoop() {
       demos.current.forEach((d, k) => {
         i++;
         if (!visible.current.has(k)) return;
-        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, packById(d.packId), t + i * 0.37, d.cap, d.capOnly);
+        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, packById(d.packId), t + i * 0.37, d.cap, d.capOnly, d.layout);
       });
     };
     raf = requestAnimationFrame(loop);

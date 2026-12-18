@@ -90,6 +90,22 @@ export function lastUse(tl: Timeline, fps = 30): Map<string, number> {
 /** ExportOpts.audioBlob: a drive audio item's file from the export cache. */
 export const driveAudio = async (it: Item): Promise<Blob | null> => (it.asset?.kind === 'drive' ? cache.get(it.asset.id) ?? null : null);
 
+/**
+ * The ExportOpts for one export's Drive clip references, with its progress: {onProgress} alone when the timeline has none.
+ * R31: with Drive clips, onProgress gets 0–30 % for the downloads (1.5 GB check in fetchForExport), then 30–100 % rendering.
+ * cleanup empties the shared cache, so only one export may run at a time (the render queue runs one job at a time).
+ */
+export function driveExport(tl: Timeline | undefined, onProgress: (p: number) => void, o: { get?: Get; size?: Size } = {}) {
+  const ids = tl ? driveIds(tl) : [];
+  if (!tl || !ids.length) return { onProgress };
+  const DL = 0.3;
+  return {
+    onProgress: (p: number) => onProgress(DL + p * (1 - DL)),
+    prepare: async (s?: AbortSignal) => { await fetchForExport(ids, s, { sizes: driveSizes(tl), onProgress: (p) => onProgress(p * DL), ...o }); },
+    cleanup: clearExportCache, overlayFrames: driveFrames(tl), audioBlob: driveAudio,
+  };
+}
+
 type Src = { img: ImageBitmap } | { sink: CanvasSink; w: number; h: number; dur: number } | null;
 async function open(b?: Blob): Promise<Src> {
   if (!b) return null;

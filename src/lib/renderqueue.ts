@@ -1,6 +1,6 @@
 // The render list: MP4 exports run here, one at a time, at module level so switching views never stops them.
 // No DOM or render imports, so Node's test runner can load it directly.
-import { clearExportCache } from './lanes.ts';
+import { clearExportCache } from './clipcache.ts';
 
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type RenderTask = (onProgress: (p: number) => void, signal: AbortSignal) => Promise<Blob>;
