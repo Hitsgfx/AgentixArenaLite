@@ -11,6 +11,9 @@ export function purgeDue(metas: ProjectMeta[], now: number, busy: Set<string> = 
   return metas.filter((m) => m.trashedAt != null && now - m.trashedAt > TRASH_DAYS_MS && !busy.has(m.id)).map((m) => m.id);
 }
 
+/** R42: trashing, deleting or purging the project open in the editor closes it there first, so its autosave can't write it back. */
+export const mustClose = (openId: string | null | undefined, ids: string[]): boolean => !!openId && ids.includes(openId);
+
 export const forgetText = (name: string) => `Delete ${name} forever? This can't be undone.`;
 
 /** where: null = every folder, 'trash' = Trash, else a folder id. Trash ignores the tab. */

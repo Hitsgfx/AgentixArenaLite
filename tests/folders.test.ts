@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purgeDue, projectTab, TRASH_DAYS_MS, forgetText, inView } from '../src/lib/folders.ts';
+import { purgeDue, projectTab, TRASH_DAYS_MS, forgetText, inView, mustClose } from '../src/lib/folders.ts';
 import type { ProjectMeta } from '../src/lib/db.ts';
 
 const DAY = 86_400_000;
@@ -31,6 +31,13 @@ test('projectTab follows exported', () => {
 });
 
 test('delete-forever confirm text is exact', () => assert.equal(forgetText('Clip 1'), "Delete Clip 1 forever? This can't be undone."));
+
+test('mustClose: only when the open project is one of the trashed/deleted ids', () => {
+  assert.equal(mustClose('a', ['a', 'b']), true);
+  assert.equal(mustClose('c', ['a', 'b']), false);
+  assert.equal(mustClose(null, ['a']), false);
+  assert.equal(mustClose(undefined, []), false);
+});
 
 test('inView: trash, folders and tabs', () => {
   const a = m('a'), b = m('b', { folderId: 'f1', exported: 5 }), t = m('t', { folderId: 'f1', trashedAt: 1 }), lost = m('lost', { folderId: 'gone' });

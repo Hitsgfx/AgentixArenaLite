@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listProjects, deleteProject, removeVideo, storageInfo, listFolders, saveFolder, deleteFolder, moveProject, trashProject, restoreProject, purgeDue, type ProjectMeta, type Folder } from '../lib/db';
 import { inView, forgetText, TRASH_DAYS_MS, type ProjectTab } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
@@ -16,36 +16,46 @@ const ago = (ts: number) => {
   return new Date(ts).toLocaleDateString();
 };
 
-export default function Projects({ onOpen, onChange, onNew }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void }) {
+export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void; toast: (m: string) => void; onClose: (ids: string[]) => void }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [where, setWhere] = useState<string | null>(null); // null = all folders, 'trash', or a folder id
   const [tab, setTab] = useState<ProjectTab>('all');
-  const [naming, setNaming] = useState<string | null>(null); // new folder name being typed
+  const [naming, setNamingState] = useState<string | null>(null); // new folder name being typed
+  const nameRef = useRef<string | null>(null); // live value, so a blur after Enter/Escape can't save (again)
+  const setNaming = (v: string | null) => { nameRef.current = v; setNamingState(v); };
   const [store, setStore] = useState<{ used: number; quota: number } | null>(null);
   const load = async () => {
     storageInfo().then(setStore);
     listFolders().then(setFolders).catch(() => setFolders([]));
-    try {
-      let l = await listProjects();
-      // 30-day trash: never while a render for that project is queued or running.
-      const busy = new Set(renders.list().filter((j) => j.state === 'queued' || j.state === 'running').map((j) => j.projectId));
-      const due = purgeDue(l, Date.now(), busy);
-      if (due.length) { for (const id of due) await deleteProject(id); l = l.filter((m) => !due.includes(m.id)); onChange(); }
-      setList(l);
-    } catch { setList([]); }
+    let l: ProjectMeta[];
+    try { l = await listProjects(); } catch { setList([]); return; }
+    // 30-day trash: never while a render for that project is queued or running.
+    const busy = new Set(renders.list().filter((j) => j.state === 'queued' || j.state === 'running').map((j) => j.projectId));
+    const due = purgeDue(l, Date.now(), busy);
+    if (due.length) {
+      onClose(due);
+      const gone: string[] = [];
+      try { for (const id of due) { await deleteProject(id); gone.push(id); } } catch (e) { console.warn('Trash purge failed', e); toast('Could not empty old projects from Trash. They stay there for now.'); }
+      l = l.filter((m) => !gone.includes(m.id));
+      onChange();
+    }
+    setList(l);
   };
   useEffect(() => { load(); }, []);
-  const act = async (f: Promise<unknown>) => { await f; await load(); onChange(); };
+  const act = async (f: () => Promise<unknown>) => {
+    try { await f(); } catch (e) { console.warn(e); toast("That didn't save: the browser's storage may be full. Free some space and try again."); }
+    await load(); onChange();
+  };
   const addFolder = async () => {
-    const name = naming?.trim();
+    const name = nameRef.current?.trim();
     setNaming(null);
-    if (name) await act(saveFolder({ id: crypto.randomUUID(), name, created: Date.now() }));
+    if (name) await act(() => saveFolder({ id: crypto.randomUUID(), name, created: Date.now() }));
   };
   const dropFolder = async (f: Folder) => {
     if (!window.confirm(`Delete the folder "${f.name}"? Its projects stay in All projects.`)) return;
     if (where === f.id) setWhere(null);
-    await act(deleteFolder(f.id));
+    await act(() => deleteFolder(f.id));
   };
   const trashed = (list ?? []).filter((p) => p.trashedAt != null);
   const shown = (list ?? []).filter((p) => inView(p, where, tab));
@@ -123,17 +133,17 @@ export default function Projects({ onOpen, onChange, onNew }: { onOpen: (id: str
                         <div className="pmeta row"><Icon name={pk.icon} size={13} /> {inTrash ? `in Trash · deleted in ${daysLeft} day${daysLeft === 1 ? '' : 's'}` : `${pk.subject} · edited ${ago(p.updated)}${p.exported ? ' · exported' : ''}`}</div>
                         {inTrash ? (
                           <div className="pacts">
-                            <button className="btn btn-o btn-sm" onClick={() => act(restoreProject(p.id))}>Restore</button>
-                            <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={() => { if (window.confirm(forgetText(p.name))) act(deleteProject(p.id)); }}>Delete forever</button>
+                            <button className="btn btn-o btn-sm" onClick={() => act(() => restoreProject(p.id))}>Restore</button>
+                            <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={() => { if (window.confirm(forgetText(p.name))) { onClose([p.id]); act(() => deleteProject(p.id)); } }}>Delete forever</button>
                           </div>
                         ) : (
                           <>
                             <div className="pacts">
                               <button className="btn btn-o btn-sm" onClick={() => onOpen(p.id)}>Open</button>
-                              <button className="btn btn-g btn-sm" onClick={() => act(trashProject(p.id))}>Move to Trash</button>
+                              <button className="btn btn-g btn-sm" onClick={() => { onClose([p.id]); act(() => trashProject(p.id)); }}>Move to Trash</button>
                             </div>
                             {folders.length > 0 && (
-                              <select className="fsel" aria-label={`Folder for ${p.name}`} value={p.folderId && folderIds.has(p.folderId) ? p.folderId : ''} onChange={(e) => act(moveProject(p.id, e.target.value || null))}>
+                              <select className="fsel" aria-label={`Folder for ${p.name}`} value={p.folderId && folderIds.has(p.folderId) ? p.folderId : ''} onChange={(e) => act(() => moveProject(p.id, e.target.value || null))}>
                                 <option value="">No folder</option>
                                 {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                               </select>

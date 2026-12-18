@@ -11,6 +11,7 @@ import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
+import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
 import { applyTemplate, type Template } from '../lib/templates';
@@ -99,9 +100,11 @@ interface Props {
   onPickShot?: (shotKey: string) => void;
   /** The AI edit setup's "Change" / Cancel for a new video: back to the start dialog (nothing was saved). */
   onRestart?: () => void;
+  /** R42: the shell calls closeRef.current(ids) before Projects trashes or deletes them; the open one closes, pending autosave dropped. */
+  closeRef?: { current: ((ids: string[]) => void) | null };
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -551,6 +554,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
 
   const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setSetup(null); setError(''); };
+  if (closeRef) closeRef.current = (ids) => { if (mustClose(projRef.current?.id, ids)) { clearTimeout(saveTimer.current); reset(); } };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (startSignal) { reset(); processFile(startSignal.file, startSignal.template, startSignal.aspect); } }, [startSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 

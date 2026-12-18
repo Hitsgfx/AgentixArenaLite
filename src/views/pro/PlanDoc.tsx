@@ -12,7 +12,7 @@ export default function PlanDoc({ toast, onLite }: { toast: (m: string) => void;
   const [thumb, setThumb] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { listProjects().then(setProjects).catch(() => setProjects([])); }, []);
+  useEffect(() => { listProjects().then((l) => setProjects(l.filter((m) => m.trashedAt == null))).catch(() => setProjects([])); }, []);
 
   const open = async (m: ProjectMeta) => {
     setBusy(true);
