@@ -140,7 +140,7 @@ test('R11: withTimeline with no timeline builds the default and moves shotEdits 
   const p = old();
   const e = renderEdit(p, pack);
   let got: any;
-  const n = withTimeline(p, e, (tl) => (got = tl));
+  const n = withTimeline(p, e, (tl) => (got = { ...tl })); // R30: a copy is a real change
   assert.equal(n.timeline, got);
   assert.deepEqual(got.shotEdits, old().shotEdits);
   assert.deepEqual(n.shotEdits, {});
@@ -318,4 +318,16 @@ test('R24 captions with two caption tracks (auto + hand): each track\'s hidden /
   tl = mk(false);
   autoT(tl).muted = true;
   assert.deepEqual(caps(tl), [], 'auto muted next to a live empty caption track: auto captions off');
+});
+
+test('R30: withTimeline commits nothing when f returns its input unchanged', () => {
+  const p = old();
+  const edit = renderEdit(p, pack);
+  assert.equal(withTimeline(p, edit, (tl) => tl), p);
+  assert.equal(p.timeline, undefined); // no timeline written on an old project
+  assert.equal(withTimeline(p, edit, (tl) => ({ tl, p })), p);
+  const q = commitTimeline(p, defaultTimeline(edit, p));
+  assert.equal(withTimeline(q, edit, (tl) => tl), q);
+  assert.equal(withTimeline(q, edit, (tl) => ({ tl, p: q })), q);
+  assert.notEqual(withTimeline(q, edit, (tl) => ({ ...tl })), q); // a real (new) timeline still commits
 });
