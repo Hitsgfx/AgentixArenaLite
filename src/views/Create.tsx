@@ -18,6 +18,7 @@ import TextPanel from './editor/TextPanel';
 import ShotsPanel from './editor/ShotsPanel';
 import BrollPanel from './editor/BrollPanel';
 import SoundPanel from './editor/SoundPanel';
+import MusicPanel from './editor/MusicPanel';
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -29,6 +30,8 @@ import { shotAt } from '../lib/timeline';
 import { syncAuto, liveSound, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto } from '../lib/automatch';
+import { fetchAsset, fileSize } from '../lib/drive';
+import { addMusic, addSfx, tooBig } from '../lib/musicadd';
 import { fetchForExport, clearExportCache, clearPreviewPool, driveIds, driveSizes, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
 
@@ -290,9 +293,24 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   // R15: a muted Music / SFX track switches the automatic music / effects off
   const bedSnd = useMemo(() => liveSound(project?.timeline, sound, liveSfx), [project?.timeline, sound, liveSfx]);
   const userBufs = (sr: number) => Promise.all(bedSnd.userSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
-  /** A hand timeline audio item, decoded once per sample rate (drive items stay silent until a drive audio source exists). */
+  // Drive audio for the preview bed: each file fetched once (fetchAsset also caches it), never over 50 MB.
+  const driveBlobs = useRef(new Map<string, Promise<Blob | null>>());
+  const driveAudioPreview = (it: Item): Promise<Blob | null> => {
+    const id = it.asset!.id;
+    let b = driveBlobs.current.get(id);
+    if (!b) {
+      b = (async () => {
+        const size = typeof it.props.size === 'number' ? it.props.size : await fileSize(id);
+        if (tooBig(size)) { toast(`${String(it.props.name ?? 'A Drive file')} is over 50 MB, so the preview skips it.`); return null; }
+        return fetchAsset(id);
+      })().catch(() => { driveBlobs.current.delete(id); return null; }); // no token yet: try again on the next mix
+      driveBlobs.current.set(id, b);
+    }
+    return b;
+  };
+  /** A hand timeline audio item, decoded once per sample rate. */
   const tlDecode = (sr: number) => async (it: Item) => {
-    const blob = await itemBlob(it, project?.brolls);
+    const blob = await itemBlob(it, project?.brolls, driveAudioPreview);
     if (!blob) return null;
     const k = `tl:${it.id}:${blob.size}@${sr}`;
     let b = musicCache.current.get(k);
@@ -402,6 +420,19 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (n <= 0) { toast('Every matched shot already has B-roll.'); return; } // nothing committed, so an old project stays as it was
     upd(place);
     toast(`Added ${n} B-roll clip${n === 1 ? '' : 's'} from Drive`);
+  };
+  /** Music panel "+": a real music item under the whole edit (auto music detached and dropped), one undo step. */
+  const addMusicItem = (asset: NonNullable<Item['asset']>, name: string, size?: number) => {
+    if (!edit) return;
+    upd((p) => withTimeline(p, edit, (tl) => addMusic(tl, p, pack.group, asset, edit.duration, { name, ...(size != null && { size }) })));
+    toast(`${name} is now the music`);
+  };
+  /** Music panel "+" on an effect: a real sfx item at the playhead. */
+  const addSfxItem = (asset: NonNullable<Item['asset']>, name: string, len: number, size?: number) => {
+    if (!edit) return;
+    const at = sfxPlaceTime(now, edit.duration);
+    upd((p) => withTimeline(p, edit, (tl) => addSfx(tl, asset, at, len, edit.duration, { name, ...(size != null && { size }) })));
+    toast(`${name} added at ${fmt(at)}`);
   };
   const setKey = (k: Partial<Project['screen']['key']>) => project && upd({ screen: { ...project.screen, key: { ...project.screen.key, ...k } } });
 
@@ -955,7 +986,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               upload={project.music?.blob ? { name: project.music.name } : null} onUpload={pickMusic}
               onClearUpload={() => upd((pr) => ({ music: undefined, sound: { ...soundOf(pr.sound), music: soundOf(pr.sound).music === 'upload' ? 'auto' : soundOf(pr.sound).music } }))}
               userSfx={project.userSfx ?? []} onRemoveUserSfx={(i) => upd((p) => ({ userSfx: (p.userSfx ?? []).filter((_, k) => k !== i) }))}
-              status={soundNote} />
+              status={soundNote} library={<MusicPanel onAddMusic={addMusicItem} onAddSfx={addSfxItem} toast={toast} />}
+              timelineMusic={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.auto !== true).map((i) => String(i.props.name ?? 'Music'))} />
           )}
           {tab === 'captions' && (
             <>
