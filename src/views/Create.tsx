@@ -19,6 +19,7 @@ import ShotsPanel from './editor/ShotsPanel';
 import BrollPanel from './editor/BrollPanel';
 import SoundPanel from './editor/SoundPanel';
 import SubtitlesPanel from './editor/SubtitlesPanel';
+import '../lib/creative'; // registers the 'kinetic' text style for the preview and export
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -936,7 +937,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               status={soundNote} />
           )}
           {tab === 'subtitles' && (
-            <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)}
+            <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)} seed={project.seed} face={project.face}
               onStyle={(id) => upd({ capStyle: id })} onOp={(f) => upd((p) => withTimeline(p, edit, f))} onSeek={(t) => seekRef.current?.(t)} toast={toast} />
           )}
           {tab === 'captions' && (

@@ -5,6 +5,7 @@ import { outToSrc, type Edit, type Word } from '../../lib/style';
 import { anchoredTime, type Timeline } from '../../lib/tracks';
 import { buildSrt, download } from '../../lib/export';
 import { parseSubs, buildVtt, buildTxt, addCaptionAt, importCues, splitCaption, mergeCaptions, setCaption } from '../../lib/subs';
+import { creativeItems, withCreative, CREATIVE } from '../../lib/creative';
 
 interface Props {
   /** The render edit: its caps are what's on screen (hand captions included), so exports use it. */
@@ -12,6 +13,8 @@ interface Props {
   /** The synced timeline (or the default one before the first change): caption items and their ids. */
   tl: Timeline;
   pack: Pack; capStyle: CaptionStyleId; now: number; name: string;
+  /** project.seed and project.face: where creative subtitles go. */
+  seed: number; face: { x: number; y: number };
   onStyle: (id: CaptionStyleId) => void;
   /** One undo step: Create runs f inside withTimeline. */
   onOp: (f: (tl: Timeline) => Timeline) => void;
@@ -37,7 +40,7 @@ function StyleChip({ pack, id, on, name, onClick }: { pack: Pack; id: CaptionSty
   );
 }
 
-export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, onStyle, onOp, onSeek, toast }: Props) {
+export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, seed, face, onStyle, onOp, onSeek, toast }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const capTracks = tl.tracks.filter((t) => t.kind === 'caption');
@@ -67,6 +70,13 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, on
     setSelId(null);
     toast(`Imported ${cues.length} captions. Your other caption tracks are hidden: turn them back on below.`);
   };
+  const creativeOn = tl.tracks.some((t) => t.kind === 'text' && t.name === CREATIVE);
+  const setCreative = (on: boolean) => {
+    if (!on) { onOp((t) => withCreative(t, null)); return; }
+    const items = creativeItems(edit, seed, face);
+    if (!items.length) { toast('No shot is long enough for creative subtitles: they need 2 s or more with the speaker full frame.'); return; }
+    onOp((t) => withCreative(t, items));
+  };
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') e.currentTarget.blur(); };
 
   return (
@@ -87,6 +97,11 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, on
           <button className="btn btn-g btn-sm" onClick={() => download(buildTxt(edit), `${name}.txt`, 'text/plain')}>Export TXT</button>
           <button className="btn btn-g btn-sm" onClick={() => fileRef.current?.click()}>Import SRT or VTT</button>
         </div>
+        <label className="row" style={{ gap: 6, marginTop: 8 }}>
+          <input type="checkbox" checked={creativeOn} onChange={(e) => setCreative(e.target.checked)} />
+          Creative subtitles
+        </label>
+        <div className="hint" style={{ marginTop: 2 }}>Key phrases placed around the frame, away from the face, on a "Creative" text track.</div>
         <input ref={fileRef} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
         {capTracks.length > 1 && (
           <div className="hint">
