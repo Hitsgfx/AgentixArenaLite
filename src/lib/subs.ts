@@ -57,9 +57,9 @@ const handMade = (tl: Timeline): Timeline => ({
 });
 
 /** A cue in OUTPUT time -> a hand caption item: words spread evenly, mapped to source time. */
-function cueItem(c: Cue, segs: Seg[], id: string = crypto.randomUUID()): Item {
+function cueItem(c: Cue, segs: Seg[], id: string = crypto.randomUUID(), exactEnd = false): Item {
   const words = cuesToWords([c]).map((w) => ({ w: w.w, s: outToSrc(segs, w.s), e: outToSrc(segs, w.e) }));
-  return { id, start: c.start, end: c.end, anchor: { srcS: outToSrc(segs, c.start), srcE: outToSrc(segs, c.end) }, props: { hand: true, words } };
+  return { id, start: c.start, end: c.end, anchor: { srcS: outToSrc(segs, c.start), srcE: outToSrc(segs, c.end) }, props: { hand: true, words, ...(exactEnd && { exactEnd: true }) } };
 }
 
 const durOf = (segs: Seg[]) => segs[segs.length - 1]?.outE ?? 0;
@@ -87,7 +87,7 @@ export function addCaptionAt(tl: Timeline, t: number, text: string, segs: Seg[])
  */
 export function importCues(tl: Timeline, cues: Cue[], segs: Seg[]): Timeline {
   const dur = durOf(segs);
-  const items = cues.filter((c) => c.start < dur - MIN_ITEM).map((c) => cueItem({ ...c, end: Math.min(c.end, dur) }, segs));
+  const items = cues.filter((c) => c.start < dur - MIN_ITEM).map((c) => cueItem({ ...c, end: Math.min(c.end, dur) }, segs, undefined, true)); // R29: the file's own ends, no hold
   if (!items.length) return tl;
   const h = handMade(tl);
   return {
@@ -128,7 +128,7 @@ export function mergeCaptions(tl: Timeline, aId: string, bId: string): Timeline 
 
 /**
  * The panel's caption editor: new text and/or OUTPUT start/end. Only the text, same word count: word times kept.
- * Otherwise the words are spread evenly over the range. Under 1 frame long: no change.
+ * Otherwise the words are spread evenly over the range. Typed times keep their own end (exactEnd, R29). Under 1 frame long: no change.
  */
 export function setCaption(tl: Timeline, itemId: string, patch: { text?: string; start?: number; end?: number }, segs: Seg[]): Timeline {
   if (!isCap(tl, itemId)) return tl;
@@ -139,8 +139,9 @@ export function setCaption(tl: Timeline, itemId: string, patch: { text?: string;
   const text = (patch.text ?? wordsOf(it).map((w) => w.w.trim()).join(' ')).trim();
   const parts = text.split(/\s+/).filter(Boolean);
   if (!parts.length || end - start < MIN_ITEM) return tl;
-  const same = patch.start == null && patch.end == null && parts.length === wordsOf(it).length;
-  const fresh = cueItem({ start, end, text }, segs, it.id);
+  const timed = patch.start != null || patch.end != null;
+  const same = !timed && parts.length === wordsOf(it).length;
+  const fresh = cueItem({ start, end, text }, segs, it.id, timed);
   const next: Item = same ? { ...it, props: { ...it.props, words: wordsOf(it).map((w, k) => ({ ...w, w: parts[k] })) } } : { ...fresh, props: { ...it.props, ...fresh.props } };
   return mapItems(h, (items) => items.map((i) => (i.id === itemId ? next : i)));
 }

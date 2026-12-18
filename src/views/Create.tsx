@@ -334,7 +334,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), keepExport = false, undoable = true) => {
     setProject((p) => {
       if (!p) return p;
-      const n = { ...p, ...(typeof patch === 'function' ? patch(p) : patch) };
+      const r = typeof patch === 'function' ? patch(p) : patch;
+      if (r === p) return p; // R30: an op that changed nothing (withTimeline gave p back): no undo step, no save
+      const n = { ...p, ...r };
       const keys = changedKeys(p, n).join();
       if (undoable && keys) {
         // A drag or slider sends a burst of the same change: one undo step for the whole gesture.

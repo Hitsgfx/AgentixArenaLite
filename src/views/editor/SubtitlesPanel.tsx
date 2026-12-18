@@ -48,7 +48,12 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, on
   // The clicked caption, else the latest one under the playhead (a caption just added there wins).
   const cur = rows.find((r) => r.it.id === selId) ?? [...rows].reverse().find((r) => now >= r.start && now < r.end);
   const next = cur && rows[rows.indexOf(cur) + 1];
-  const set = (patch: { text?: string; start?: number; end?: number }) => cur && onOp((t) => setCaption(t, cur.it.id, patch, edit.segs));
+  const set = (patch: { text?: string; start?: number; end?: number }) => {
+    if (!cur) return;
+    if ((patch.end ?? cur.end) - (patch.start ?? cur.start) < 1 / 30) { toast('End must be after Start.'); return; }
+    if (patch.text != null && !patch.text.trim()) { toast('A caption needs some text.'); return; }
+    onOp((t) => setCaption(t, cur.it.id, patch, edit.segs));
+  };
   const splitAt = () => {
     if (!cur) return;
     const src = outToSrc(edit.segs, now), k = cur.words.findIndex((w) => w.s >= src - 1e-6);
@@ -57,6 +62,7 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, on
   const onFile = async (f: File) => {
     const cues = parseSubs(await f.text());
     if (!cues.length) { toast('No captions found in that file. Use an SRT or VTT file.'); return; }
+    if (!cues.some((c) => c.start < edit.duration)) { toast('Every caption in that file starts after the video ends.'); return; }
     onOp((t) => importCues(t, cues, edit.segs));
     setSelId(null);
     toast(`Imported ${cues.length} captions. Your other caption tracks are hidden: turn them back on below.`);
