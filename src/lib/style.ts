@@ -47,6 +47,8 @@ export interface Edit {
   shots: Shot[];
   caps: CapGroup[];
   hookEnd: number;
+  /** Set only by EditOpts.noZoom: the renderer drops its slow push too (R23). */
+  noZoom?: true;
 }
 
 /** True when a shot needs the speaker cut out (text behind, frame break, sticker). */
@@ -386,5 +388,5 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const nx = caps[i + 1];
     caps[i].outE = nx ? Math.min(nx.outS, caps[i].outE + 0.5) : Math.min(duration, caps[i].outE + 0.5);
   }
-  return { duration, segs, words, shots, caps, hookEnd };
+  return { duration, segs, words, shots, caps, hookEnd, ...(opts.noZoom && { noZoom: true as const }) };
 }

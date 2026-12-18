@@ -17,7 +17,7 @@ import { groupById, type LockupFonts } from './looks';
 import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic';
 import { hashStr } from './style';
 import { popIn } from './ease';
-import { windowRect, cardRects, CARD_LAYOUTS, type CardLayout } from './layouts';
+import { windowRect, cardRects, speakerZoom, CARD_LAYOUTS, type CardLayout } from './layouts';
 
 export interface Face { x: number; y: number }
 export interface FrameSrc { img: CanvasImageSource; w: number; h: number }
@@ -211,7 +211,7 @@ const isCardLayout = (l: string) => (CARD_LAYOUTS as readonly string[]).includes
 const GALLERY_TILT = [-0.06, 0.03, -0.045];
 const hasBg = (s: Shot) => BG_LAYOUTS.has(s.layout);
 const polaRot = (s: Shot) => (hashStr(s.key) % 2 ? 1 : -1) * 0.045;
-function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur: number, cutOK: boolean, fit?: { w: number; h: number; face: Face }): Win {
+function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur: number, cutOK: boolean, fit?: { w: number; h: number; face: Face }, noZoom?: boolean): Win {
   const flat = { rt: 0, rb: 0, rot: 0 };
   switch (shapeOf(s)) {
     case 'split': return { ...g.split.spk, ...flat, zoom: 1, ax: 0.5, ay: 0.42 };
@@ -227,12 +227,9 @@ function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur
       return { ...w, rt: 30 * X.k, rb: 30 * X.k, rot: 0, zoom, ax: 0.5, ay: cutOK ? 0.12 : 0.34 };
     }
     // Floating card: full frame, pushed in a touch so the face can sit lower, under the inset card.
-    case 'float': return { ...g.full, ...flat, zoom: 1.08 + 0.04 * clamp01(lt / Math.max(dur, 0.1)), ax: 0.5, ay: 0.55 };
+    case 'float': return { ...g.full, ...flat, zoom: speakerZoom(s, lt, dur, noZoom), ax: 0.5, ay: 0.55 };
     case 'gallery': case 'stacked': return { ...windowRect(s.layout as CardLayout, g.full.w, g.full.h), rt: 36 * X.k, rb: 36 * X.k, rot: 0, zoom: landscapeSrc ? 1.3 : 1, ax: 0.5, ay: 0.4 };
-    default: {
-      const zoom = s.layout === 'punch' ? s.zoom : s.layout === 'card' ? 1.04 : 1 + 0.045 * clamp01(lt / Math.max(dur, 0.1));
-      return { ...g.full, ...flat, zoom, ax: 0.5, ay: 0.42 };
-    }
+    default: return { ...g.full, ...flat, zoom: speakerZoom(s, lt, dur, noZoom), ax: 0.5, ay: 0.42 };
   }
 }
 const lerpWin = (a: Win, b: Win, t: number): Win => ({
@@ -460,13 +457,13 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
 
   // Speaker window, morphing straight from the previous layout (no detour through full frame).
   const fit = src ? { w: src.w, h: src.h, face: o.face } : undefined;
-  const cur = winFor(shot, g, X, landscapeSrc, lt, dur, cutOK, fit);
+  const cur = winFor(shot, g, X, landscapeSrc, lt, dur, cutOK, fit, edit.noZoom);
   let win = cur;
   let morph = 1;
   if (prevShot && shapeOf(prevShot) !== shapeOf(shot) && shapeOf(prevShot) !== 'cut' && shapeOf(shot) !== 'cut') {
     const pd = prevShot.outE - prevShot.outS;
     morph = (o.motion === 'great' ? greatInOut : inOut)(clamp01(lt / MORPH));
-    win = lerpWin(winFor(prevShot, g, X, landscapeSrc, pd, pd, cutOK, fit), cur, morph);
+    win = lerpWin(winFor(prevShot, g, X, landscapeSrc, pd, pd, cutOK, fit, edit.noZoom), cur, morph);
   }
   const bgNow = hasBg(shot) || (morph < 1 && !!prevShot && hasBg(prevShot));
   if (bgNow) drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k);

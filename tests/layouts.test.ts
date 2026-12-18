@@ -91,3 +91,21 @@ test('R22 pickWeighted with no positive weight: the fallback mix, else its first
   assert.equal(pickWeighted(rng(1), { split: 0 }, new Set(), { card: 2 }), 'card');
   assert.equal(pickWeighted(rng(1), { split: 0, card: 0 }, new Set()), 'split');
 });
+
+test('R23 speakerZoom: noZoom stops the full (and float) slow push; unset = the old push; punch and card unchanged', async () => {
+  const { speakerZoom } = await import('../src/lib/layouts.ts');
+  const full = { layout: 'full', zoom: 1 };
+  assert.equal(speakerZoom(full, 0, 2), 1);
+  assert.equal(speakerZoom(full, 1, 2), 1 + 0.045 * 0.5);
+  assert.equal(speakerZoom(full, 3, 2), 1.045);
+  assert.equal(speakerZoom({ layout: 'float', zoom: 1 }, 1, 2), 1.08 + 0.04 * 0.5);
+  assert.equal(speakerZoom({ layout: 'punch', zoom: 1.2 }, 1, 2), 1.2);
+  assert.equal(speakerZoom({ layout: 'card', zoom: 1 }, 1, 2), 1.04);
+  for (const lt of [0, 1, 2]) {
+    assert.equal(speakerZoom(full, lt, 2, true), 1, `full at ${lt}`);
+    assert.equal(speakerZoom({ layout: 'behind', zoom: 1 }, lt, 2, true), 1, `behind at ${lt}`);
+    assert.equal(speakerZoom({ layout: 'float', zoom: 1 }, lt, 2, true), 1.08, `float at ${lt}`);
+  }
+  assert.equal(R18({ noZoom: true }).noZoom, true, 'the edit carries noZoom to the renderer');
+  assert.equal('noZoom' in R18(), false, 'unset: no key');
+});

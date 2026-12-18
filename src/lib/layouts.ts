@@ -9,6 +9,16 @@ type Rect = { x: number; y: number; w: number; h: number };
 /** True when a shot draws its B-roll clip: the B-roll layout, or a card layout with a clip attached. */
 export const showsBroll = (s: { layout: string; broll?: unknown }) => s.layout === 'broll' || (!!s.broll && (CARD_LAYOUTS as readonly string[]).includes(s.layout));
 
+/**
+ * The speaker's zoom on full-frame shapes in render.ts winFor: punch holds its zoom, card a fixed 1.04,
+ * float 1.08 pushing to 1.12, the rest a slow 4.5% push over the shot. noZoom ("Effects off", R23): no push at all.
+ */
+export function speakerZoom(s: { layout: string; zoom: number }, lt: number, dur: number, noZoom?: boolean): number {
+  const x = lt / Math.max(dur, 0.1), push = noZoom ? 0 : x < 0 ? 0 : x > 1 ? 1 : x;
+  if (s.layout === 'float') return 1.08 + 0.04 * push;
+  return s.layout === 'punch' ? s.zoom : s.layout === 'card' ? 1.04 : 1 + 0.045 * push;
+}
+
 const margin = (W: number, H: number) => Math.round(Math.min(W, H) * 0.07);
 
 /** The speaker window inside the frame. */
