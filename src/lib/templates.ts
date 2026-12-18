@@ -9,6 +9,7 @@ import { GROUPS } from './looks.ts';
 import { loadOldStyles, FAMILY_GROUPS, type OldStyle } from './oldstyles.ts';
 import { loadPinterest } from './pinterest.ts';
 import { CARD_LAYOUTS, type CardLayout } from './layouts.ts';
+import { LAYOUT_NAMES } from './timeline.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
 export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean }
@@ -79,9 +80,15 @@ export function applyTemplate(p: Project, t: Template): Project {
   const l = t.look;
   if (!l) return p;
   return {
-    ...p, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
+    ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
     layoutMix: l.layouts, noZoom: l.noZoom || undefined, ...(l.motion && { motion: l.motion }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
+}
+
+/** I4: a layout mix in words for the editor's Template row, heaviest first. */
+export function layoutWords(mix: Partial<Record<LayoutKind, number>> | undefined): string {
+  const ks = Object.entries(mix ?? {}).filter(([, w]) => (w ?? 0) > 0).sort((a, b) => b[1]! - a[1]!).map(([k]) => LAYOUT_NAMES[k] ?? k);
+  return ks.length ? ks.join(', ') : "The preset's own layouts";
 }
 
 /** Templates showing in one shape tab, in first-seen group order. */

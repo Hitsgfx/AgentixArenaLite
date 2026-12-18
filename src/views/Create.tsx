@@ -4,7 +4,7 @@ import { PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_C
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
-import { hashStr, type Word } from '../lib/style';
+import { hashStr, hasWeights, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
@@ -14,7 +14,8 @@ import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
 import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
-import { applyTemplate, type Template } from '../lib/templates';
+import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
+import Gallery from './start/Gallery';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
 import Icon from '../components/Icon';
@@ -47,6 +48,22 @@ import { noiseGate } from '../lib/cleanup';
 import { parseClipName, type NameFields } from '../lib/brollname';
 import type { LibRow } from '../lib/libindex';
 import AiSetup from './start/AiSetup';
+
+/** I4: the start dialog's Gallery as a picker for the open project (its own shape only, so the aspect never changes). */
+function TemplatePicker({ aspect, onPick, onClose }: { aspect: Aspect; onPick: (t: Template) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="start" onClose={onClose} aria-labelledby="tpl-h">
+      <div className="start-head">
+        <h1 className="h1" id="tpl-h">Change template · {aspect}</h1>
+        <button className="btn btn-g btn-sm" onClick={() => ref.current?.close()}>Cancel</button>
+      </div>
+      <p className="note">Restyles this video in place: your cuts and timeline stay.</p>
+      <Gallery aspect={aspect} picked={null} onPick={(t) => { if (t) { onPick(t); ref.current?.close(); } }} />
+    </dialog>
+  );
+}
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -155,6 +172,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const canvasPhotoRef = useRef<HTMLInputElement>(null);
   const undoRef = useRef(createUndo(100));
   const lastPush = useRef({ at: 0, keys: '' });
+  const [tplOpen, setTplOpen] = useState(false);
+  const [tplName, setTplName] = useState<string | null>(null);
 
   useEffect(() => { setPackChoice(defaultPack); }, [defaultPack]);
   useEffect(() => { setCapChoice(defaultCap); }, [defaultCap]);
@@ -287,6 +306,11 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = project?.templateId;
+    setTplName(null);
+    if (id) allTemplates().then((ts) => setTplName(ts.find((t) => t.id === id)?.name ?? null)).catch(() => {});
+  }, [project?.templateId]);
   // Old projects show the automatic timeline; nothing is written until the first real change (applyTl seeds it, so its ids hold).
   const tlShown = useMemo(() => timeline ?? (edit && project ? defaultTimeline(edit, project) : undefined), [timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
@@ -628,7 +652,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const projRef = useRef(project);
   projRef.current = project;
   const keysOn = useRef(active);
-  keysOn.current = active;
+  keysOn.current = active && !tplOpen;
   useEffect(() => {
     if (stage !== 'editor') return;
     const onKey = (e: KeyboardEvent) => {
@@ -848,7 +872,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
           onShot={openShot} hideShotStrip={!!tlShown} />
-        {tlShown && <TimelineEditor active={active} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+        {tlShown && <TimelineEditor active={active && !tplOpen} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
           onShot={openShot}
           onSelect={(ids) => {
             const id = ids.length === 1 ? ids[0] : null;
@@ -884,6 +908,16 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tab === 'style' && (
             <>
+          <div className="card">
+            <div className="card-h">
+              <div className="card-t">Template</div>
+              <button className="btn btn-g btn-sm" onClick={() => setTplOpen(true)}>Change…</button>
+            </div>
+            <div className="note"><b>{project.templateId ? tplName ?? 'Template' : 'None'}</b> · {layoutWords(project.layoutMix)}{project.noZoom ? ' · no zoom' : ''}</div>
+            <button className="btn btn-g btn-sm" style={{ marginTop: 8 }} disabled={!hasWeights(project.layoutMix) && !project.noZoom} onClick={() => upd({ layoutMix: undefined, noZoom: undefined })}
+              title="Back to the style group's own layouts, with zoom">Reset layouts</button>
+          </div>
+          {tplOpen && <TemplatePicker aspect={project.aspect} onPick={(t) => upd((p) => applyTemplate(p, t))} onClose={() => setTplOpen(false)} />}
           <details className="sgroup" open>
             <summary>Look</summary>
           <div className="card">

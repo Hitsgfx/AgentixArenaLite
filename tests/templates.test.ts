@@ -139,3 +139,20 @@ test('R32 demoLayout: the three card templates demo their own layout; the rest k
   assert.equal(CLONE_LAYOUT_TEMPLATES.filter((t) => demoLayout(t)).length, 3);
   assert.equal(demoLayout(rebootTemplates()[0]), undefined);
 });
+
+test('I4: applyTemplate on a project with a timeline keeps the timeline, sets templateId; undo brings the old template back', async () => {
+  const { snapOf, applySnap } = await import('../src/lib/undo.ts');
+  const tl = defaultTimeline(buildEdit(words, 9, packById('signal'), 7), proj());
+  const p = applyTemplate(proj({ timeline: tl }), byName('Floating Card'));
+  const q = applyTemplate(p, byName('Bold hook'));
+  assert.strictEqual(q.timeline, tl);
+  assert.equal(q.templateId, byName('Bold hook').id);
+  assert.equal(applySnap(q, snapOf(p)).templateId, byName('Floating Card').id);
+});
+
+test('I4: layoutWords says the mix in words, heaviest first; none = the preset\'s own', async () => {
+  const { layoutWords } = await import('../src/lib/templates.ts');
+  assert.equal(layoutWords({ punch: 2, full: 1 }), 'Punch-in, Talking head');
+  assert.equal(layoutWords(undefined), "The preset's own layouts");
+  assert.equal(layoutWords({ split: 0 }), "The preset's own layouts");
+});

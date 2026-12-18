@@ -60,6 +60,8 @@ export interface Project {
   textLayer?: import('./motion').TextLayer;
   /** Template layout mix in place of the style group's; missing = the group's own. */
   layoutMix?: Partial<Record<import('./packs').LayoutKind, number>>;
+  /** I4: the template applyTemplate last applied (the Style tab's Template row); missing = none. */
+  templateId?: string;
   /** Template switch: no zoom / punch-in on any shot. */
   noZoom?: boolean;
   /** AI edit setup: run the noise gate on the voice at export (ExportOpts.audioFilter); the preview plays it raw. */
