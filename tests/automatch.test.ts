@@ -30,8 +30,8 @@ test('picks the matching row', () => {
 });
 
 test('synonyms bridge words', () => {
-  assert.ok(scoreRow(['team'], row('x', 'office_room_colleagues-talking_01.mp4')) > 0);
-  assert.ok(scoreRow(['money'], row('y', 'finance_bank_counting-cash_01.mp4')) > 0);
+  assert.equal(scoreRow(['team'], row('x', 'office_room_colleagues-talking_01.mp4')), 0); // synonym only
+  assert.ok(scoreRow(['team', 'talking'], row('x', 'office_room_colleagues-talking_01.mp4')) > 1);
 });
 
 test('no row used twice', () => {
@@ -62,3 +62,13 @@ test('deterministic ties by id; aspect only breaks ties', () => {
 });
 
 test('better picks stay hidden', () => assert.equal(BETTER_PICKS_ENABLED, false));
+
+test('synonym-only and stopword-only beats are not placed', () => {
+  assert.deepEqual(autoBroll(edit([shot('s', 3, 6, 'money team')]), [row('y', 'finance_bank_counting-cash_01.mp4'), row('x', 'office_room_colleagues_01.mp4')]).placements, []);
+  assert.deepEqual(autoBroll(edit([shot('s', 3, 6, 'people really know')]), [row('p', 'x_y_people-really_01.mp4')]).placements, []);
+});
+
+test('prototype-named words never throw', () => {
+  const r = autoBroll(edit([shot('s', 3, 6, 'constructor toString __proto__ hasOwnProperty client')]), rows);
+  assert.equal(r.placements[0].rowId, 'b');
+});

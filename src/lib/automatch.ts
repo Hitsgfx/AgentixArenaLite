@@ -19,19 +19,19 @@ export const SYNONYMS: Record<string, string[]> = {
   laptop: ['computer', 'typing'], write: ['typing', 'writing'], book: ['reading', 'library'], grow: ['growth', 'plant'],
 };
 
-const STOP = new Set('the and for with that this you your are was were have has had not but can will just from they them our its into out all how what when who why get got his her she him there their then than too very about over'.split(' '));
+const STOP = new Set('the and for with that this you your are was were have has had not but can will just from they them our its into out all how what when who why get got his her she him there their then than too very about over really like know think going one now some more also here been would could because which where these those other only even well yeah okay make people time'.split(' '));
 
 export function scoreRow(beatWords: string[], row: Row): number {
   const hay = new Set(row.fields.words.map(stem));
   const core = new Set([row.fields.industry, row.fields.sub, row.fields.action].flatMap((f) => f.split(' ')).map(stem));
-  let score = 0;
+  let score = 0, direct = false;
   for (const w of beatWords) {
     if (w.length < 3 || STOP.has(w.toLowerCase())) continue;
     const s = stem(w);
-    if (hay.has(s)) score += core.has(s) ? 2 : 1;
-    else if ((SYNONYMS[w.toLowerCase()] ?? []).some((x) => hay.has(stem(x)))) score += 0.5;
+    if (hay.has(s)) { direct = true; score += core.has(s) ? 2 : 1; }
+    else if ((Object.hasOwn(SYNONYMS, w.toLowerCase()) ? SYNONYMS[w.toLowerCase()] : []).some((x) => hay.has(stem(x)))) score += 0.5;
   }
-  return score;
+  return direct ? score : 0; // R26: a synonym alone never places a clip
 }
 
 const ORI = { '9:16': 'portrait', '4:5': 'portrait', '16:9': 'landscape', '1:1': 'square' } as const;
@@ -50,7 +50,7 @@ export function autoBroll(
     for (const r of pool) {
       if (used.has(r.id)) continue;
       const s = scoreRow(words, r);
-      if (s <= 0) continue;
+      if (s < 1) continue;
       const t = s + (want && r.orientation === want ? 0.01 : 0); // aspect only breaks ties
       if (t > bs) { best = r; bs = t; }
     }
