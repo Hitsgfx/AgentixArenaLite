@@ -17,6 +17,7 @@ import { groupById, type LockupFonts } from './looks';
 import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic';
 import { hashStr } from './style';
 import { popIn } from './ease';
+import { windowRect, cardRects, CARD_LAYOUTS, type CardLayout } from './layouts';
 
 export interface Face { x: number; y: number }
 export interface FrameSrc { img: CanvasImageSource; w: number; h: number }
@@ -190,7 +191,7 @@ function xgeo(W: number, H: number): XGeo {
 
 // ---- Speaker window: every layout is a rounded rect (per-corner radius + tilt), so any layout
 // morphs straight into the next. ----
-type Shape = 'full' | 'split' | 'circle' | 'cut' | 'arch' | 'pola' | 'band' | 'frame';
+type Shape = 'full' | 'split' | 'circle' | 'cut' | 'arch' | 'pola' | 'band' | 'frame' | 'float' | 'gallery' | 'stacked';
 const shapeOf = (s: Shot): Shape => {
   switch (s.layout) {
     case 'split': return 'split';
@@ -200,11 +201,14 @@ const shapeOf = (s: Shot): Shape => {
     case 'band': return 'band';
     case 'frame': return 'frame';
     case 'sticker': return 'cut';
+    case 'float': case 'gallery': case 'stacked': return s.layout;
     case 'broll': return s.broll?.mode === 'split' ? 'split' : 'cut';
     default: return 'full';
   }
 };
-const BG_LAYOUTS = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker']);
+const BG_LAYOUTS = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'gallery', 'stacked']);
+const isCardLayout = (l: string) => (CARD_LAYOUTS as readonly string[]).includes(l);
+const GALLERY_TILT = [-0.06, 0.03, -0.045];
 const hasBg = (s: Shot) => BG_LAYOUTS.has(s.layout);
 const polaRot = (s: Shot) => (hashStr(s.key) % 2 ? 1 : -1) * 0.045;
 function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur: number, cutOK: boolean, fit?: { w: number; h: number; face: Face }): Win {
@@ -222,6 +226,9 @@ function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur
       if (cutOK && fit) zoom = Math.max(zoom, Math.min(1.4, (0.88 * w.h) / ((1 - fit.face.y) * fit.h * Math.max(w.w / fit.w, w.h / fit.h))));
       return { ...w, rt: 30 * X.k, rb: 30 * X.k, rot: 0, zoom, ax: 0.5, ay: cutOK ? 0.12 : 0.34 };
     }
+    // Floating card: full frame, pushed in a touch so the face can sit lower, under the inset card.
+    case 'float': return { ...g.full, ...flat, zoom: 1.08 + 0.04 * clamp01(lt / Math.max(dur, 0.1)), ax: 0.5, ay: 0.55 };
+    case 'gallery': case 'stacked': return { ...windowRect(s.layout as CardLayout, g.full.w, g.full.h), rt: 36 * X.k, rb: 36 * X.k, rot: 0, zoom: landscapeSrc ? 1.3 : 1, ax: 0.5, ay: 0.4 };
     default: {
       const zoom = s.layout === 'punch' ? s.zoom : s.layout === 'card' ? 1.04 : 1 + 0.045 * clamp01(lt / Math.max(dur, 0.1));
       return { ...g.full, ...flat, zoom, ax: 0.5, ay: 0.42 };
@@ -409,6 +416,7 @@ function drawBottomLockup(ctx: CanvasRenderingContext2D, L: LockupText, F: Locku
 /** How long a bottom lockup stays on a shot (captions step aside meanwhile). */
 const lockEnd = (s: Shot) => {
   const dur = s.outE - s.outS;
+  if (isCardLayout(s.layout)) return -1; // card layouts show the word in a card, not as a bottom lockup
   if (s.mg?.kind === 'word') return Math.min(dur - 0.05, 2.8);
   if (s.layout === 'duotone' && s.mg) return Math.min(dur - 0.05, 3.2);
   return -1;
@@ -546,6 +554,37 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       ctx.restore();
     }
   };
+
+  /** A rounded content card (B-roll or graphics) with a drop shadow; rises in as `a` goes 0 → 1. */
+  const contentCard = (r: Rect, rot: number, a: number, fill: string, body: (c: Rect) => void) => {
+    if (a <= 0) return;
+    const w: Win = { ...r, y: r.y + (1 - a) * 40 * k, rt: 28 * k, rb: 28 * k, rot, zoom: 1, ax: 0.5, ay: 0.5 };
+    ctx.save();
+    ctx.globalAlpha *= a;
+    rotateAbout(ctx, w);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.32)'; ctx.shadowBlur = 36 * k; ctx.shadowOffsetY = 14 * k;
+    ctx.fillStyle = fill;
+    winPath(ctx, w); ctx.fill();
+    ctx.restore();
+    winPath(ctx, w); ctx.clip();
+    body(w);
+    ctx.restore();
+  };
+  const pad = (r: Rect) => { const p = 0.08 * Math.min(r.w, r.h); return { x: r.x + p, y: r.y + p, w: r.w - 2 * p, h: r.h - 2 * p }; };
+  /** The preset background with the shot's message as a lockup (the key word when it has no MG). */
+  const mgCard = (c: Rect) => {
+    drawBg(ctx, c, { type: 'pack' }, pack, t, null, undefined, k);
+    const a = pad(c), lt2 = lt - 0.25;
+    const L = lockupOf(shot.mg, shot.kw || shot.text, lt2, dur);
+    // Cards are narrow: drop small-line words until the block fits (the small line stops shrinking at 26u).
+    const sw = L.small.split(/\s+/).filter(Boolean);
+    while (sw.length > 1 && measureLockup(ctx, { ...L, small: sw.join(' ') }, F, a.w, areaMax(a), u, a.h).w > a.w) sw.pop();
+    drawLockup(ctx, { ...L, small: sw.join(' ') }, F, { ink: T.head.fill, accent: T.head.accent, smallColor: T.head.accent }, a.x + a.w / 2, a.y + a.h / 2, 'center', a.w, areaMax(a), lt2, clamp01((dur - lt) / EXIT), u, a.h);
+  };
+  const cardBroll = (): FrameSrc | null => (shot.broll ? o.broll?.(shot.broll.id, lt) ?? null : null);
+  const kb = (c: Rect, fr: FrameSrc, fx = 0.5, z = 1) => drawCover(ctx, fr, c, { x: fx, y: 0.5 }, z * (1 + 0.05 * clamp01(lt / Math.max(dur, 0.1))), 0.5, 0.5);
+  const enter = (delay = 0) => (prevShot?.layout === shot.layout ? 1 : outExpo(clamp01((lt - delay) / 0.5)));
 
   const behindWord = shot.layout === 'behind' ? shot.behind : shot.mg?.kind === 'hook' ? shot.mg.behind : undefined;
   const bt = resolveText('behind', pack, W, H, o.capStyle, o.text);
@@ -798,6 +837,46 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       }
       break;
     }
+    case 'float': {
+      speaker(win);
+      const fr = cardBroll();
+      if (fr || shot.mg) contentCard(cardRects('float', W, H)[0], 0, enter(0.1), pack.bg, (c) => (fr ? kb(c, fr) : mgCard(c)));
+      break;
+    }
+    case 'gallery': {
+      speaker(win);
+      const fr = cardBroll();
+      // No B-roll: key-word cards in the preset's colours, the shot's main word in the middle.
+      const main = shot.mg ? lockupOf(shot.mg, shot.kw, 9, dur).big : shot.kw;
+      const more = [...new Set((shot.hint?.query || shot.text).split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}%$₹]/gu, '')).filter((w) => w.length > 3 && w.toLowerCase() !== main.toLowerCase()))];
+      const words = [more[0] ?? pack.subject, main || more[1] || pack.subject, more[1] ?? more[0] ?? pack.subject];
+      const fills = [pack.bg2, pack.accent, pack.ink], inks = [pack.ink, pack.bg, pack.bg];
+      cardRects('gallery', W, H).forEach((r, i) => contentCard(r, GALLERY_TILT[i], enter(0.12 + i * 0.09), fills[i], (c) => {
+        if (fr) { kb(c, fr, [0.2, 0.5, 0.8][i], 1.25); return; }
+        const txt = caseText(words[i], T.head.textCase);
+        let size = Math.min(c.h * 0.2, 110 * u);
+        setText(ctx, T.head, size);
+        const tw = ctx.measureText(txt).width;
+        if (tw > c.w * 0.82) { size *= (c.w * 0.82) / tw; setText(ctx, T.head, size); }
+        ctx.fillStyle = inks[i];
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, c.x + c.w / 2, c.y + c.h / 2);
+        resetTracking(ctx);
+        setText(ctx, { font: pack.body, weight: 700, tracking: 120 }, 20 * k);
+        ctx.globalAlpha *= 0.6;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillText(`Nº ${String(i + 1).padStart(2, '0')}`, c.x + 22 * k, c.y + 40 * k);
+        resetTracking(ctx);
+      }));
+      break;
+    }
+    case 'stacked': {
+      speaker(win);
+      // After the speaker, so the card stays on top while the window morphs down into the lower slot.
+      const fr = cardBroll();
+      contentCard(cardRects('stacked', W, H)[0], 0, enter(), pack.bg, (c) => (fr ? kb(c, fr) : mgCard(c)));
+      break;
+    }
   }
 
   // Great: the edit itself changes. Speaker shots announce on the face, then a full visual takes over.
@@ -833,7 +912,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
       let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
       // 16:9: graphics own the left half, so captions sit under the speaker on the right.
-      const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
+      const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
       if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
       // Captions that sit on the preset background rather than footage need dark ink on light presets.
       const onBg = shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);

@@ -15,6 +15,7 @@ import { fontStr, loadFonts, type TextOverrides } from './text';
 import { mixDown, decodeMusic, soundOf, type SoundSettings } from './sound';
 import type { Timeline, Item } from './tracks';
 import { drawOverlays, timelineBed } from './overlay';
+import { showsBroll } from './layouts';
 
 const FPS = 30;
 
@@ -118,7 +119,7 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'card' && s.card === 'object3d')) await load3D();
   await loadFonts(textFonts(o.look.text));
   const tlMedia = !!o.timeline?.tracks.some((tr) => (tr.kind === 'broll' || tr.kind === 'media') && tr.items.some((it) => it.props.auto !== true && it.asset?.kind === 'local'));
-  const bx = o.brolls?.length && (o.edit.shots.some((s) => s.layout === 'broll') || tlMedia) ? await brollExporter(o.brolls, o.edit, FPS, o.timeline) : null;
+  const bx = o.brolls?.length && (o.edit.shots.some(showsBroll) || tlMedia) ? await brollExporter(o.brolls, o.edit, FPS, o.timeline) : null;
   const canvas = document.createElement('canvas');
   canvas.width = o.W; canvas.height = o.H;
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -145,7 +146,7 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
     const t = i / FPS;
     let si = o.edit.shots.findIndex((s) => t >= s.outS && t < s.outE);
     if (si < 0) si = o.edit.shots.length - 1;
-    const bfr: FrameSrc | null = bx && o.edit.shots[si].layout === 'broll' ? await bx.frame(si, i) : null;
+    const bfr: FrameSrc | null = bx && showsBroll(o.edit.shots[si]) ? await bx.frame(si, i) : null;
     const opts = { ...o.look, keyer, face: o.face, captions: o.captions, frameIdx: i, srcT: outToSrc(o.edit.segs, t), broll: () => bfr };
     // Great: true motion blur, 6 sub-frames across a 180° shutter (same decoded video frame, graphics move).
     if (o.look.motion === 'great') motionBlurred(ctx, o.W, o.H, t, FPS, (c, tj) => renderFrame(c, o.W, o.H, src, o.edit, o.pack, { ...opts, t: tj }), 6, 0.5, cuts);

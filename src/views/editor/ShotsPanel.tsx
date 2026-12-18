@@ -4,6 +4,7 @@ import { CARD_KINDS, type Edit, type ShotEdit, type CardKind } from '../../lib/s
 import type { BrollAsset } from '../../lib/broll';
 import { LAYOUT_NAMES } from '../Player';
 import Icon from '../../components/Icon';
+import { CARD_LAYOUTS, type CardLayout } from '../../lib/layouts';
 
 interface Props {
   edit: Edit; edits: Record<string, ShotEdit>; brolls: BrollAsset[]; now: number;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll'];
+const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'float', 'gallery', 'stacked'];
 const CUT: Partial<Record<LayoutKind, string>> = { behind: 'needs cut-out', frame: 'head breaks out with cut-out', sticker: 'needs cut-out' };
 
 function textOf(s: Edit['shots'][number]) {
@@ -79,6 +80,12 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
                     {(['full', 'split'] as const).map((m) => <button key={m} className={s.broll?.mode === m ? 'on' : ''} onClick={() => onEdit(s.key, { ...e, layout: 'broll', broll: { id: s.broll?.id ?? brolls[0]?.id, mode: m } })}>{m === 'full' ? 'Full' : 'Split'}</button>)}
                   </div>
                 </div>
+              )}
+              {CARD_LAYOUTS.includes(s.layout as CardLayout) && brolls.length > 0 && (
+                <select className="sel sm" value={s.broll?.id ?? ''} onChange={(ev) => onEdit(s.key, { ...e, broll: ev.target.value ? { id: ev.target.value, mode: 'full' } : undefined })}>
+                  <option value="">Card: graphic</option>
+                  {brolls.map((b) => <option key={b.id} value={b.id}>Card: {b.name}</option>)}
+                </select>
               )}
               {onPick && <button className="btn btn-g btn-sm" onClick={() => onPick(s.key)}>Pick from Library</button>}
               {s.hint?.pick && s.layout !== 'broll' && <span className="shot-tag"><Icon name="film" size={12} /> B-roll spot · {s.hint.query}</span>}

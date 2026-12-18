@@ -10,6 +10,7 @@ import { load3D } from '../lib/three3d';
 import { BrollPreview, type BrollAsset } from '../lib/broll';
 import { drawOverlays, itemsAt } from '../lib/overlay';
 import type { Timeline } from '../lib/tracks';
+import { showsBroll } from '../lib/layouts';
 import { audioCtx } from '../lib/sound';
 import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt, movedPast, blockLabel } from '../lib/timeline';
 
@@ -95,7 +96,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     const sh = p.edit.shots[si];
     // hand-made timeline clips playing now keep playing too
     const live = p.timeline ? itemsAt(p.timeline, s.t, ['broll', 'media']).flatMap(({ item }) => (item.asset?.kind === 'local' ? [item.asset.id] : [])) : [];
-    bp.current?.pauseExcept(sh?.layout === 'broll' ? sh.broll?.id ?? null : null, ...live);
+    bp.current?.pauseExcept(sh && showsBroll(sh) ? sh.broll?.id ?? null : null, ...live);
     renderFrame(ctx, cw, ch, ready ? { img: v, w: v.videoWidth, h: v.videoHeight } : null, p.edit, p.pack, {
       ...p.look, keyer: p.look.key ? sharedKeyer() : null, face: p.face, captions: p.captions, t: s.t, frameIdx: s.frame++,
       srcT: v.currentTime, hits: hs, sel: p.sel, broll: (id, lt) => bp.current?.frame(id, lt, s.playing) ?? null,
