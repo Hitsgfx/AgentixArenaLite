@@ -8,7 +8,8 @@ export const FOLDER_TABS: Record<string, LibTab> = {
   'Static Images for Green Screen swap': 'backgrounds', 'Lower Third': 'lower', 'Video Templates': 'templates',
 };
 
-const bare = (seg: string) => seg.replace(/\s*\(\d+\)\s*$/, '').trim();
+// strips trailing count suffixes (n) / [n] (repeatedly) and collapses double spaces
+const bare = (seg: string) => seg.replace(/(\s*[(\[]\d+[)\]])+\s*$/, '').replace(/\s+/g, ' ').trim();
 
 export function tabOf(folderPath: string): LibTab | null {
   const top = bare(folderPath.split('/')[0]);
