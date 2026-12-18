@@ -88,7 +88,8 @@ export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotE
     return [s.key, ed];
   }));
   const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits });
-  return { ...e, caps: live.captions ? capsFromTimeline(tl, e.segs) ?? e.caps : [] };
+  // R24: live hand captions replace the auto ones; with none, the auto captions show only while their track is live
+  return { ...e, caps: capsFromTimeline(tl, e.segs) ?? (live.captions ? e.caps : []) };
 }
 
 /** Focus is in a text field, so Cmd/Ctrl+Z belongs to it. Sliders, colour pickers and buttons don't count. */

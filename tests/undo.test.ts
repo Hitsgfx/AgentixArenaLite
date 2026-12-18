@@ -281,3 +281,41 @@ test('R20 renderEdit: with the Text track hidden, panel and card shots play full
   assert.equal(f.layout, 'float');
   assert.deepEqual(f.broll, { id: 'b1', mode: 'full' });
 });
+
+test('R24 captions with two caption tracks (auto + hand): each track\'s hidden / muted flag acts on its own captions', async () => {
+  const { capsFromTimeline, syncAuto } = await import('../src/lib/tracks.ts');
+  const p0 = old();
+  const e0 = renderEdit(p0, pack);
+  const mk = (handItems = true) => {
+    const tl = defaultTimeline(e0, p0);
+    const a = tl.tracks.find((t) => t.kind === 'caption')!;
+    tl.tracks.push({ ...a, id: 'hand', name: 'Captions 2', items: handItems ? [{ ...a.items[0], id: 'h1', props: { ...a.items[0].props, auto: false, hand: true } }] : [] });
+    return tl;
+  };
+  const autoT = (tl: any) => tl.tracks.find((t: any) => t.kind === 'caption');
+  const handT = (tl: any) => tl.tracks[tl.tracks.length - 1];
+  const caps = (tl: any) => renderEdit(commitTimeline(p0, tl), pack).caps;
+  const hand = caps(mk());
+  assert.equal(hand.length, 1, 'both live: the hand captions replace the auto ones');
+
+  let tl = mk();
+  handT(tl).hidden = true;
+  assert.deepEqual(caps(tl), e0.caps, 'hand hidden: auto captions as they are');
+  const p = commitTimeline(p0, tl);
+  const ids = autoT(tl).items.map((i: any) => i.id);
+  assert.deepEqual(autoT(syncAuto(tl, renderEdit(p, pack), p)).items.map((i: any) => i.id), ids, 'hand hidden: syncAuto keeps the auto caption items');
+
+  tl = mk();
+  handT(tl).muted = true;
+  assert.equal(capsFromTimeline(tl), null, 'capsFromTimeline skips a muted track');
+  assert.deepEqual(caps(tl), e0.caps, 'hand muted: auto captions as they are');
+
+  tl = mk();
+  autoT(tl).muted = true;
+  assert.deepEqual(caps(tl), hand, 'auto muted: the live hand captions still show');
+  handT(tl).hidden = true;
+  assert.deepEqual(caps(tl), [], 'auto muted, hand hidden: none');
+  tl = mk(false);
+  autoT(tl).muted = true;
+  assert.deepEqual(caps(tl), [], 'auto muted next to a live empty caption track: auto captions off');
+});

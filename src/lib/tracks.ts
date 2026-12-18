@@ -6,7 +6,7 @@
 // Auto items have stable ids auto:<kind>:<key> and are rebuilt from the current edit by syncAuto (withTimeline runs it first).
 // Main Video is ALWAYS packed (no gaps): timelineSegs lays its items end to end from 0, so a plain Delete on Main Video
 // ripples the speech; Lane 1 must not leave gaps (item start/end on that track are not where it plays).
-// Track flags switch auto content too (autoLive / liveSound, R15): hidden Text / B-roll, muted Music / SFX, all captions hidden or muted.
+// Track flags switch auto content too (autoLive / liveSound, R15): hidden Text / B-roll, muted Music / SFX, a hidden or muted caption track (its own captions, R24).
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word, type MG } from './style.ts';
 import { CARD_LAYOUTS } from './layouts.ts';
 import { sfxEvents, soundOf, resolveTrack } from './sound.ts';
@@ -77,13 +77,13 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
 /**
  * R13: every auto item rebuilt from the current edit (ids auto:<kind>:<key>, as defaultTimeline makes them) on the
  * first track of its kind; hand items, the Main Video track, track flags and tl.shotEdits stay as they are.
- * A kind with no track gets no auto items; no auto captions while any caption item is hand-made (they are edit.caps then).
+ * A kind with no track gets no auto items; no auto captions while a live (not hidden or muted) caption track has hand items (they are edit.caps then).
  * Hidden Text / B-roll tracks and switched-off captions (R15) keep their auto items as they were.
  */
 export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | 'words' | 'shotEdits' | 'brolls' | 'userSfx' | 'sound'>): Timeline {
   const d = defaultTimeline(edit, p);
   const all = tl.tracks.flatMap((t) => t.items);
-  const handCaps = tl.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.props.hand === true));
+  const handCaps = tl.tracks.some((t) => t.kind === 'caption' && !t.hidden && !t.muted && t.items.some((i) => i.props.hand === true)); // R24: as capsFromTimeline counts them
   const taken = new Set(all.filter((i) => i.props.auto !== true).map((i) => i.id)); // a detached item keeps its auto: id
   // R19: id~auto, id~auto2, id~auto3… until free (each detach cycle leaves one more taken id)
   const freeId = (id: string) => { let n = 1, x = `${id}~auto`; while (taken.has(x)) x = `${id}~auto${++n}`; taken.add(x); return x; };
@@ -105,14 +105,16 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
 
 /**
  * R15: which automatic content the track flags let through (no timeline = all of it). Auto items live on the first
- * track of their kind, so that track's flag decides; a missing track means none. Captions: off when every caption track is hidden or muted.
+ * track of their kind, so that track's flag decides; a missing track means none. Captions: the flags of the track holding the auto caption items.
  */
 export function autoLive(tl?: Timeline): { captions: boolean; text: boolean; broll: boolean; music: boolean; sfx: boolean } {
   if (!tl) return { captions: true, text: true, broll: true, music: true, sfx: true };
   const first = (k: TrackKind) => tl.tracks.find((t) => t.kind === k);
   const shown = (k: TrackKind) => { const t = first(k); return !!t && !t.hidden; };
   const heard = (k: TrackKind) => { const t = first(k); return !!t && !t.muted; };
-  return { captions: tl.tracks.some((t) => t.kind === 'caption' && !t.hidden && !t.muted), text: shown('text'), broll: shown('broll'), music: heard('music'), sfx: heard('sfx') };
+  // R24: auto captions follow the caption track that holds them (the first caption track when none does)
+  const cap = tl.tracks.find((t) => t.kind === 'caption' && t.items.some((i) => i.props.auto === true)) ?? first('caption');
+  return { captions: !!cap && !cap.hidden && !cap.muted, text: shown('text'), broll: shown('broll'), music: heard('music'), sfx: heard('sfx') };
 }
 
 /** R15: the bed's sound settings and library effects with what a muted Music / SFX track switches off (same objects when nothing is). */
@@ -165,12 +167,12 @@ export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }, se
 }
 
 /**
- * Hand-made caption items -> caption groups; null while captions are still automatic.
+ * Hand-made caption items on caption tracks that are neither hidden nor muted -> caption groups; null while captions are still automatic.
  * Word times and group times both come from timelineSegs(tl); the segs argument is ignored (kept for callers).
  */
 export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null {
   const segs = timelineSegs(tl);
-  const hand = tl.tracks.filter((t) => t.kind === 'caption' && !t.hidden).flatMap((t) => t.items).filter((it) => it.props.hand === true);
+  const hand = tl.tracks.filter((t) => t.kind === 'caption' && !t.hidden && !t.muted).flatMap((t) => t.items).filter((it) => it.props.hand === true);
   if (!hand.length) return null;
   const caps: CapGroup[] = [];
   for (const it of hand) {
