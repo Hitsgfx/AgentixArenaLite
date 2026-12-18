@@ -124,7 +124,7 @@ export default function App() {
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal} onBusy={setExporting}
-                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} />}
             {tab === 'editor' && stage === 'drop' && (

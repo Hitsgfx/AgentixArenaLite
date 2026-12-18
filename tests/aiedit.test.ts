@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PACKS } from '../src/lib/packs.ts';
+import { soundOf } from '../src/lib/sound.ts';
+import { mainTrack } from '../src/lib/tracks.ts';
+import { runAiEdit, AI_DEFAULTS, aiSegs, aiChoicesOf, type AiChoices } from '../src/lib/aiedit.ts';
+
+const T = 'Most people waste money. Save ten percent monthly. Then invest it wisely. Growth takes patience. Follow for more.'.split(' ');
+const words = T.map((w, i) => ({ w, s: i * 0.6 + (i === 8 ? 1 : 0), e: i * 0.6 + 0.45 + (i === 8 ? 1 : 0) })); // a long pause before word 8
+const proj = () => ({
+  id: 'x', name: 'x', srcDur: 12, srcW: 1080, srcH: 1920, words, seed: 1, packId: PACKS[0].id, autoPackId: PACKS[0].id, capStyle: 'auto',
+  aspect: '9:16', face: { x: 0.5, y: 0.3 }, captions: true, cutout: true, shotEdits: {}, brolls: [], userSfx: [],
+}) as any;
+const pick = (o: Partial<AiChoices> = {}): AiChoices => ({ ...AI_DEFAULTS, aspect: '9:16', face: { x: 0.5, y: 0.3 }, ...o });
+
+test('AI_DEFAULTS: everything on except creative', () => {
+  assert.deepEqual(AI_DEFAULTS, { cuts: true, broll: true, cleanup: true, effects: true, subtitles: true, creative: false });
+});
+
+test('cuts: false makes Main Video one item covering the whole source', () => {
+  const items = mainTrack(runAiEdit(proj(), pick({ cuts: false }), []).timeline!).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].srcIn, 0);
+  assert.equal(items[0].srcOut, 12);
+});
+
+test('cuts: true cuts the pauses', () => {
+  const p = runAiEdit(proj(), pick(), []);
+  assert.ok(mainTrack(p.timeline!).items.length > 1);
+  assert.deepEqual(aiSegs(p, true).map((g) => g.srcS), mainTrack(p.timeline!).items.map((i) => i.srcIn));
+});
+
+test('effects: false turns zoom and SFX off; effects: true brings them back', () => {
+  const off = runAiEdit(proj(), pick({ effects: false }), []);
+  assert.equal(off.noZoom, true);
+  assert.deepEqual(soundOf(off.sound).sfx, []);
+  assert.equal(off.timeline!.tracks.find((t) => t.kind === 'sfx')!.items.length, 0);
+  const on = runAiEdit(off, pick(), []);
+  assert.equal(on.noZoom, false);
+  assert.deepEqual(soundOf(on.sound).sfx, soundOf(undefined).sfx);
+});
+
+test('subtitles and cleanup set their project flags; shape and face are written', () => {
+  const p = runAiEdit(proj(), pick({ subtitles: false, cleanup: false, aspect: '1:1', face: { x: 0.4, y: 0.2 } }), []);
+  assert.equal(p.captions, false);
+  assert.equal(p.cleanup, false);
+  assert.equal(p.aspect, '1:1');
+  assert.deepEqual(p.face, { x: 0.4, y: 0.2 });
+  assert.equal(runAiEdit(proj(), pick(), []).cleanup, true);
+});
+
+test('creative adds the Creative text track; off leaves it out', () => {
+  assert.ok(runAiEdit(proj(), pick({ creative: true }), []).timeline!.tracks.some((t) => t.kind === 'text' && t.name === 'Creative'));
+  assert.ok(!runAiEdit(proj(), pick(), []).timeline!.tracks.some((t) => t.name === 'Creative'));
+});
+
+test('a project that already has a timeline gets it replaced', () => {
+  const first = runAiEdit(proj(), pick(), []);
+  const tl = structuredClone(first.timeline!);
+  tl.tracks.push({ id: 'h', kind: 'media', name: 'Mine', items: [{ id: 'm', start: 0, end: 1, props: {} }], muted: false, hidden: false, locked: false });
+  tl.shotEdits = { w0: { layout: 'band' } };
+  const again = runAiEdit({ ...first, timeline: tl }, pick({ cuts: false }), []);
+  assert.notEqual(again.timeline, tl);
+  assert.ok(!again.timeline!.tracks.some((t) => t.name === 'Mine'));
+  assert.deepEqual(again.timeline!.shotEdits, {});
+  assert.equal(mainTrack(again.timeline!).items.length, 1);
+  assert.deepEqual(again.shotEdits, {});
+});
+
+test('the setup starts at AI_DEFAULTS for a fresh project, and from the project after a run', () => {
+  assert.deepEqual(aiChoicesOf(proj()), pick());
+  assert.equal(aiChoicesOf({ ...proj(), noZoom: true }).effects, false); // a no-zoom template shows Effects off
+  const ran = runAiEdit(proj(), pick({ effects: false, subtitles: false, cleanup: false, creative: true }), []);
+  assert.deepEqual(aiChoicesOf(ran), pick({ effects: false, subtitles: false, cleanup: false, creative: true }));
+});

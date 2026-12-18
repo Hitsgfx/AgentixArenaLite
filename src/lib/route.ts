@@ -21,10 +21,10 @@ export function stageTab(stage: string, tab: Tab): Tab | null {
   if (stage === 'drop') return tab === 'editor' ? 'projects' : null;
   return tab === 'library' || tab === 'more' ? null : 'editor';
 }
-/** Show the "ready" toast when processing finishes while the user is somewhere else. */
-export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && next === 'editor' && tab !== 'editor';
+/** Show the "ready" toast when processing finishes (into the AI edit setup, or straight to the editor) while the user is somewhere else. */
+export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && (next === 'setup' || next === 'editor') && tab !== 'editor';
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';
-/** Signing out mid-job would lose it, so ask first. */
-export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || exporting;
+/** Signing out mid-job (or on the AI edit setup, before the project is saved) would lose it, so ask first. */
+export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || stage === 'setup' || exporting;

@@ -25,6 +25,8 @@ test('readyNotice only on working → editor away from the editor', () => {
   assert.equal(readyNotice('working', 'editor', 'library'), true);
   assert.equal(readyNotice('working', 'editor', 'editor'), false);
   assert.equal(readyNotice('drop', 'editor', 'library'), false);
+  assert.equal(readyNotice('working', 'setup', 'library'), true);
+  assert.equal(readyNotice('setup', 'editor', 'library'), false);
 });
 test('canonicalHash rewrites legacy and unknown hashes', () => {
   assert.equal(canonicalHash('#create'), '#projects');
@@ -39,4 +41,6 @@ test('sign-out confirms while working or exporting', () => {
   assert.equal(signOutNeedsConfirm('working', false), true);
   assert.equal(signOutNeedsConfirm('editor', true), true);
   assert.equal(signOutNeedsConfirm('editor', false), false);
+  assert.equal(signOutNeedsConfirm('setup', false), true);
+  assert.equal(stageTab('setup', 'projects'), 'editor');
 });

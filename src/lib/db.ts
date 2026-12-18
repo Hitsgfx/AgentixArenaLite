@@ -62,6 +62,8 @@ export interface Project {
   layoutMix?: Partial<Record<import('./packs').LayoutKind, number>>;
   /** Template switch: no zoom / punch-in on any shot. */
   noZoom?: boolean;
+  /** AI edit setup: run the noise gate on the voice at export (ExportOpts.audioFilter); the preview plays it raw. */
+  cleanup?: boolean;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
   timeline?: Timeline;
 }
