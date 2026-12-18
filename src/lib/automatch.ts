@@ -88,7 +88,7 @@ export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[])
     const previewUrl = previewUrlOf(r);
     added.push({
       id: crypto.randomUUID(), start: p.start, end: p.end, anchor: { srcS: outToSrc(segs, p.start), srcE: endToSrc(segs, p.end) },
-      asset: { kind: 'drive', id: r.id, ...(previewUrl && { previewUrl }) }, props: { mode: 'full', shotKey: p.shotKey, name: r.name },
+      asset: { kind: 'drive', id: r.id, ...(previewUrl && { previewUrl }) }, props: { mode: 'full', shotKey: p.shotKey, name: r.name, ...(r.size != null && { size: r.size }) }, // size: R31's export check
     });
     keys.add(p.shotKey);
     spans.push({ start: p.start, end: p.end });

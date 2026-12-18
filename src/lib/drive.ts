@@ -167,6 +167,15 @@ export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgre
   return blob;
 }
 
+/** A Drive file's size in bytes from its metadata (no download); null when Drive doesn't report one. */
+export async function fileSize(id: string): Promise<number | null> {
+  const token = await driveToken();
+  if (!token) throw noToken();
+  const res = await call(`${API}/files/${id}?${q({ fields: 'size', supportsAllDrives: 'true' })}`, token);
+  const n = Number(((await res.json()) as { size?: string }).size);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 let active = 0;
 const waiting: (() => void)[] = [];
 async function slot<T>(fn: () => Promise<T>): Promise<T> {

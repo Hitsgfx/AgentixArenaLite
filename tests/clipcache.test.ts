@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { placeAuto, previewUrlOf } from '../src/lib/automatch.ts';
-import { fetchForExport, clearExportCache, driveIds, previewId } from '../src/lib/clipcache.ts';
+import { fetchForExport, clearExportCache, driveIds, previewId, overLimit, lastUse, driveSizes, EXPORT_LIMIT } from '../src/lib/clipcache.ts';
 import { anchoredTime, type Timeline, type Item } from '../src/lib/tracks.ts';
 import type { LibRow } from '../src/lib/libindex.ts';
 
@@ -72,14 +72,60 @@ test('driveIds: hand drive assets on live tracks, once each', () => {
   assert.deepEqual(driveIds(t), ['d1', 'd3']);
 });
 
-test('previewId: the preview file named in previewUrl, else the clip itself', () => {
+test('previewId: the preview file named in previewUrl; no preview_id gives null (never the original)', () => {
   assert.equal(previewId({ kind: 'drive', id: 'r1', previewUrl: previewUrlOf(rows[0]) }), 'p1');
-  assert.equal(previewId({ kind: 'drive', id: 'r2' }), 'r2');
+  assert.equal(previewId({ kind: 'drive', id: 'r2' }), null);
+  assert.equal(previewId(placeAuto(tl(), [P('s1', 1, 3, 'r2')], rows).tracks[1].items[0].asset!), null);
+});
+
+test('R31 overLimit: over / under 1.5 GB, unknown sizes count 0', () => {
+  assert.equal(overLimit([1e9, 0.5e9]), null); // exactly the limit is fine
+  assert.equal(overLimit([1e9, 0.6e9]), 'These B-roll clips add up to 1.6 GB, too much to export in the browser at once. Remove some clips or use shorter ones.');
+  assert.equal(overLimit([null, undefined, 1.4e9]), null);
+  assert.match(overLimit([null, 2.04e9])!, /add up to 2\.0 GB/);
+  assert.equal(EXPORT_LIMIT, 1.5e9);
+});
+
+const noSize = async () => null;
+test('R31 fetchForExport: refuses before any download when known sizes pass the limit (item sizes, then Drive metadata)', async () => {
+  const got: string[] = [];
+  const get = async (id: string) => { got.push(id); return new Blob([id]); };
+  await assert.rejects(fetchForExport(['a', 'b'], undefined, { sizes: { a: 1e9 }, size: async () => 0.8e9, get }), /add up to 1\.8 GB/);
+  assert.deepEqual(got, []);
+  await assert.rejects(fetchForExport(['a', 'b'], undefined, { sizes: { a: 0.9e9, b: 0.9e9 }, size: noSize, get }), /1\.8 GB/);
+  assert.deepEqual(got, []);
+});
+
+test('R31 fetchForExport: unknown sizes fall back to the running total and clear the cache', async () => {
+  const big = { size: 0.8e9 } as Blob; // a stand-in: only .size is read
+  let n = 0;
+  const p = fetchForExport(['a', 'b', 'c'], undefined, { size: noSize, get: async () => { n++; return big; } });
+  await assert.rejects(p, /1\.6 GB/);
+  assert.equal(n, 2);
+  assert.equal((await fetchForExport([], undefined, { size: noSize })).size, 0);
+});
+
+test('fetchForExport reports progress over the files', async () => {
+  const seen: number[] = [];
+  await fetchForExport(['a', 'b'], undefined, { size: noSize, onProgress: (p) => seen.push(p), get: async (id, _s, on) => { on?.(0.5); return new Blob([id]); } });
+  assert.deepEqual(seen, [0.25, 0.75, 1]);
+  clearExportCache();
+});
+
+test('R31 lastUse: each file is released after its last item\'s last frame; audio-only files before frame 0', () => {
+  const t = tl([
+    { id: 'a', start: 0, end: 1, asset: { kind: 'drive', id: 'd1' }, props: {} },
+    { id: 'b', start: 2, end: 3.5, asset: { kind: 'drive', id: 'd1' }, props: {} },
+    { id: 'c', start: 1, end: 2, anchor: { srcS: 6, srcE: 7.5 }, asset: { kind: 'drive', id: 'd2' }, props: {} }, // src 6–7 is cut: plays at 5–5.5
+  ]);
+  t.tracks.push(tr('music', [{ id: 'm', start: 0, end: 8, asset: { kind: 'drive', id: 'd3' }, props: {} }]));
+  assert.deepEqual([...lastUse(t, 30)], [['d1', 104], ['d2', 164], ['d3', -1]]);
+  assert.deepEqual(driveSizes(placeAuto(tl(), [P('s1', 1, 3)], [{ ...rows[0], size: 5e7 }])), { r1: 5e7 });
 });
 
 test('fetchForExport fills an in-memory map once per id; clearExportCache empties it', async () => {
   const got: string[] = [];
-  const m = await fetchForExport(['a', 'b', 'a'], undefined, async (id) => { got.push(id); return new Blob([id]); });
+  const m = await fetchForExport(['a', 'b', 'a'], undefined, { size: noSize, get: async (id) => { got.push(id); return new Blob([id]); } });
   assert.deepEqual(got, ['a', 'b']);
   assert.equal(m.size, 2);
   clearExportCache();
@@ -88,8 +134,8 @@ test('fetchForExport fills an in-memory map once per id; clearExportCache emptie
 
 test('fetchForExport: a cancel ends as "cancelled" and leaves nothing cached', async () => {
   const ac = new AbortController();
-  const m = fetchForExport(['a', 'b'], ac.signal, async (id) => { if (id === 'b') { ac.abort(); throw Object.assign(new Error('x'), { name: 'AbortError' }); } return new Blob([id]); });
+  const m = fetchForExport(['a', 'b'], ac.signal, { size: noSize, get: async (id) => { if (id === 'b') { ac.abort(); throw Object.assign(new Error('x'), { name: 'AbortError' }); } return new Blob([id]); } });
   await assert.rejects(m, /^Error: cancelled$/);
-  const again = await fetchForExport([], undefined, async () => new Blob());
+  const again = await fetchForExport([], undefined, { size: noSize });
   assert.equal(again.size, 0);
 });

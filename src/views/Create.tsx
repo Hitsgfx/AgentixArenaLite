@@ -29,7 +29,7 @@ import { shotAt } from '../lib/timeline';
 import { syncAuto, liveSound, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto } from '../lib/automatch';
-import { fetchForExport, clearExportCache, driveIds, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
+import { fetchForExport, clearExportCache, clearPreviewPool, driveIds, driveSizes, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
 
 /** A still of one background motif in the current palette. */
@@ -105,7 +105,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [photo, setPhoto] = useState<{ img: ImageBitmap; w: number; h: number } | null>(null);
   const [canvasPhoto, setCanvasPhoto] = useState<BasePhoto | null>(null);
   const [designCat, setDesignCat] = useState<MotifCat | 'all'>('all');
-  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string }>({ p: 0, running: false });
+  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string; step?: string }>({ p: 0, running: false });
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
@@ -115,6 +115,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [seg, setSeg] = useState<SegState>(segState());
   useEffect(() => onSegState(setSeg), []);
   useEffect(() => registerFrameSource('drive', drivePreviewFrame), []); // Drive B-roll items in the preview
+  useEffect(() => clearPreviewPool, [project?.id]); // R31: the pool empties on another project and on unmount
   const audioRef = useRef<{ id: string; buf: AudioBuffer } | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -444,8 +445,17 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
       // Drive clip references: full files fetched into memory for this export only, emptied at the end (also on cancel or error).
       const ids = timeline ? driveIds(timeline) : [];
-      const drive = timeline && ids.length ? { prepare: async (s?: AbortSignal) => { await fetchForExport(ids, s); }, cleanup: clearExportCache, overlayFrames: driveFrames(timeline), audioBlob: driveAudio } : {};
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })), ...drive });
+      // R31: with Drive clips the bar is 0–30 % downloads, then 30–100 % rendering.
+      const DL = ids.length ? 0.3 : 0;
+      const drive = timeline && ids.length ? {
+        prepare: async (s?: AbortSignal) => {
+          setExp((e) => ({ ...e, step: 'Downloading Drive B-roll…' }));
+          await fetchForExport(ids, s, { sizes: driveSizes(timeline), onProgress: (p) => setExp((e) => ({ ...e, p: p * DL })) });
+          setExp((e) => ({ ...e, step: undefined }));
+        },
+        cleanup: clearExportCache, overlayFrames: driveFrames(timeline), audioBlob: driveAudio,
+      } : {};
+      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p: DL + p * (1 - DL) })), ...drive });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
       upd({ exported: Date.now() }, true);
@@ -715,7 +725,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
             {exp.running ? (
               <>
-                <div className="row" style={{ justifyContent: 'space-between' }}><span>Rendering on your device…</span><b>{Math.round(exp.p * 100)}%</b></div>
+                <div className="row" style={{ justifyContent: 'space-between' }}><span>{exp.step ?? 'Rendering on your device…'}</span><b>{Math.round(exp.p * 100)}%</b></div>
                 <div className="bar o" style={{ height: 8 }}><i style={{ width: `${exp.p * 100}%` }} /></div>
                 <button className="btn btn-g btn-sm w100" style={{ marginTop: 10 }} onClick={() => abortRef.current?.abort()}>Cancel</button>
               </>
