@@ -1,6 +1,6 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
 import { buildEdit, type Edit, type ShotEdit } from './style.ts';
-import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, type Timeline } from './tracks.ts';
+import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, autoLive, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import type { HookStyle } from './looks.ts';
@@ -66,15 +66,19 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
   return p.timeline ? commitTimeline(p, { ...p.timeline, shotEdits: f(p.timeline.shotEdits) }) : { shotEdits: f(p.shotEdits ?? {}) };
 }
 
-/** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits and its hand captions. */
+/** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits, its hand captions and its track flags (R15). */
 export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
   const base = { cutout: p.cutout !== false, hook: o.hook, ...(p.layoutMix && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
   const tl = p.timeline;
   if (!tl) return buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base });
   const segs = timelineSegs(tl);
   const auto = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: tl.shotEdits });
-  const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: shotEditsOf(tl, auto) });
-  return { ...e, caps: capsFromTimeline(tl, e.segs) ?? e.caps };
+  const live = autoLive(tl);
+  let edits = shotEditsOf(tl, auto);
+  // R15: a hidden Text / B-roll track switches its automatic content off, as a detach does per shot
+  if (!live.text || !live.broll) edits = Object.fromEntries(auto.shots.map((s) => [s.key, { ...edits[s.key], ...(!live.text && { mg: null }), ...(!live.broll && { broll: undefined }) }]));
+  const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits });
+  return { ...e, caps: live.captions ? capsFromTimeline(tl, e.segs) ?? e.caps : [] };
 }
 
 /** Focus is in a text field, so Cmd/Ctrl+Z belongs to it. Sliders, colour pickers and buttons don't count. */

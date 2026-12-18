@@ -173,3 +173,62 @@ test('R13: withTimeline syncs stale auto items before f', () => {
   withTimeline(p, renderEdit(p, pack), (tl) => (got = tl));
   assert.ok(got.tracks.find((t: any) => t.kind === 'text').items.length > 0);
 });
+
+test('R15 renderEdit: hidden or muted caption tracks give no captions, auto or hand', async () => {
+  const { detach } = await import('../src/lib/tracks.ts');
+  const p0 = old();
+  const e0 = renderEdit(p0, pack);
+  assert.ok(e0.caps.length);
+  for (const flag of ['hidden', 'muted'] as const) {
+    const tl = defaultTimeline(e0, p0);
+    (tl.tracks.find((t) => t.kind === 'caption') as any)[flag] = true;
+    assert.deepEqual(renderEdit(commitTimeline(p0, tl), pack).caps, [], flag);
+  }
+  const tl = defaultTimeline(e0, p0);
+  const { tl: hand } = detach(tl, tl.tracks.find((t) => t.kind === 'caption')!.items[0].id, p0, pack.group);
+  hand.tracks.find((t) => t.kind === 'caption')!.hidden = true;
+  assert.deepEqual(renderEdit(commitTimeline(p0, hand), pack).caps, [], 'hidden hand captions');
+});
+
+test('R15 capsFromTimeline skips hidden caption tracks', async () => {
+  const { detach, capsFromTimeline } = await import('../src/lib/tracks.ts');
+  const p0 = old();
+  const tl = defaultTimeline(renderEdit(p0, pack), p0);
+  const { tl: hand } = detach(tl, tl.tracks.find((t) => t.kind === 'caption')!.items[0].id, p0, pack.group);
+  assert.ok(capsFromTimeline(hand));
+  hand.tracks.find((t) => t.kind === 'caption')!.hidden = true;
+  assert.equal(capsFromTimeline(hand), null);
+});
+
+test('R15 renderEdit: a hidden Text track drops auto MGs and behind words; a hidden B-roll track drops auto B-roll', () => {
+  const p0 = { ...old(), shotEdits: { ...old().shotEdits, w12: { layout: 'broll', broll: { id: 'b1', mode: 'full' } } } };
+  const e0 = renderEdit(p0, pack);
+  assert.ok(e0.shots.some((s) => s.mg) && e0.shots.some((s) => s.broll));
+  const hide = (kind: string) => { const tl = defaultTimeline(e0, p0); tl.tracks.find((t) => t.kind === kind)!.hidden = true; return renderEdit(commitTimeline(p0, tl), pack); };
+  const noText = hide('text');
+  assert.ok(noText.shots.every((s) => !s.mg && !s.behind));
+  assert.ok(noText.shots.some((s) => s.broll), 'B-roll kept');
+  const noBroll = hide('broll');
+  assert.ok(noBroll.shots.every((s) => !s.broll && s.layout !== 'broll'));
+  assert.deepEqual(noBroll.shots.map((s) => s.mg), e0.shots.map((s) => s.mg), 'MGs kept');
+  assert.deepEqual(hide('music'), renderEdit(commitTimeline(p0, defaultTimeline(e0, p0)), pack), 'other flags change no picture');
+});
+
+test('R15 liveSound: a muted Music track turns auto music off; a muted SFX track drops built-in and library effects', async () => {
+  const { liveSound } = await import('../src/lib/tracks.ts');
+  const { soundOf } = await import('../src/lib/sound.ts');
+  const s = soundOf({ music: 'auto', sfx: ['whoosh'] });
+  const u = [{ id: 'u1' }];
+  const p0 = old();
+  const tl = defaultTimeline(renderEdit(p0, pack), p0);
+  const same = liveSound(tl, s, u);
+  assert.equal(same.sound, s);
+  assert.equal(same.userSfx, u);
+  assert.equal(liveSound(undefined, s, u).sound, s, 'old project');
+  tl.tracks.find((t) => t.kind === 'music')!.muted = true;
+  assert.equal(liveSound(tl, s, u).sound.music, 'off');
+  assert.deepEqual(liveSound(tl, s, u).sound.sfx, ['whoosh']);
+  tl.tracks.find((t) => t.kind === 'sfx')!.muted = true;
+  assert.deepEqual(liveSound(tl, s, u).sound.sfx, []);
+  assert.deepEqual(liveSound(tl, s, u).userSfx, []);
+});
