@@ -17,6 +17,7 @@ import { stageTab, newVideoBlocked, readyNotice, canonicalHash, leaveNeedsConfir
 test('stageTab: processing finished while on Library stays on Library', () => {
   assert.equal(stageTab('editor', 'library'), null);
   assert.equal(stageTab('editor', 'more'), null);
+  assert.equal(stageTab('editor', 'renders'), null);
   assert.equal(stageTab('working', 'projects'), 'editor');
   assert.equal(stageTab('drop', 'editor'), 'projects');
   assert.equal(stageTab('drop', 'library'), null);
@@ -47,3 +48,4 @@ test('sign-out confirms while working or exporting', () => {
   assert.equal(leaveNeedsConfirm('working'), false);
   assert.equal(stageTab('setup', 'projects'), 'editor');
 });
+test('#renders', () => assert.deepEqual(parseRoute('#renders'), { tab: 'renders', sub: 'new' }));

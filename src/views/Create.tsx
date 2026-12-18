@@ -11,6 +11,7 @@ import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
+import { renders } from '../lib/renderqueue';
 import { applyTemplate, type Template } from '../lib/templates';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
@@ -89,8 +90,6 @@ interface Props {
   onStage?: (s: Stage) => void;
   /** Bump `n` to start a new video from the start dialog (the shell's "+ New video"). */
   startSignal?: { n: number; file: File; template: Template | null; aspect?: Aspect };
-  /** Called whenever an export starts or stops, so the shell can confirm before signing out. */
-  onBusy?: (exporting: boolean) => void;
   /** Bump `n` to route a library asset into this project (Library → Use). */
   useSignal?: { n: number; row: LibRowLike; blob: Blob; shot?: string };
   /** Result of a Use, for the shell's toast. */
@@ -101,7 +100,7 @@ interface Props {
   onRestart?: () => void;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, onBusy, useSignal, onUsed, onPickShot, onRestart }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -119,7 +118,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [photo, setPhoto] = useState<{ img: ImageBitmap; w: number; h: number } | null>(null);
   const [canvasPhoto, setCanvasPhoto] = useState<BasePhoto | null>(null);
   const [designCat, setDesignCat] = useState<MotifCat | 'all'>('all');
-  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string }>({ p: 0, running: false });
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
@@ -167,7 +165,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     setBgTab(p.bg.type);
     undoRef.current = createUndo(100);
     setProject(p);
-    setExp({ p: 0, running: false });
     setPhoto(null);
     if (p.photo) { try { const img = await createImageBitmap(p.photo); setPhoto({ img, w: img.width, h: img.height }); } catch { /* ignore */ } }
     setCanvasPhoto(null);
@@ -347,7 +344,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
   const saveTimer = useRef<number>(0);
   /** undoable = false is for undo/redo themselves. */
-  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), keepExport = false, undoable = true) => {
+  // _keepExport: left over from the inline export (exports now go to the render list), kept so callers still line up.
+  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), _keepExport = false, undoable = true) => {
     setProject((p) => {
       if (!p) return p;
       const n = { ...p, ...(typeof patch === 'function' ? patch(p) : patch) };
@@ -362,7 +360,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       saveTimer.current = window.setTimeout(() => { save(n); }, 500);
       return n;
     });
-    if (!keepExport) setExp((e) => (e.running ? e : { p: 0, running: false }));
   };
   const setBg = (bg: Bg) => upd({ bg });
   const setText = (l: LayerId, patch: Partial<TextProps>, keepExport = false) => upd((p) => ({ textProps: { ...(p.textProps ?? {}), [l]: { ...(p.textProps?.[l] ?? {}), ...patch } } }), keepExport);
@@ -433,24 +430,25 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     return buf;
   };
 
-  const runExport = async () => {
+  const openId_ = useRef<string | undefined>(undefined);
+  openId_.current = project?.id;
+  /** Adds this edit to the render list. Everything below is this render's values, so later edits or another project don't change it. */
+  const runExport = () => {
     if (!project?.file || !edit) return;
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setExp({ p: 0, running: true });
-    const t0 = performance.now();
-    try {
+    const pr = project, file = project.file;
+    renders.add({ projectId: pr.id, name: `${pr.name} · ${pr.aspect}`, file: `${fileSafe(pr.name)}_${pr.aspect.replace(':', 'x')}.mp4`, go: async (onProgress, signal) => {
       await loadFonts();
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })), audioFilter: project.cleanup ? noiseGate : undefined });
-      setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
-      download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
-      upd({ exported: Date.now() }, true);
-    } catch (e: any) {
-      setExp({ p: 0, running: false, err: e?.message === 'cancelled' ? undefined : (e?.message ?? String(e)) });
-    }
+      const { blob } = await exportMp4({ file, edit, pack, W: dims.w, H: dims.h, face: pr.face, captions: pr.captions, audio, bed: bedRes?.buf ?? null, look, brolls: pr.brolls, timeline, sound: pr.sound, signal, onProgress, audioFilter: pr.cleanup ? noiseGate : undefined });
+      // Mark the project that was rendered, open or not.
+      const at = Date.now();
+      if (openId_.current === pr.id) upd((p) => (p.id === pr.id ? { exported: at } : {}), true);
+      else { const saved = await loadProject(pr.id).catch(() => null); if (saved) await save({ ...saved, exported: at }); }
+      return blob;
+    } });
+    toast('Added to Renders');
   };
 
   const [macFolder, setMacFolderState] = useState(getMacFolder);
@@ -550,9 +548,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     onRestart?.();
   };
 
-  const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setSetup(null); setError(''); setExp({ p: 0, running: false }); };
+  const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setSetup(null); setError(''); };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (startSignal) { reset(); processFile(startSignal.file, startSignal.template, startSignal.aspect); } }, [startSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo; a text field keeps its own undo.
@@ -754,24 +751,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
-            {exp.running ? (
-              <>
-                <div className="row" style={{ justifyContent: 'space-between' }}><span>Rendering on your device…</span><b>{Math.round(exp.p * 100)}%</b></div>
-                <div className="bar o" style={{ height: 8 }}><i style={{ width: `${exp.p * 100}%` }} /></div>
-                <button className="btn btn-g btn-sm w100" style={{ marginTop: 10 }} onClick={() => abortRef.current?.abort()}>Cancel</button>
-              </>
-            ) : (
-              <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
-            )}
-            {exp.blob && !exp.running && (
-              <div className="export-done">
-                <div className="note">Done in {exp.secs?.toFixed(0)}s · {(exp.blob.size / 1048576).toFixed(1)} MB · {exp.codec}</div>
-                <button className="btn btn-g btn-sm" onClick={() => download(exp.blob!, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`)}>Download again</button>
-              </div>
-            )}
-            {exp.err && <div className="err">{exp.err}</div>}
+            <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
+            <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || exp.running} title="One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media">{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running} title="One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media">{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
             {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}
