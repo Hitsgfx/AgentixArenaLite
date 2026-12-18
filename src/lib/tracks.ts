@@ -6,6 +6,7 @@
 // Auto items have stable ids auto:<kind>:<key> and are rebuilt from the current edit by syncAuto (withTimeline runs it first).
 // Main Video is ALWAYS packed (no gaps): timelineSegs lays its items end to end from 0, so a plain Delete on Main Video
 // ripples the speech; Lane 1 must not leave gaps (item start/end on that track are not where it plays).
+// props.exactEnd on a hand caption: no 0.5 s hold — used for imported or typed timings.
 // Track flags switch auto content too (autoLive / liveSound, R15): hidden Text / B-roll, muted Music / SFX, a hidden or muted caption track (its own captions, R24).
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word, type MG } from './style.ts';
 import { CARD_LAYOUTS } from './layouts.ts';
@@ -175,6 +176,7 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
   const hand = tl.tracks.filter((t) => t.kind === 'caption' && !t.hidden && !t.muted).flatMap((t) => t.items).filter((it) => it.props.hand === true);
   if (!hand.length) return null;
   const caps: CapGroup[] = [];
+  const exact = new Set<CapGroup>();
   for (const it of hand) {
     const r = it.anchor ? anchoredTime(tl, it.anchor, segs) : { start: it.start, end: it.end };
     if (!r) continue;
@@ -185,12 +187,14 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
       words.push({ w: w.w, s, e: srcToOut(segs, w.e) ?? s + (w.e - w.s), i: w.i });
     }
     if (!words.length) continue;
-    caps.push({ outS: r.start, outE: r.end, words });
+    const g = { outS: r.start, outE: r.end, words };
+    if (it.props.exactEnd === true) exact.add(g);
+    caps.push(g);
   }
   caps.sort((a, b) => a.outS - b.outS);
   // The same 0.5 s hold buildEdit gives each group, stopping at the next one.
   const dur = segs.length ? segs[segs.length - 1].outE : Infinity;
-  caps.forEach((c, i) => { c.outE = Math.min(caps[i + 1]?.outS ?? dur, c.outE + 0.5); });
+  caps.forEach((c, i) => { if (!exact.has(c)) c.outE = Math.min(caps[i + 1]?.outS ?? dur, c.outE + 0.5); });
   return caps;
 }
 

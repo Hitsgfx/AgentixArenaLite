@@ -270,6 +270,22 @@ test('M4 capsFromTimeline derives the Main Video segs once for all hand caption 
   assert.equal(reads, 1);
 });
 
+test('R29 capsFromTimeline: exactEnd hand captions keep their own end, others get the 0.5 s hold', () => {
+  const tl0 = defaultTimeline(old(), proj());
+  const { tl } = detach(tl0, tl0.tracks.find((t) => t.kind === 'caption')!.items[0].id, proj(), pack.group);
+  const cap = tl.tracks.find((t) => t.kind === 'caption')!;
+  const s0 = timelineSegs(tl)[0];
+  const mk = (id: string, a: number, b: number, extra: object) => ({ id, start: a, end: b, props: { hand: true, words: [{ w: 'hi', s: s0.srcS + a, e: s0.srcS + b }], ...extra } });
+  const run = (extra: object) => {
+    cap.items = [mk('a', 0.2, 0.6, extra), mk('b', 2, 2.4, extra)];
+    return capsFromTimeline(tl)!;
+  };
+  const held = run({});
+  assert.ok(Math.abs(held[0].outE - 1.1) < 1e-6 && Math.abs(held[1].outE - 2.9) < 1e-6, 'hold kept without the flag');
+  const exact = run({ exactEnd: true });
+  assert.ok(Math.abs(exact[0].outE - 0.6) < 1e-6 && Math.abs(exact[1].outE - 2.4) < 1e-6, 'own end with exactEnd');
+});
+
 const autoOf = (tl: any) => Object.fromEntries(tl.tracks.filter((t: any) => t.kind !== 'video').map((t: any) => [t.kind, t.items.filter((i: any) => i.props.auto === true)]));
 
 test('R13 syncAuto: after a pack change the auto items equal defaultTimeline for the new edit; hand items, Main Video and flags survive; ids stable', () => {
