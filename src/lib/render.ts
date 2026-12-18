@@ -378,6 +378,8 @@ export interface RenderOpts {
   textLayer?: TextLayer;
   /** 'captions': wipe everything else and draw only the caption layer on a transparent frame (Premiere package V4). */
   only?: 'captions';
+  /** The timeline's hand B-roll / media (drawOverlays): over the A-roll, cut-out and layout, under grain and captions (I1). */
+  under?: (ctx: CanvasRenderingContext2D) => void;
 }
 
 // ---- Kinetic two-font lockup at the bottom: lockup hook, main-word moments, duotone poster. ----
@@ -884,6 +886,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     if (!visualOn) vignette(ctx, W, H, 0.32);
     if (si > 0) lightLeak(ctx, W, H, lt, pack.accent);
   }
+  o.under?.(ctx);
 
   if (pack.grain > 0) {
     const gc = grain();

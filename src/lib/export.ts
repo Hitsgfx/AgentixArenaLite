@@ -59,7 +59,7 @@ export interface ExportOpts {
   bed?: AudioBuffer | null;
   look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
   brolls?: BrollAsset[];
-  /** Saved timeline: its hand-made overlays are drawn after renderFrame and its audio items join the bed. */
+  /** Saved timeline: its hand-made B-roll / media draw under the captions (renderFrame's under hook), its text after, and its audio items join the bed. */
   timeline?: Timeline;
   /** Runs before anything else (e.g. fetch clips into a cache). */
   prepare?: (signal?: AbortSignal) => Promise<void>;
@@ -156,15 +156,16 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
     let si = o.edit.shots.findIndex((s) => t >= s.outS && t < s.outE);
     if (si < 0) si = o.edit.shots.length - 1;
     const bfr: FrameSrc | null = bx && showsBroll(o.edit.shots[si]) ? await bx.frame(si, i) : null;
-    const opts = { ...o.look, keyer, face: o.face, captions: o.captions, frameIdx: i, srcT: outToSrc(o.edit.segs, t), broll: () => bfr };
+    // I1: the timeline's B-roll / media go in through renderFrame's under hook (frames awaited first; the hook is sync),
+    // at the frame's own t even inside motion-blur sub-frames, since the frame lookup is keyed on it. Text draws after.
+    const tl = o.timeline;
+    const oc = tl ? { frame: frameLookup(bx ? await bx.items(i) : null, o.overlayFrames ? await o.overlayFrames(i, t) : null), pack: o.pack, text: o.look.text, capStyle: o.look.capStyle } : null;
+    const under = tl && oc ? { under: (c: CanvasRenderingContext2D) => drawOverlays(c, o.W, o.H, tl, t, oc, ['broll', 'media']) } : {};
+    const opts = { ...o.look, keyer, face: o.face, captions: o.captions, frameIdx: i, srcT: outToSrc(o.edit.segs, t), broll: () => bfr, ...under };
     // Great: true motion blur, 6 sub-frames across a 180° shutter (same decoded video frame, graphics move).
     if (o.look.motion === 'great') motionBlurred(ctx, o.W, o.H, t, FPS, (c, tj) => renderFrame(c, o.W, o.H, src, o.edit, o.pack, { ...opts, t: tj }), 6, 0.5, cuts);
     else renderFrame(ctx, o.W, o.H, src, o.edit, o.pack, { ...opts, t });
-    if (o.timeline) {
-      const fr = bx ? await bx.items(i) : null;
-      const extra = o.overlayFrames ? await o.overlayFrames(i, t) : null;
-      drawOverlays(ctx, o.W, o.H, o.timeline, t, { frame: frameLookup(fr, extra), pack: o.pack, text: o.look.text, capStyle: o.look.capStyle });
-    }
+    if (tl && oc) drawOverlays(ctx, o.W, o.H, tl, t, oc, ['text']);
     await vsrc.add(i / FPS, 1 / FPS);
     i++;
     if (i % 5 === 0) o.onProgress(i / n * (asrc ? 0.97 : 1));

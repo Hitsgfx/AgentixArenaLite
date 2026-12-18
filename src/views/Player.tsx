@@ -8,7 +8,7 @@ import { resolveText, type Hit, type LayerId } from '../lib/text';
 import { loadSegmenter } from '../lib/segment';
 import { load3D } from '../lib/three3d';
 import { BrollPreview, type BrollAsset } from '../lib/broll';
-import { drawOverlays, itemsAt } from '../lib/overlay';
+import { drawOverlays, itemsAt, type OverlayCtx } from '../lib/overlay';
 import type { Timeline } from '../lib/tracks';
 import { showsBroll } from '../lib/layouts';
 import { audioCtx } from '../lib/sound';
@@ -99,12 +99,14 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     // hand-made timeline clips playing now keep playing too
     const live = p.timeline ? itemsAt(p.timeline, s.t, ['broll', 'media']).flatMap(({ item }) => (item.asset?.kind === 'local' ? [item.asset.id] : [])) : [];
     bp.current?.pauseExcept(sh && showsBroll(sh) ? sh.broll?.id ?? null : null, ...live);
+    // drive assets go to the registered source inside drawOverlays
+    const tl = p.timeline, oc: OverlayCtx = { frame: (a, lt) => (a.kind === 'local' ? bp.current?.frame(a.id, lt, s.playing) ?? null : null), pack: p.pack, text: p.look.text, capStyle: p.look.capStyle };
     renderFrame(ctx, cw, ch, ready ? { img: v, w: v.videoWidth, h: v.videoHeight } : null, p.edit, p.pack, {
       ...p.look, keyer: p.look.key ? sharedKeyer() : null, face: p.face, captions: p.captions, t: s.t, frameIdx: s.frame++,
       srcT: v.currentTime, hits: hs, sel: p.sel, broll: (id, lt) => bp.current?.frame(id, lt, s.playing) ?? null,
+      ...(tl && { under: (c: CanvasRenderingContext2D) => drawOverlays(c, cw, ch, tl, s.t, oc, ['broll', 'media']) }),
     });
-    // drive assets go to the registered source inside drawOverlays
-    if (p.timeline) drawOverlays(ctx, cw, ch, p.timeline, s.t, { frame: (a, lt) => (a.kind === 'local' ? bp.current?.frame(a.id, lt, s.playing) ?? null : null), pack: p.pack, text: p.look.text, capStyle: p.look.capStyle });
+    if (tl) drawOverlays(ctx, cw, ch, tl, s.t, oc, ['text']);
     hits.current = hs;
   };
 

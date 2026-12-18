@@ -1,6 +1,6 @@
-// The timeline overlay pass: hand-made B-roll, media and text items, drawn after renderFrame the
-// same way in the preview and in export. Auto items are skipped (renderFrame already draws them),
-// and video/caption tracks are never drawn here (see tracks.ts).
+// The timeline overlay pass: hand-made B-roll, media and text items, drawn the same way in the preview and in export.
+// B-roll / media go through renderFrame's `under` hook (below grain and captions); text items draw after renderFrame.
+// Auto items are skipped (renderFrame already draws them), and video/caption tracks are never drawn here (see tracks.ts).
 import { lerp, outExpo, inOut } from './ease.ts';
 import { placed, resolveText, setText, resetTracking, caseText } from './text.ts';
 import type { TextOverrides } from './text.ts';
@@ -195,9 +195,9 @@ function drawText(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item,
   resetTracking(ctx);
 }
 
-/** Draws the hand-made broll/media/text items playing at t. Never touches ctx when there is nothing to draw. */
-export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, tl: Timeline, t: number, o: OverlayCtx): void {
-  for (const { track, item, start } of itemsAt(tl, t, ['broll', 'media', 'text'])) {
+/** Draws the hand-made items of `kinds` (default broll/media/text) playing at t. Never touches ctx when there is nothing to draw. */
+export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, tl: Timeline, t: number, o: OverlayCtx, kinds: TrackKind[] = ['broll', 'media', 'text']): void {
+  for (const { track, item, start } of itemsAt(tl, t, kinds.filter((k) => k === 'broll' || k === 'media' || k === 'text'))) {
     if (item.props.auto === true) continue;
     if (track.kind === 'text') drawText(ctx, W, H, item, t, start, o);
     else drawMedia(ctx, W, H, item, t, start, o);
