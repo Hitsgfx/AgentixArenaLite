@@ -77,7 +77,7 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
 
 /**
  * R13: every auto item rebuilt from the current edit (ids auto:<kind>:<key>, as defaultTimeline makes them) on the
- * first track of its kind; hand items, the Main Video track, track flags and tl.shotEdits stay as they are.
+ * first track of its kind (captions: on autoCapTrack); hand items, the Main Video track, track flags and tl.shotEdits stay as they are.
  * A kind with no track gets no auto items; no auto captions while a live (not hidden or muted) caption track has hand items (they are edit.caps then).
  * Hidden Text / B-roll tracks and switched-off captions (R15) keep their auto items as they were.
  */
@@ -92,17 +92,27 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
   // A track R15 switched off keeps the auto items it had: the edit has none for it, and hiding must not empty the track.
   const live = autoLive(tl);
   const off = (k: TrackKind) => (k === 'text' && !live.text) || (k === 'broll' && !live.broll) || (k === 'caption' && !live.captions);
+  const capT = autoCapTrack(tl);
   return {
     ...tl,
     tracks: tl.tracks.map((t) => {
       if (t.kind === 'video' || off(t.kind)) return t;
-      const first = !seen.has(t.kind);
+      const first = t.kind === 'caption' ? t === capT : !seen.has(t.kind);
       seen.add(t.kind);
       const fresh = first && !(t.kind === 'caption' && handCaps) ? d.tracks.find((x) => x.kind === t.kind)?.items ?? [] : [];
       return { ...t, items: [...t.items.filter((i) => i.props.auto !== true), ...fresh.map((i) => (taken.has(i.id) ? { ...i, id: freeId(i.id) } : i))] };
     }),
   };
 }
+
+/**
+ * The caption track the auto captions are on, or go on: the one holding them; else (0.6) the first caption track with
+ * no hand captions (the one hand captions displaced them from); else the first caption track. autoLive and syncAuto agree on it.
+ */
+const autoCapTrack = (tl: Timeline): Track | undefined => {
+  const caps = tl.tracks.filter((t) => t.kind === 'caption');
+  return caps.find((t) => t.items.some((i) => i.props.auto === true)) ?? caps.find((t) => !t.items.some((i) => i.props.hand === true)) ?? caps[0];
+};
 
 /**
  * R15: which automatic content the track flags let through (no timeline = all of it). Auto items live on the first
@@ -113,8 +123,8 @@ export function autoLive(tl?: Timeline): { captions: boolean; text: boolean; bro
   const first = (k: TrackKind) => tl.tracks.find((t) => t.kind === k);
   const shown = (k: TrackKind) => { const t = first(k); return !!t && !t.hidden; };
   const heard = (k: TrackKind) => { const t = first(k); return !!t && !t.muted; };
-  // R24: auto captions follow the caption track that holds them (the first caption track when none does)
-  const cap = tl.tracks.find((t) => t.kind === 'caption' && t.items.some((i) => i.props.auto === true)) ?? first('caption');
+  // R24: auto captions follow the caption track that holds them (autoCapTrack when none does)
+  const cap = autoCapTrack(tl);
   return { captions: !!cap && !cap.hidden && !cap.muted, text: shown('text'), broll: shown('broll'), music: heard('music'), sfx: heard('sfx') };
 }
 

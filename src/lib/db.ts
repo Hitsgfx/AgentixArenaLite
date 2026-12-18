@@ -76,6 +76,7 @@ export interface Project {
 
 export interface Folder { id: string; name: string; created: number }
 export { purgeDue, projectTab } from './folders.ts';
+import { evictVictim, skipSave } from './folders.ts';
 
 export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline'> & { hasVideo: boolean };
 
@@ -87,11 +88,15 @@ async function writeRaw(p: Project) {
   await set('m:' + p.id, { ...meta, hasVideo: !!file } as ProjectMeta);
 }
 
-/** Save; if the browser is out of space, first drop the library cache, then saved videos from the oldest projects, and retry. */
-export async function saveProject(p: Project): Promise<{ freed: string[] }> {
-  p.updated = Date.now();
+/**
+ * Save; if the browser is out of space, first drop the library cache, then saved videos (trashed projects first, then the
+ * oldest), and retry. existing: the editor's autosave, which writes nothing once the project was deleted forever.
+ */
+export async function saveProject(p: Project, o: { existing?: boolean } = {}): Promise<{ freed: string[] }> {
   // The editor stays mounted while Projects moves/trashes, so its copy never decides these two.
   const cur = (await get('m:' + p.id)) as ProjectMeta | undefined;
+  if (skipSave(o, cur)) return { freed: [] };
+  p.updated = Date.now();
   if (cur) { p.folderId = cur.folderId; p.trashedAt = cur.trashedAt; }
   const freed: string[] = [];
   let libCleared = false;
@@ -99,7 +104,7 @@ export async function saveProject(p: Project): Promise<{ freed: string[] }> {
     try { await writeRaw(p); return { freed }; } catch (e) {
       if (!isQuota(e)) throw e;
       if (!libCleared) { libCleared = true; await clearLibraryCache(); continue; } // re-downloadable, so it goes first
-      const victim = (await listProjects()).filter((m) => m.id !== p.id && m.hasVideo).pop();
+      const victim = evictVictim(await listProjects(), p.id);
       if (!victim) {
         // nothing else to free: keep this project's edit but not its video
         if (p.file) { await writeRaw({ ...p, file: null }); freed.push(p.name); }

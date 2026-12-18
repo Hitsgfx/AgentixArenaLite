@@ -14,9 +14,9 @@ type LookKey = (typeof LOOK)[number];
 /**
  * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
  * change needs them back. Set only when there is no timeline (the timeline holds its own).
- * brolls/userSfx are array references (Blobs shared, not copied) so undoing a clip removal brings it back.
+ * brolls/userSfx/music are references (Blobs shared, not copied) so undoing a clip removal or "clear upload" brings it back.
  */
-export interface Snap { timeline?: Timeline; shotEdits?: Record<string, ShotEdit>; brolls?: Project['brolls']; userSfx?: Project['userSfx']; look: Pick<Project, LookKey> }
+export interface Snap { timeline?: Timeline; shotEdits?: Record<string, ShotEdit>; brolls?: Project['brolls']; userSfx?: Project['userSfx']; music?: Project['music']; look: Pick<Project, LookKey> }
 
 export function createUndo(cap = 100) {
   const back: Snap[] = [], fwd: Snap[] = [];
@@ -50,17 +50,17 @@ export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeli
 
 export function snapOf(p: Project): Snap {
   const look = Object.fromEntries(LOOK.map((k) => [k, p[k]])) as Snap['look'];
-  const clips = { brolls: p.brolls, userSfx: p.userSfx };
+  const clips = { brolls: p.brolls, userSfx: p.userSfx, music: p.music };
   return p.timeline ? { timeline: p.timeline, ...clips, look } : { shotEdits: p.shotEdits, ...clips, look };
 }
 
 export function applySnap(p: Project, s: Snap): Project {
-  return { ...p, ...s.look, timeline: s.timeline, shotEdits: s.timeline ? {} : s.shotEdits ?? {}, brolls: s.brolls, userSfx: s.userSfx };
+  return { ...p, ...s.look, timeline: s.timeline, shotEdits: s.timeline ? {} : s.shotEdits ?? {}, brolls: s.brolls, userSfx: s.userSfx, music: s.music };
 }
 
-/** Which undoable fields differ by reference: the look keys, then timeline, shotEdits, brolls, userSfx. */
+/** Which undoable fields differ by reference: the look keys, then timeline, shotEdits, brolls, userSfx, music. */
 export function changedKeys(a: Project, b: Project): string[] {
-  return [...LOOK, 'timeline', 'shotEdits', 'brolls', 'userSfx'].filter((k) => a[k as LookKey] !== b[k as LookKey]);
+  return [...LOOK, 'timeline', 'shotEdits', 'brolls', 'userSfx', 'music'].filter((k) => a[k as LookKey] !== b[k as LookKey]);
 }
 
 /** One shot's override set or cleared (null = back to auto). null values (mg: null, broll: null) are real overrides. */

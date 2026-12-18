@@ -40,3 +40,10 @@ test('buildVtt / buildTxt', () => {
   assert.ok(v.includes('01:01:01.250 --> 01:01:02.000'));
   assert.equal(buildTxt(edit), 'Hello there\nBye\n');
 });
+
+test('2.1: a whitespace-only line still separates cues; SRT {\\an8} override tags are stripped', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\n{\\an8}Top line\n \t\n2\n00:00:03,000 --> 00:00:04,000\nSecond {\\i1}cue{\\i0}\n';
+  const cues = parseSubs(srt);
+  assert.deepEqual(cues.map((c) => c.text), ['Top line', 'Second cue']);
+  assert.deepEqual(cues.map((c) => c.start), [1, 3]);
+});

@@ -22,11 +22,13 @@ interface Props {
   library?: ReactNode;
   /** Names of the hand music items on the timeline (they play while the auto music is off). */
   timelineMusic?: string[];
+  /** 3.4: names of the Music "+" beds on live timeline tracks: they keep playing if the auto music is turned back on. */
+  timelineBeds?: string[];
 }
 
 type Cat = MusicCat | 'auto' | 'upload';
 
-export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status, library, timelineMusic = [] }: Props) {
+export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status, library, timelineMusic = [], timelineBeds = [] }: Props) {
   const auto = autoTrack(group);
   const on = s.music !== 'off';
   const initial: Cat = s.music === 'upload' ? 'upload' : s.music === 'auto' || s.music === 'off' ? 'auto' : trackById(s.music).cat;
@@ -65,6 +67,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
         </div>
         {on ? (
           <>
+            {timelineBeds.length > 0 && <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>Also playing on the timeline: {timelineBeds.join(', ')}</div>}
             <div className="seg small wrap">
               <button className={cat === 'auto' ? 'on' : ''} onClick={() => { setCat('auto'); set({ music: 'auto' }); }} title={`Picked for the ${groupName} style`}>Auto</button>
               {MUSIC_CATS.map((c) => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.name}</button>)}

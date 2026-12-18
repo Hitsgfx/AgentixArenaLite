@@ -10,14 +10,14 @@ const sec = (m: RegExpMatchArray) => (+(m[1] ?? 0)) * 3600 + +m[2] * 60 + +m[3] 
 /** SRT or VTT (auto-detected; both parse the same way). Overlaps are clipped to the next cue's start. */
 export function parseSubs(text: string): Cue[] {
   const raw: Cue[] = [];
-  for (const block of text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+  for (const block of text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n\s*\n/)) { // a whitespace-only line separates cues too
     const lines = block.split('\n');
     const at = lines.findIndex((l) => l.includes('-->'));
     if (at < 0) continue; // WEBVTT header, NOTE, STYLE blocks
     const [a, b] = lines[at].split('-->');
     const ma = a.match(TIME), mb = b.trim().split(/\s+/)[0].match(TIME); // cue settings follow the end time
     if (!ma || !mb) continue;
-    const t = lines.slice(at + 1).join('\n').replace(/<[^>]*>/g, '').trim();
+    const t = lines.slice(at + 1).join('\n').replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').trim(); // VTT tags, SRT {\an8} overrides
     raw.push({ start: sec(ma), end: sec(mb), text: t });
   }
   raw.sort((x, y) => x.start - y.start);

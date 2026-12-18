@@ -122,7 +122,7 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, se
         <div className="card-h"><div className="card-t">Edit caption</div>{cur && <div className="card-n">{fmt(cur.start)}–{fmt(cur.end)}</div>}</div>
         {cur ? (
           <>
-            <input key={cur.it.id + textOf(cur.words)} className="input" style={{ width: '100%', height: 36 }} defaultValue={textOf(cur.words)} aria-label="Caption text"
+            <input key={cur.it.id} className="input" style={{ width: '100%', height: 36 }} defaultValue={textOf(cur.words)} aria-label="Caption text"
               onBlur={(e) => { if (e.target.value !== e.target.defaultValue) set({ text: e.target.value }); }} onKeyDown={blurOnEnter} />
             <div className="grid2" style={{ marginTop: 8 }}>
               {(['start', 'end'] as const).map((k) => (

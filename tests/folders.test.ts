@@ -49,3 +49,20 @@ test('inView: trash, folders and tabs', () => {
   assert.deepEqual(pick('f1', 'all'), ['b']); // trashed one stays out of its folder
   assert.deepEqual(pick('trash', 'all'), ['t']);
 });
+
+test('4.5: evictVictim frees a trashed project\'s video first (oldest first), then the oldest one; never the one saving', async () => {
+  const { evictVictim } = await import('../src/lib/folders.ts');
+  const m = (id: string, updated: number, f: Partial<ProjectMeta> = {}) => ({ id, name: id, updated, hasVideo: true, trashedAt: null, ...f }) as ProjectMeta;
+  const list = [m('new', 50), m('t-new', 40, { trashedAt: 9 }), m('mid', 30), m('t-old', 20, { trashedAt: 8 }), m('old', 10), m('gone', 5, { hasVideo: false })];
+  assert.equal(evictVictim(list, 'new')?.id, 't-old');
+  assert.equal(evictVictim(list.filter((x) => !x.trashedAt), 'new')?.id, 'old');
+  assert.equal(evictVictim([m('t', 1, { trashedAt: 1 })], 't'), undefined, 'never the project being saved');
+  assert.equal(evictVictim([m('a', 1, { hasVideo: false })], 'x'), undefined);
+});
+
+test('4.5: skipSave: an autosave ({ existing }) of a project whose record is gone writes nothing', async () => {
+  const { skipSave } = await import('../src/lib/folders.ts');
+  assert.equal(skipSave({ existing: true }, undefined), true, 'deleted forever: no write');
+  assert.equal(skipSave({ existing: true }, { id: 'x' }), false);
+  assert.equal(skipSave({}, undefined), false, 'a first save (no option) always writes');
+});

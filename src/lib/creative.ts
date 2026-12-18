@@ -6,7 +6,7 @@ import type { LayoutKind } from './packs.ts';
 import { registerTextStyle, sampleKey } from './overlay.ts';
 import type { Item, KeyProp, Timeline } from './tracks.ts';
 import { lockupFromWords, drawLockup } from './kinetic.ts';
-import { groupById } from './looks.ts';
+import { groupById, type LockupFonts } from './looks.ts';
 import { placed, lift } from './text.ts';
 import { clamp01, outExpo } from './ease.ts';
 
@@ -68,6 +68,10 @@ export function withCreative(tl: Timeline, items: Item[] | null): Timeline {
   return { ...tl, tracks: [...tl.tracks, { id: CREATIVE_ID, kind: 'text', name: CREATIVE, items, muted: false, hidden: false, locked: false }] };
 }
 
+// The lockup words and fonts are built once per item / pack, not every frame (items and packs are replaced, never mutated).
+const lockups = new WeakMap<Item, ReturnType<typeof lockupFromWords>>();
+const fontsOf = new WeakMap<object, LockupFonts>();
+
 registerTextStyle('kinetic', (ctx, it, lt, W, H, o) => {
   const text = String(it.props.text ?? '');
   // shortcut: the exit is timed on the phrase's source length, so a cut inside the phrase clips the exit; upgrade if the drawer gets the item's span.
@@ -76,11 +80,14 @@ registerTextStyle('kinetic', (ctx, it, lt, W, H, o) => {
   if (!text.trim() || lt <= 0 || out <= 0) return;
   const kv = (k: KeyProp, d: number) => sampleKey(it.keys?.[k], lt, typeof it.props[k] === 'number' ? (it.props[k] as number) : d);
   const u = W / 1080, maxW = SLOT_W * W, maxH = SLOT_H * H, acc = lift(o.pack.accent);
-  const L = lockupFromWords(text.split(/\s+/), String(it.props.kw ?? ''));
+  let L = lockups.get(it);
+  if (!L) lockups.set(it, (L = lockupFromWords(text.split(/\s+/), String(it.props.kw ?? ''))));
+  let F = fontsOf.get(o.pack);
+  if (!F) fontsOf.set(o.pack, (F = groupById(o.pack.group).lockup(o.pack)));
   const p = { scale: kv('scale', 1) * 100, rotation: kv('rotation', 0), opacity: kv('opacity', 1) * 100 };
   placed(ctx, kv('x', 0.5) * W, kv('y', 0.5) * H, p, { x: -maxW / 2, y: -maxH / 2, w: maxW, h: maxH }, 'headline', undefined, () => {
     ctx.shadowColor = 'rgba(0,0,0,0.55)'; // readable over bright footage; placed() restores it
     ctx.shadowBlur = 16 * u;
-    drawLockup(ctx, L, groupById(o.pack.group).lockup(o.pack), { ink: '#FFFFFF', accent: acc, smallColor: acc }, 0, 0, 'center', maxW, 150 * u, lt, out, u, maxH);
+    drawLockup(ctx, L, F, { ink: '#FFFFFF', accent: acc, smallColor: acc }, 0, 0, 'center', maxW, 150 * u, lt, out, u, maxH);
   });
 });

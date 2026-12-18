@@ -34,7 +34,7 @@ export default function App() {
   const [defaultPack, setDefaultPackState] = useState<string>(() => { try { return localStorage.getItem('aal.pack') || 'auto'; } catch { return 'auto'; } });
   const [defaultCap, setDefaultCapState] = useState<string>(() => { try { return localStorage.getItem('aal.cap') || 'auto'; } catch { return 'auto'; } });
   const [openId, setOpenId] = useState<string | null>(null);
-  const closeRef = useRef<((ids: string[]) => void) | null>(null); // R42: Projects closes the editor's project before trashing/deleting it
+  const closeRef = useRef<((ids: string[]) => Promise<void>) | null>(null); // R42: Projects closes the editor's project before trashing/deleting it
   const [stage, setStage] = useState<Stage>('drop');
   const [starting, setStarting] = useState(false);
   const [startSignal, setStartSignal] = useState<(StartPick & { n: number }) | undefined>();
@@ -151,7 +151,7 @@ export default function App() {
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
                 useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} toast={toast} onClose={(ids) => closeRef.current?.(ids)} />}
+            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>

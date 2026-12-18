@@ -16,7 +16,7 @@ const ago = (ts: number) => {
   return new Date(ts).toLocaleDateString();
 };
 
-export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void; toast: (m: string) => void; onClose: (ids: string[]) => void }) {
+export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void; toast: (m: string) => void; onClose: (ids: string[]) => Promise<void> }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [where, setWhere] = useState<string | null>(null); // null = all folders, 'trash', or a folder id
@@ -34,7 +34,7 @@ export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { 
     const busy = new Set(renders.list().filter((j) => j.state === 'queued' || j.state === 'running').map((j) => j.projectId));
     const due = purgeDue(l, Date.now(), busy);
     if (due.length) {
-      onClose(due);
+      await onClose(due);
       const gone: string[] = [];
       try { for (const id of due) { await deleteProject(id); gone.push(id); } } catch (e) { console.warn('Trash purge failed', e); toast('Could not empty old projects from Trash. They stay there for now.'); }
       l = l.filter((m) => !gone.includes(m.id));
@@ -134,13 +134,13 @@ export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { 
                         {inTrash ? (
                           <div className="pacts">
                             <button className="btn btn-o btn-sm" onClick={() => act(() => restoreProject(p.id))}>Restore</button>
-                            <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={() => { if (window.confirm(forgetText(p.name))) { onClose([p.id]); act(() => deleteProject(p.id)); } }}>Delete forever</button>
+                            <button className="btn btn-sm" style={{ background: '#5a3127', color: '#ffd9cf' }} onClick={() => { if (window.confirm(forgetText(p.name))) { act(async () => { await onClose([p.id]); await deleteProject(p.id); }); } }}>Delete forever</button>
                           </div>
                         ) : (
                           <>
                             <div className="pacts">
                               <button className="btn btn-o btn-sm" onClick={() => onOpen(p.id)}>Open</button>
-                              <button className="btn btn-g btn-sm" onClick={() => { onClose([p.id]); act(() => trashProject(p.id)); }}>Move to Trash</button>
+                              <button className="btn btn-g btn-sm" onClick={() => act(async () => { await onClose([p.id]); await trashProject(p.id); })}>Move to Trash</button>
                             </div>
                             {folders.length > 0 && (
                               <select className="fsel" aria-label={`Folder for ${p.name}`} value={p.folderId && folderIds.has(p.folderId) ? p.folderId : ''} onChange={(e) => act(() => moveProject(p.id, e.target.value || null))}>

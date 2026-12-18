@@ -127,8 +127,8 @@ interface Props {
   onPickShot?: (shotKey: string) => void;
   /** The AI edit setup's "Change" / Cancel for a new video: back to the start dialog (nothing was saved). */
   onRestart?: () => void;
-  /** R42: the shell calls closeRef.current(ids) before Projects trashes or deletes them; the open one closes, pending autosave dropped. */
-  closeRef?: { current: ((ids: string[]) => void) | null };
+  /** R42 / 4.5: the shell awaits closeRef.current(ids) before Projects trashes or deletes them; the open one saves what is pending, then closes. */
+  closeRef?: { current: ((ids: string[]) => Promise<void>) | null };
   /** I2: the Editor tab is showing and no shell dialog is open; the editor's hotkeys (timeline keys, undo) act only then. */
   active?: boolean;
 }
@@ -230,13 +230,16 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     w.postMessage({ type: 'run', audio, model: acc, language: lang, device: new URLSearchParams(location.search).has('cpu') ? 'wasm' : 'auto' }, [audio.buffer]);
   });
 
-  const save = async (p: Project) => {
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef<Project | null>(null); // the autosave upd queued, until its timer runs
+  /** Saves an already-saved project (existing: never writes one deleted forever back); one at a time, so a flush can wait. */
+  const save = (p: Project) => (saving.current = saving.current.then(async () => {
     try {
-      const { freed } = await saveProject(p);
+      const { freed } = await saveProject(p, { existing: true });
       if (freed.length) toast(`Browser storage was full — removed the saved video from: ${freed.join(', ')}. Their edits are kept.`);
     } catch { /* storage unavailable: app still works for this session */ }
     onSaved();
-  };
+  }));
 
   const processFile = async (file: File, template?: Template | null, aspectPick?: Aspect) => {
     setError('');
@@ -407,7 +410,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const saveTimer = useRef<number>(0);
   /** undoable = false is for undo/redo themselves. */
   // _keepExport: left over from the inline export (exports now go to the render list), kept so callers still line up.
-  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), _keepExport = false, undoable = true) => {
+  // alone: its own undo step, never merged with the edit before or after (the reset sits in the updater, which React may run late).
+  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), _keepExport = false, undoable = true, alone = false) => {
     setProject((p) => {
       if (!p) return p;
       const r = typeof patch === 'function' ? patch(p) : patch;
@@ -417,11 +421,12 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       if (undoable && keys) {
         // A drag or slider sends a burst of the same change: one undo step for the whole gesture.
         const at = performance.now();
-        if (keys !== lastPush.current.keys || at - lastPush.current.at > 400) undoRef.current.push(snapOf(p));
-        lastPush.current = { at, keys };
+        if (alone || keys !== lastPush.current.keys || at - lastPush.current.at > 400) undoRef.current.push(snapOf(p));
+        lastPush.current = alone ? { at: 0, keys: '' } : { at, keys };
       }
       clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => { save(n); }, 500);
+      pending.current = n;
+      saveTimer.current = window.setTimeout(() => { pending.current = null; save(n); }, 500);
       return n;
     });
   };
@@ -644,7 +649,16 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
 
   const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setSetup(null); setError(''); };
-  if (closeRef) closeRef.current = (ids) => { if (mustClose(projRef.current?.id, ids)) { clearTimeout(saveTimer.current); reset(); } };
+  // 4.5: the pending autosave is written (and any save in flight finishes) before Projects trashes or deletes the project.
+  if (closeRef) closeRef.current = async (ids) => {
+    if (!mustClose(projRef.current?.id, ids)) return;
+    clearTimeout(saveTimer.current);
+    const p = pending.current;
+    pending.current = null;
+    if (p) save(p);
+    await saving.current;
+    reset();
+  };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (startSignal) { reset(); processFile(startSignal.file, startSignal.template, startSignal.aspect); } }, [startSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -689,7 +703,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (next === base) return true; // nothing changed: no undo step, nothing written
     // only the keys this changed, so a queued update to anything else isn't overwritten by this (older) p
     const patch = Object.fromEntries((['timeline', 'shotEdits', 'sound', 'userSfx'] as const).filter((k) => next[k] !== p[k]).map((k) => [k, next[k]]));
-    upd(patch as Partial<Project>);
+    upd(patch as Partial<Project>, false, true, true); // 1.2: each timeline edit is its own undo step, however quick the next one
     return true;
   };
 
@@ -865,7 +879,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <input className="ed-title" value={project.name} onChange={(e) => upd({ name: e.target.value })} aria-label="Project name" />
         <DeviceNote />
         <button className="btn btn-g btn-sm" onClick={openRerun} title="Edit choices, shape and framing, then rebuild the timeline">Re-run AI edit</button>
-        <button className="btn btn-g btn-sm" onClick={reset}>+ New video</button>
+        <button className="btn btn-g btn-sm" onClick={() => onRestart?.()}>+ New video</button>
       </div>
       <div className="ed">
         <div className="ed-main">
@@ -1115,7 +1129,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               onClearUpload={() => upd((pr) => ({ music: undefined, sound: { ...soundOf(pr.sound), music: soundOf(pr.sound).music === 'upload' ? 'auto' : soundOf(pr.sound).music } }))}
               userSfx={project.userSfx ?? []} onRemoveUserSfx={(i) => upd((p) => ({ userSfx: (p.userSfx ?? []).filter((_, k) => k !== i) }))}
               status={soundNote} library={<MusicPanel onAddMusic={addMusicItem} onAddSfx={addSfxItem} toast={toast} />}
-              timelineMusic={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.auto !== true).map((i) => String(i.props.name ?? 'Music'))} />
+              timelineMusic={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.auto !== true).map((i) => String(i.props.name ?? 'Music'))}
+              timelineBeds={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.bed === true).map((i) => String(i.props.name ?? 'Music'))} />
           )}
           {tab === 'subtitles' && (
             <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)} seed={project.seed} face={project.face}

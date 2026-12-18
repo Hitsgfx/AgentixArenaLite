@@ -332,3 +332,33 @@ test('R30: withTimeline commits nothing when f returns its input unchanged', () 
   assert.equal(withTimeline(q, edit, (tl) => ({ tl, p: q })), q);
   assert.notEqual(withTimeline(q, edit, (tl) => ({ ...tl })), q); // a real (new) timeline still commits
 });
+
+test('0.4: the uploaded music Blob is in the Snap, so undoing "clear upload" brings the audio back', () => {
+  const m = { name: 'song.mp3', blob: new Blob(['x']) };
+  const p = { ...old(), music: m, sound: { music: 'upload' } };
+  const cleared = { ...p, music: undefined, sound: { music: 'auto' } };
+  assert.deepEqual(changedKeys(p, cleared).includes('music'), true);
+  const back = applySnap(cleared, snapOf(p));
+  assert.strictEqual(back.music, m);
+  assert.equal((back.sound as any).music, 'upload');
+});
+
+test('0.6: hand captions on the first caption track, hidden, next to an empty caption track: the auto captions come back and stay', async () => {
+  const { syncAuto, autoLive } = await import('../src/lib/tracks.ts');
+  const p0 = old();
+  const e0 = renderEdit(p0, pack);
+  const tl = defaultTimeline(e0, p0);
+  const a = tl.tracks.find((t) => t.kind === 'caption')!;
+  const at = tl.tracks.indexOf(a);
+  tl.tracks[at] = { ...a, hidden: true, items: a.items.map((i) => ({ ...i, props: { ...i.props, auto: false, hand: true } })) };
+  tl.tracks.splice(at + 1, 0, { ...a, id: 'empty', name: 'Captions 2', items: [] });
+  let p = commitTimeline(p0, tl);
+  assert.deepEqual(renderEdit(p, pack).caps, e0.caps, 'auto captions show');
+  for (let k = 0; k < 2; k++) { // sync -> commit -> render, twice: no flip-flop
+    const s = syncAuto(p.timeline!, renderEdit(p, pack), p);
+    assert.equal(autoLive(s).captions, true);
+    assert.ok(s.tracks.find((t) => t.id === 'empty')!.items.length > 0, 'the auto captions go on the empty live track');
+    p = commitTimeline(p, s);
+    assert.deepEqual(renderEdit(p, pack).caps, e0.caps);
+  }
+});
