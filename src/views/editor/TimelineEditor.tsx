@@ -6,7 +6,7 @@ import './tl.css';
 import Icon from '../../components/Icon';
 import { mainTrack, timelineSegs, type Timeline, type Track, type Item, type TrackKind, type KeyProp } from '../../lib/tracks';
 import { moveItem, trimItem, blade, removeItems, duplicateItem, addTrack, setTrack, moveTrack, deleteTrack, addItem, moveKey, snapTime, snapTargets, type Result } from '../../lib/tledit';
-import { timeToX, xToTime, visibleRange, spansOf, nextEdit, clampTrim, boxSelect, snapMove, type Span } from '../../lib/tlview';
+import { timeToX, xToTime, visibleRange, spansOf, nextEdit, clampTrim, boxSelect, snapMove, keyDiamonds, type Span } from '../../lib/tlview';
 import { timelineBlocks, blockLabel, movedPast, LAYOUT_NAMES, type TlBlock } from '../../lib/timeline';
 import { isTypingTarget } from '../../lib/undo';
 import type { Edit, MG } from '../../lib/style';
@@ -95,7 +95,7 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
 /** One diamond per keyframe time (item-local), with every prop keyed there. */
 function diamonds(it: Item): [number, KeyProp[]][] {
   const at = new Map<number, KeyProp[]>();
-  for (const [p, ks] of Object.entries(it.keys ?? {}) as [KeyProp, { t: number }[]][]) for (const k of ks ?? []) at.set(k.t, [...(at.get(k.t) ?? []), p]);
+  for (const p of Object.keys(it.keys ?? {}) as KeyProp[]) for (const t of keyDiamonds(it, p, 0)) at.set(t, [...(at.get(t) ?? []), p]);
   return [...at].sort((a, b) => a[0] - b[0]);
 }
 
@@ -320,7 +320,8 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       return;
     }
     if (d.kind === 'key') {
-      if (!d.moved || Math.abs(d.t - d.t0) < 1e-6) { d.el.style.left = `${d.t0 * z}px`; if (!d.moved) seek(d.start + d.t0); return; }
+      d.el.style.left = `${d.t0 * z}px`; // a refused move must not leave the diamond where it was dropped
+      if (!d.moved || Math.abs(d.t - d.t0) < 1e-6) { if (!d.moved) seek(d.start + d.t0); return; }
       apply((x) => { let cur = x; for (const p of d.props) { const r = moveKey(cur, d.id, p, d.t0, d.t); if (!r.ok) return r; cur = r.tl; } return cur; });
       return;
     }
