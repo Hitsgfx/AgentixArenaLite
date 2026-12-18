@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from '../../components/Icon';
 import {
   MUSIC_CATS, TRACKS, SFX, autoTrack, renderLoop, renderSfx, playPreview, stopPreview, trackById,
@@ -18,11 +18,15 @@ interface Props {
   userSfx: { name: string; t: number }[];
   onRemoveUserSfx: (i: number) => void;
   status: string;
+  /** The Music / SFX library (MusicPanel), shown first. */
+  library?: ReactNode;
+  /** Names of the hand music items on the timeline (they play while the auto music is off). */
+  timelineMusic?: string[];
 }
 
 type Cat = MusicCat | 'auto' | 'upload';
 
-export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status }: Props) {
+export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status, library, timelineMusic = [] }: Props) {
   const auto = autoTrack(group);
   const on = s.music !== 'off';
   const initial: Cat = s.music === 'upload' ? 'upload' : s.music === 'auto' || s.music === 'off' ? 'auto' : trackById(s.music).cat;
@@ -53,6 +57,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
 
   return (
     <>
+      {library}
       <div className="card">
         <div className="card-h">
           <div className="card-t row"><Icon name="music" size={16} /> Music</div>
@@ -97,7 +102,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
             </div>
           </>
         ) : (
-          <div className="hint">Off. Turn on for a soft music bed under your voice.</div>
+          <div className="hint">{timelineMusic.length ? `Off. On the timeline instead: ${timelineMusic.join(', ')}.` : 'Off. Turn on for a soft music bed under your voice.'}</div>
         )}
       </div>
 

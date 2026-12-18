@@ -12,7 +12,7 @@ const WIDE = (t: LibTab) => t === 'broll' || t === 'lower' || t === 'templates';
 
 const lost = (e: unknown, f: (s: DriveState) => void) => { if (e instanceof DriveError && (e.state === 'expired' || e.state === 'disconnected')) f(e.state); };
 
-function Cell({ row, on, onOpen, onLost }: { row: LibRow; on: boolean; onOpen: () => void; onLost: (s: DriveState) => void }) {
+export function Cell({ row, on, onOpen, onLost }: { row: LibRow; on: boolean; onOpen: () => void; onLost: (s: DriveState) => void }) {
   const [src, setSrc] = useState('');
   const [prev, setPrev] = useState('');
   const hover = useRef<{ t?: number; ac?: AbortController; a?: HTMLAudioElement; stop?: number; url?: string }>({});

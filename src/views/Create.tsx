@@ -22,6 +22,7 @@ import TimelineEditor, { type TlOp } from './editor/TimelineEditor';
 import Inspector from './editor/Inspector';
 import SubtitlesPanel from './editor/SubtitlesPanel';
 import '../lib/creative'; // registers the 'kinetic' text style for the preview and export
+import MusicPanel from './editor/MusicPanel';
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -31,7 +32,12 @@ import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
 import { syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, type Item } from '../lib/tracks';
-import { bedInputs, timelineBed, itemBlob } from '../lib/overlay';
+import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
+import { autoBroll, placeAuto } from '../lib/automatch';
+import { fetchAsset, fileSize } from '../lib/drive';
+import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
+import { fetchForExport, clearExportCache, clearPreviewPool, driveIds, driveSizes, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
+import type { FieldRow } from './editor/BrollBrowser';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -107,7 +113,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [photo, setPhoto] = useState<{ img: ImageBitmap; w: number; h: number } | null>(null);
   const [canvasPhoto, setCanvasPhoto] = useState<BasePhoto | null>(null);
   const [designCat, setDesignCat] = useState<MotifCat | 'all'>('all');
-  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string }>({ p: 0, running: false });
+  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string; step?: string }>({ p: 0, running: false });
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
@@ -117,6 +123,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
   useEffect(() => onSegState(setSeg), []);
+  useEffect(() => registerFrameSource('drive', drivePreviewFrame), []); // Drive B-roll items in the preview
+  useEffect(() => clearPreviewPool, [project?.id]); // R31: the pool empties on another project and on unmount
   const audioRef = useRef<{ id: string; buf: AudioBuffer } | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -295,9 +303,24 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   // R15: a muted Music / SFX track switches the automatic music / effects off
   const bedSnd = useMemo(() => liveSound(project?.timeline, sound, liveSfx), [project?.timeline, sound, liveSfx]);
   const userBufs = (sr: number) => Promise.all(bedSnd.userSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
-  /** A hand timeline audio item, decoded once per sample rate (drive items stay silent until a drive audio source exists). */
+  // Drive audio for the preview bed: each file fetched once (fetchAsset also caches it), never over 50 MB.
+  const driveBlobs = useRef(new Map<string, Promise<Blob | null>>());
+  const driveAudioPreview = (it: Item): Promise<Blob | null> => {
+    const id = it.asset!.id;
+    let b = driveBlobs.current.get(id);
+    if (!b) {
+      b = (async () => {
+        const size = typeof it.props.size === 'number' ? it.props.size : await fileSize(id);
+        if (tooBig(size)) { toast(`${String(it.props.name ?? 'A Drive file')} is over 50 MB, so the preview skips it.`); return null; }
+        return fetchAsset(id);
+      })().catch(() => { driveBlobs.current.delete(id); return null; }); // no token yet: try again on the next mix
+      driveBlobs.current.set(id, b);
+    }
+    return b;
+  };
+  /** A hand timeline audio item, decoded once per sample rate. */
   const tlDecode = (sr: number) => async (it: Item) => {
-    const blob = await itemBlob(it, project?.brolls);
+    const blob = await itemBlob(it, project?.brolls, driveAudioPreview);
     if (!blob) return null;
     const k = `tl:${it.id}:${blob.size}@${sr}`;
     let b = musicCache.current.get(k);
@@ -398,6 +421,33 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       return next;
     }));
   };
+  /** Drive B-roll matched on this device and placed as one undo step; the toast says how many, or why none. */
+  const autoDrive = (rows: FieldRow[]) => {
+    if (!project || !edit) return;
+    const { placements, reason } = autoBroll(edit, rows, { aspect: project.aspect });
+    if (!placements.length) { toast(reason ?? 'No B-roll matched this edit.'); return; }
+    const place = (p: Project) => withTimeline(p, edit, (tl) => placeAuto(tl, placements, rows));
+    const hand = (p: Project) => p.timeline?.tracks.filter((t) => t.kind === 'broll').reduce((n, t) => n + t.items.filter((i) => i.props.auto !== true).length, 0) ?? 0;
+    const n = hand(place(project)) - hand(project); // counted outside upd: its updater may run twice
+    if (n <= 0) { toast('Every matched shot already has B-roll.'); return; } // nothing committed, so an old project stays as it was
+    upd(place);
+    toast(`Added ${n} B-roll clip${n === 1 ? '' : 's'} from Drive`);
+  };
+  /** Music panel "+": a real music item under the whole edit (auto music detached and dropped), one undo step. */
+  const addMusicItem = (asset: NonNullable<Item['asset']>, name: string, size?: number) => {
+    if (!edit || !project) return;
+    // R35: what "+" replaces, read from the same synced timeline withTimeline hands addMusic
+    const gone = musicReplaced(syncAuto(project.timeline ?? defaultTimeline(edit, project), edit, project), project, pack.group);
+    upd((p) => withTimeline(p, edit, (tl) => addMusic(tl, p, pack.group, asset, edit.duration, { name, ...(size != null && { size }) })));
+    toast(gone.length ? `${name} is now the music. Replaced: ${gone.join(', ')}` : `${name} is now the music`);
+  };
+  /** Music panel "+" on an effect: a real sfx item at the playhead. */
+  const addSfxItem = (asset: NonNullable<Item['asset']>, name: string, len: number, size?: number) => {
+    if (!edit) return;
+    const at = sfxPlaceTime(now, edit.duration);
+    upd((p) => withTimeline(p, edit, (tl) => addSfx(tl, asset, at, len, edit.duration, { name, ...(size != null && { size }) })));
+    toast(`${name} added at ${fmt(at)}`);
+  };
   const setKey = (k: Partial<Project['screen']['key']>) => project && upd({ screen: { ...project.screen, key: { ...project.screen.key, ...k } } });
 
   const editCaption = (gi: number, text: string) => {
@@ -440,7 +490,19 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
+      // Drive clip references: full files fetched into memory for this export only, emptied at the end (also on cancel or error).
+      const ids = timeline ? driveIds(timeline) : [];
+      // R31: with Drive clips the bar is 0–30 % downloads, then 30–100 % rendering.
+      const DL = ids.length ? 0.3 : 0;
+      const drive = timeline && ids.length ? {
+        prepare: async (s?: AbortSignal) => {
+          setExp((e) => ({ ...e, step: 'Downloading Drive B-roll…' }));
+          await fetchForExport(ids, s, { sizes: driveSizes(timeline), onProgress: (p) => setExp((e) => ({ ...e, p: p * DL })) });
+          setExp((e) => ({ ...e, step: undefined }));
+        },
+        cleanup: clearExportCache, overlayFrames: driveFrames(timeline), audioBlob: driveAudio,
+      } : {};
+      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p: DL + p * (1 - DL) })), ...drive });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
       upd({ exported: Date.now() }, true);
@@ -562,12 +624,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
 
   // Library → Use: route the asset into the input this project already has.
-  useEffect(() => {
-    if (!useSignal) return;
-    const say = onUsed ?? toast;
+  const routeAsset = (row: LibRowLike, blob: Blob, shot: string | undefined, say: (m: string) => void) => {
     const blocked = useBlocked(stage);
     if (blocked || !project || !edit) { say(blocked ?? 'Open a video first'); return; }
-    const { row, blob, shot } = useSignal;
     const file = new File([blob], row.name, { type: blob.type });
     const t = now;
     (async () => {
@@ -597,7 +656,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         case 'open': say('Templates open in Drive.'); return;
       }
     })();
-  }, [useSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  useEffect(() => { if (useSignal) routeAsset(useSignal.row, useSignal.blob, useSignal.shot, onUsed ?? toast); }, [useSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
   if (stage === 'drop') {
@@ -749,7 +809,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
             {exp.running ? (
               <>
-                <div className="row" style={{ justifyContent: 'space-between' }}><span>Rendering on your device…</span><b>{Math.round(exp.p * 100)}%</b></div>
+                <div className="row" style={{ justifyContent: 'space-between' }}><span>{exp.step ?? 'Rendering on your device…'}</span><b>{Math.round(exp.p * 100)}%</b></div>
                 <div className="bar o" style={{ height: 8 }}><i style={{ width: `${exp.p * 100}%` }} /></div>
                 <button className="btn btn-g btn-sm w100" style={{ marginTop: 10 }} onClick={() => abortRef.current?.abort()}>Cancel</button>
               </>
@@ -971,7 +1031,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tab === 'broll' && (
             <div className="card">
-              <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)} />
+              <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)}
+                stage={stage} exporting={exp.running} onAutoDrive={autoDrive} onUseDrive={(row, blob) => routeAsset(row, blob, undefined, toast)} />
             </div>
           )}
 
@@ -980,7 +1041,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
               upload={project.music?.blob ? { name: project.music.name } : null} onUpload={pickMusic}
               onClearUpload={() => upd((pr) => ({ music: undefined, sound: { ...soundOf(pr.sound), music: soundOf(pr.sound).music === 'upload' ? 'auto' : soundOf(pr.sound).music } }))}
               userSfx={project.userSfx ?? []} onRemoveUserSfx={(i) => upd((p) => ({ userSfx: (p.userSfx ?? []).filter((_, k) => k !== i) }))}
-              status={soundNote} />
+              status={soundNote} library={<MusicPanel onAddMusic={addMusicItem} onAddSfx={addSfxItem} toast={toast} />}
+              timelineMusic={timeline?.tracks.filter((t) => t.kind === 'music' && !t.muted).flatMap((t) => t.items).filter((i) => i.props.auto !== true).map((i) => String(i.props.name ?? 'Music'))} />
           )}
           {tab === 'subtitles' && (
             <SubtitlesPanel edit={edit} tl={timeline ?? defaultTimeline(edit, project)} pack={pack} capStyle={capStyle} now={now} name={fileSafe(project.name)} seed={project.seed} face={project.face}

@@ -16,6 +16,8 @@ test('tabOf: first segment, ignores (N) count', () => {
   assert.equal(tabOf('Video Templates'), 'templates');
   assert.equal(tabOf(''), null);
   assert.equal(tabOf('_previews'), null);
+  assert.equal(tabOf('B-Rolls  [1912]/B-ROLL NOV 30 [1660]'), 'broll');
+  assert.equal(tabOf('B-Rolls [1912] (3)'), 'broll');
   assert.equal(Object.keys(FOLDER_TABS).length, 6);
 });
 test('isJunk', () => {
@@ -27,6 +29,7 @@ test('isJunk', () => {
 test('orientationOf', () => {
   assert.equal(orientationOf(1080, 1920), 'portrait');
   assert.equal(orientationOf(1000, 1030), 'square');
+  assert.equal(orientationOf(1080, 1080), 'square');
   assert.equal(orientationOf(1920, 1080), 'landscape');
   assert.equal(orientationOf(null, 1080), '');
 });
