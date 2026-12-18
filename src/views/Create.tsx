@@ -7,7 +7,8 @@ import { drawMotif } from '../lib/motifs';
 import { buildEdit, hashStr, type Word } from '../lib/style';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
-import { exportMp4, buildXml, buildSrt, download } from '../lib/export';
+import { exportMp4, buildSrt, download } from '../lib/export';
+import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
@@ -404,21 +405,25 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     }
   };
 
+  const [macFolder, setMacFolderState] = useState(getMacFolder);
+  const [pk, setPk] = useState<{ running: boolean; p: number; step: string; err?: string; note?: string }>({ running: false, p: 0, step: '' });
   const xml = async () => {
-    if (!project || !edit) return;
-    // Music + effects ride along as one WAV on audio track 2.
-    let bedFile: { name: string } | undefined;
-    if (soundOn(sound, liveSfx.length)) {
-      try {
-        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload: await uploadBuf(48000), user: await userBufs(48000) });
-        if (res) {
-          bedFile = { name: `${fileSafe(project.name)}_music_sfx.wav` };
-          download(toWav(res.buf), bedFile.name, 'audio/wav');
-        }
-      } catch { toast('The music track could not be made, so the XML has the voice only.'); }
+    if (!project?.file || !edit) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setPk({ running: true, p: 0, step: 'Starting' });
+    try {
+      await loadFonts();
+      const pkgName = `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}`;
+      const { zip, missing } = await buildPackage({
+        project, edit, pack, W: dims.w, H: dims.h, pkgName, look, sound, upload: uploadBuf, user: userBufs,
+        root: macFolder, signal: ac.signal, onProgress: (p, step) => setPk((x) => ({ ...x, p, step })),
+      });
+      download(zip, `${pkgName}.zip`, 'application/zip');
+      setPk({ running: false, p: 1, step: '', note: `${(zip.size / 1048576).toFixed(1)} MB${missing.length ? ` · not on this device, left out: ${missing.join(', ')}` : ''}` });
+    } catch (e: any) {
+      setPk({ running: false, p: 0, step: '', err: e?.message === 'cancelled' ? undefined : (e?.message ?? String(e)) });
     }
-    download(buildXml({ edit, name: project.name, fileName: project.fileName, srcW: project.srcW, srcH: project.srcH, srcDur: project.srcDur, W: dims.w, H: dims.h, brolls: project.brolls, sound: bedFile }), `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.xml`, 'application/xml');
-    download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain');
   };
 
   const pickCanvasPhoto = async (f: File, say = toast) => {
@@ -661,9 +666,17 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             )}
             {exp.err && <div className="err">{exp.err}</div>}
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} title={soundOn(sound) ? 'Also downloads the music + effects as a WAV on audio track 2' : undefined}>Premiere XML + SRT{soundOn(sound) ? ' + WAV' : ''}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || exp.running} title="One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media">{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
+            {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}
+            {pk.note && !pk.running && <div className="note">Package ready · {pk.note}</div>}
+            {pk.err && <div className="err">{pk.err}</div>}
+            <label className="hint" style={{ display: 'block', marginTop: 8 }}>
+              Mac folder you unzip into (so Premiere links media by itself)
+              <input className="input" style={{ width: '100%', marginTop: 4 }} placeholder="/Users/you/Downloads" value={macFolder}
+                onChange={(e) => { setMacFolderState(e.target.value); setMacFolder(e.target.value); }} />
+            </label>
           </div>
 
           <div className="tabs">
