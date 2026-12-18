@@ -372,6 +372,8 @@ export interface RenderOpts {
   motion?: MotionQuality;
   /** Which text layer speaks: Normal caption (default), Graphics caption, Typography, or Auto per scene. */
   textLayer?: TextLayer;
+  /** 'captions': wipe everything else and draw only the caption layer on a transparent frame (Premiere package V4). */
+  only?: 'captions';
 }
 
 // ---- Kinetic two-font lockup at the bottom: lockup hook, main-word moments, duotone poster. ----
@@ -818,6 +820,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     ctx.restore();
   }
 
+  if (o.only === 'captions') { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); }
   if (o.captions && !visualOn) {
     const hookOn = edit.shots[0]?.mg?.kind === 'hook' && hp.visible;
     const cap = edit.caps.find((c) => t >= c.outS && t < c.outE);
