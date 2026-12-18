@@ -4,11 +4,11 @@
 import { lerp, outExpo, inOut } from './ease.ts';
 import { placed, resolveText, setText, resetTracking, caseText } from './text.ts';
 import type { TextOverrides } from './text.ts';
-import { anchoredTime, type Timeline, type Track, type Item, type Keyframe, type KeyProp, type TrackKind, type Ease } from './tracks.ts';
+import { anchoredTime, timelineSegs, type Timeline, type Track, type Item, type Keyframe, type KeyProp, type TrackKind, type Ease } from './tracks.ts';
 import { buildBed, normalize, renderLoop, renderSfx, trackById, type BedMusic, type SfxId, type SoundSettings } from './sound.ts';
 import type { FrameSrc } from './render.ts';
 import type { Pack, CaptionStyleId } from './packs.ts';
-import type { MG, Edit } from './style.ts';
+import type { MG, Edit, Seg } from './style.ts';
 
 const EASE: Record<Exclude<Ease, 'hold'>, (x: number) => number> = {
   linear: (x) => x, out: outExpo, inOut, in: (x) => 1 - outExpo(1 - x), // 'in' = outExpo mirrored
@@ -27,20 +27,29 @@ export function sampleKey(keys: Keyframe[] | undefined, t: number, fallback: num
 }
 
 /** Where an item plays now: an anchored item follows its speech through cuts (null = cut out); a point anchor keeps the item's length. */
-export function itemSpan(tl: Timeline, item: Item): { start: number; end: number } | null {
+export function itemSpan(tl: Timeline, item: Item, segs?: Seg[]): { start: number; end: number } | null {
   if (!item.anchor) return { start: item.start, end: item.end };
-  const r = anchoredTime(tl, item.anchor);
+  const r = anchoredTime(tl, item.anchor, segs ?? timelineSegs(tl));
   return r && (r.end - r.start < 1e-9 ? { start: r.start, end: r.start + item.end - item.start } : r);
 }
 
-/** Items playing at output time t (start inclusive, end exclusive, from itemSpan) on visible, unmuted tracks, in track order. */
+/**
+ * Hand-made items playing at output time t (start inclusive, end exclusive, from itemSpan) on visible, unmuted tracks,
+ * in track order. Auto items are left out before any span work; the Main Video segs are derived once per call.
+ */
 export function itemsAt(tl: Timeline, t: number, kinds?: TrackKind[]): { track: Track; item: Item; start: number; end: number }[] {
+  return liveItems(tl, kinds, t);
+}
+
+function liveItems(tl: Timeline, kinds?: TrackKind[], t?: number): { track: Track; item: Item; start: number; end: number }[] {
   const out: { track: Track; item: Item; start: number; end: number }[] = [];
+  let segs: Seg[] | undefined;
   for (const track of tl.tracks) {
     if (track.hidden || track.muted || (kinds && !kinds.includes(track.kind))) continue;
     for (const item of track.items) {
-      const r = itemSpan(tl, item);
-      if (r && t >= r.start && t < r.end) out.push({ track, item, ...r });
+      if (item.props.auto === true) continue;
+      const r = itemSpan(tl, item, item.anchor ? (segs ??= timelineSegs(tl)) : undefined);
+      if (r && (t == null || (t >= r.start && t < r.end))) out.push({ track, item, ...r });
     }
   }
   return out;
@@ -51,11 +60,9 @@ export const localT = (item: Item, t: number, start = item.start) => t - start +
 
 /** Timeline music/sfx/audio items to mix into the bed: hand-made, with an asset, on live tracks, at their itemSpan. */
 export function bedInputs(tl: Timeline): { t: number; end: number; kind: TrackKind; asset: NonNullable<Item['asset']>; volume: Keyframe[] | undefined; item: Item }[] {
-  return tl.tracks
-    .filter((tr) => !tr.muted && !tr.hidden && (tr.kind === 'music' || tr.kind === 'sfx' || tr.kind === 'audio'))
-    .flatMap((tr) => tr.items.map((item) => ({ tr, item, r: itemSpan(tl, item) })))
-    .filter(({ item, r }) => item.props.auto !== true && item.asset && r)
-    .map(({ tr, item, r }) => ({ t: r!.start, end: r!.end, kind: tr.kind, asset: item.asset!, volume: item.keys?.volume, item }));
+  return liveItems(tl, ['music', 'sfx', 'audio'])
+    .filter(({ item }) => item.asset)
+    .map(({ track, item, start, end }) => ({ t: start, end, kind: track.kind, asset: item.asset!, volume: item.keys?.volume, item }));
 }
 
 /** buf[off, off+n) copied, times the volume curve. */

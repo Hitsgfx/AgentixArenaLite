@@ -103,7 +103,7 @@ test('detached hook, stat and behind text items still draw their words', async (
   const tl0 = defaultTimeline(buildEdit(words, 10, pack, 1, { edits }), p);
   for (const key of ['w0', 'w4', 'w8']) {
     const tx = tl0.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key)!;
-    const { tl } = detach(tl0, tx.id, p);
+    const { tl } = detach(tl0, tx.id, p, pack.group);
     const drawn: string[] = [];
     const ctx = new Proxy({}, { get: (_t, k) => k === 'fillText' ? (s: string) => drawn.push(s) : () => ({ width: 0 }), set: () => true }) as unknown as CanvasRenderingContext2D;
     drawOverlays(ctx, 1080, 1920, tl, (tx.start + tx.end) / 2, { frame: () => null, pack, capStyle: 'box' });
@@ -160,4 +160,23 @@ test('R9 itemSpan: an anchored item follows a cut, an unanchored one does not, a
   tr.items = [{ ...anch, props: { text: 'a' } }, { ...gone, props: { text: 'g' } }];
   assert.deepEqual(itemsAt(tl, 4.5, ['text']).map((x) => x.item.id), ['x']);
   assert.deepEqual(itemsAt(tl, 2.5, ['text']).map((x) => x.item.id), []);
+});
+
+test('itemsAt skips auto items before any span work and derives the Main Video segs once per call', () => {
+  const tl = fresh();
+  const main = tl.tracks.find((t) => t.kind === 'video')!;
+  let reads = 0;
+  const items = main.items;
+  Object.defineProperty(main, 'items', { get: () => { reads++; return items; } });
+  const tx = tl.tracks.find((t) => t.kind === 'text')!;
+  assert.ok(tx.items.length && tx.items.every((i) => i.anchor && i.props.auto === true), 'anchored auto text items');
+  assert.deepEqual(itemsAt(tl, 1, ['text']), []);
+  assert.equal(reads, 0, 'no segs derived for auto items');
+  tx.items = tx.items.map((i) => ({ ...i, props: { ...i.props, auto: false } }));
+  assert.ok(tx.items.length >= 2);
+  itemsAt(tl, 1, ['text']);
+  assert.equal(reads, 1, 'segs derived once for all anchored items');
+  reads = 0;
+  bedInputs(tl);
+  assert.equal(reads, 0, 'bedInputs: auto items cost nothing');
 });

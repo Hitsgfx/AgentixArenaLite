@@ -99,10 +99,10 @@ export function shotEditsOf(tl: Timeline, edit: Edit): Record<string, ShotEdit> 
 }
 
 /** Where a source range plays on the timeline now; null when it was cut out completely. */
-export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }): { start: number; end: number } | null {
+export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }, segs: Seg[] = timelineSegs(tl)): { start: number; end: number } | null {
   let start = Infinity, end = -Infinity;
   const point = a.srcE - a.srcS < 1e-9;
-  for (const g of timelineSegs(tl)) {
+  for (const g of segs) {
     const lo = Math.max(a.srcS, g.srcS), hi = Math.min(a.srcE, g.srcE);
     if (point ? lo > hi + 1e-9 : hi - lo <= 1e-9) continue;
     start = Math.min(start, g.outS + (lo - g.srcS));
@@ -142,9 +142,9 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
 /**
  * Turn an auto item into a real one and switch its automatic source off. Pure: returns new copies.
  * Built-in music and SFX become 'gen' assets (track id / SfxId) so the timeline bed can render them;
- * `group` is the edit's style group, which picks the Auto music track.
+ * `group` is the edit's resolved style group (pack.group, as the live bed uses), which picks the Auto music track.
  */
-export function detach(tl: Timeline, itemId: string, p: Project, group = p.group && p.group !== 'auto' ? p.group : ''): { tl: Timeline; p: Project } {
+export function detach(tl: Timeline, itemId: string, p: Project, group: string): { tl: Timeline; p: Project } {
   const t2 = structuredClone(tl);
   const tr = t2.tracks.find((t) => t.items.some((i) => i.id === itemId));
   const it = tr?.items.find((i) => i.id === itemId);

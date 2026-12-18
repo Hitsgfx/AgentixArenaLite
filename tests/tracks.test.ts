@@ -58,21 +58,21 @@ test('detach: B-roll turns off the shot broll; music turns music off', () => {
   const p = proj();
   const tl = defaultTimeline(e, p);
   const br = tl.tracks.find((t) => t.kind === 'broll')!.items[0];
-  const r = detach(tl, br.id, p);
+  const r = detach(tl, br.id, p, pack.group);
   const it = r.tl.tracks.find((t) => t.kind === 'broll')!.items[0];
   assert.equal(it.props.auto, false);
   assert.equal(r.tl.shotEdits.w12.broll, null);
   assert.equal(shot(viaTl(r.tl, e), 'w12').broll, undefined);
   assert.deepEqual(tl.shotEdits.w12.broll, { id: 'b1', mode: 'full' }, 'input timeline untouched');
   const mu = tl.tracks.find((t) => t.kind === 'music')!.items[0];
-  assert.equal(detach(tl, mu.id, p).p.sound!.music, 'off');
+  assert.equal(detach(tl, mu.id, p, pack.group).p.sound!.music, 'off');
 });
 
 test('detach: text/MG sets mg: null and that shot loses its MG', () => {
   const e = old();
   const tl = defaultTimeline(e, proj());
   const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === 'w4')!;
-  const r = detach(tl, tx.id, proj());
+  const r = detach(tl, tx.id, proj(), pack.group);
   assert.equal(r.tl.shotEdits.w4.mg, null);
   assert.equal(r.tl.shotEdits.w4.card, 'stack', 'other fields kept');
   assert.equal(shot(viaTl(r.tl, e), 'w4').mg, undefined);
@@ -83,7 +83,7 @@ test('detach: caption makes the track hand-made and capsFromTimeline gives the s
   const e = old();
   const tl = defaultTimeline(e, proj());
   const cap = tl.tracks.find((t) => t.kind === 'caption')!;
-  const r = detach(tl, cap.items[0].id, proj());
+  const r = detach(tl, cap.items[0].id, proj(), pack.group);
   const caps = capsFromTimeline(r.tl, e.segs)!;
   assert.ok(caps);
   assert.deepEqual(caps.map((c) => c.words), e.caps.map((c) => c.words));
@@ -126,7 +126,7 @@ test('capsFromTimeline: drops a hand group with no words left, and takes word ti
   const e = old();
   const tl = defaultTimeline(e, proj());
   const cap = tl.tracks.find((t) => t.kind === 'caption')!;
-  const r = detach(tl, cap.items[0].id, proj());
+  const r = detach(tl, cap.items[0].id, proj(), pack.group);
   const c2 = r.tl.tracks.find((t) => t.kind === 'caption')!;
   c2.items[1].props = { ...c2.items[1].props, words: [] };
   const caps = capsFromTimeline(r.tl, [])!;
@@ -142,7 +142,7 @@ test('detach: an auto SFX event makes every event with that SfxId real and drops
   const sfx = tl.tracks.find((t) => t.kind === 'sfx')!;
   const clicks = sfx.items.filter((i) => i.props.sfx === 'click');
   assert.ok(clicks.length >= 2, 'fixture has several clicks');
-  const r = detach(tl, clicks[0].id, p);
+  const r = detach(tl, clicks[0].id, p, pack.group);
   const s2 = r.tl.tracks.find((t) => t.kind === 'sfx')!;
   for (const i of s2.items) assert.equal(i.props.auto, i.props.sfx !== 'click', String(i.props.sfx));
   assert.deepEqual(r.p.sound!.sfx, ['whoosh']);
@@ -154,7 +154,7 @@ test('detach: a userSfx item leaves p.userSfx and keeps its Blob', () => {
   const p = { ...proj(), userSfx: [{ id: 'u1', name: 'boom', blob, t: 1 }, { id: 'u2', name: 'hit', blob: new Blob(['y']), t: 2 }] };
   const tl = defaultTimeline(e, p);
   const u = tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.props.userSfx === 'u1')!;
-  const r = detach(tl, u.id, p);
+  const r = detach(tl, u.id, p, pack.group);
   const it = r.tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.id === u.id)!;
   assert.equal(it.props.auto, false);
   assert.equal(it.props.blob, blob);
@@ -172,7 +172,7 @@ test('detach: a text item on the hook shot and on a behind shot sets mg: null; t
     const tl = defaultTimeline(edit, p);
     const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key);
     assert.ok(tx, `${key} has a text item`);
-    const r = detach(tl, tx!.id, p);
+    const r = detach(tl, tx!.id, p, pack.group);
     assert.equal(r.tl.shotEdits[key].mg, null);
     const s = shot(viaTl(r.tl, edit), key);
     assert.equal(s.mg, undefined, `${key} mg`);
@@ -191,6 +191,18 @@ test('R7 detach: the auto music item and built-in SFX events become gen assets',
   assert.deepEqual(m2.asset, { kind: 'gen', id: resolveTrack(soundOf(p.sound), 'tech')!.id });
   assert.equal(m2.props.music, 'auto');
   const click = tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.props.sfx === 'click')!;
-  const rs = detach(tl, click.id, p);
+  const rs = detach(tl, click.id, p, pack.group);
   for (const i of rs.tl.tracks.find((t) => t.kind === 'sfx')!.items.filter((i) => i.props.sfx === 'click')) assert.deepEqual(i.asset, { kind: 'gen', id: 'click' });
+});
+
+test('detach: auto music with p.group "auto" picks the track for the pack group the caller passes', async () => {
+  const { resolveTrack, soundOf } = await import('../src/lib/sound.ts');
+  const e = old();
+  const p = { ...proj(), group: 'auto' };
+  const tl = defaultTimeline(e, p);
+  const mu = tl.tracks.find((t) => t.kind === 'music')!.items[0];
+  for (const g of ['tech', 'cinema']) {
+    const it = detach(tl, mu.id, p, g).tl.tracks.find((t) => t.kind === 'music')!.items[0];
+    assert.equal(it.asset!.id, resolveTrack(soundOf(p.sound), g)!.id, g);
+  }
 });
