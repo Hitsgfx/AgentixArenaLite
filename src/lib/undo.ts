@@ -33,10 +33,12 @@ export function commitTimeline(p: Project, tl: Timeline): Project {
 /**
  * A timeline change: the first one builds the default timeline from the current edit (p.shotEdits move into it).
  * f gets the timeline with its auto items synced to edit; it returns a timeline, or { tl, p } (detach) to change the project too.
+ * A refused detach ({ refused }) commits nothing: p comes back as the same object (R21).
  */
-export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeline | { tl: Timeline; p: Project }): Project {
+export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeline | { tl: Timeline; p: Project; refused?: string }): Project {
   const r = f(syncAuto(p.timeline ?? defaultTimeline(edit, p), edit, p));
-  return 'tracks' in r ? commitTimeline(p, r) : commitTimeline(r.p, r.tl);
+  if ('tracks' in r) return commitTimeline(p, r);
+  return r.refused ? p : commitTimeline(r.p, r.tl);
 }
 
 export function snapOf(p: Project): Snap {

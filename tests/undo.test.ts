@@ -248,3 +248,12 @@ test('R13 + R15: syncAuto with the flag-filtered edit keeps the auto items of a 
     assert.deepEqual(withTimeline(p, renderEdit(p, pack), (x) => x).timeline!.tracks.find((t) => t.kind === kind)!.items.map((i) => i.id), before, `${kind} via withTimeline`);
   }
 });
+
+test('R21: a refused detach commits nothing: withTimeline returns the same project', async () => {
+  const { detach } = await import('../src/lib/tracks.ts');
+  const p = old();
+  assert.ok(detach(defaultTimeline(renderEdit(p, pack), p), 'auto:text:w0', p, pack.group).refused, 'fixture: the hook text is refused');
+  assert.equal(withTimeline(p, renderEdit(p, pack), (tl) => detach(tl, 'auto:text:w0', p, pack.group)), p, 'old project stays old');
+  const pt = commitTimeline(p, defaultTimeline(renderEdit(p, pack), p));
+  assert.equal(withTimeline(pt, renderEdit(pt, pack), (tl) => detach(tl, 'auto:text:w0', pt, pack.group)), pt, 'timeline project');
+});
