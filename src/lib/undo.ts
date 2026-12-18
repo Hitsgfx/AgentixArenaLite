@@ -1,6 +1,6 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
 import { buildEdit, type Edit, type ShotEdit } from './style.ts';
-import { timelineSegs, shotEditsOf, capsFromTimeline, type Timeline } from './tracks.ts';
+import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import type { HookStyle } from './looks.ts';
@@ -10,8 +10,9 @@ type LookKey = (typeof LOOK)[number];
 /**
  * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
  * change needs them back. Set only when there is no timeline (the timeline holds its own).
+ * brolls/userSfx are array references (Blobs shared, not copied) so undoing a clip removal brings it back.
  */
-export interface Snap { timeline?: Timeline; shotEdits?: Record<string, ShotEdit>; look: Pick<Project, LookKey> }
+export interface Snap { timeline?: Timeline; shotEdits?: Record<string, ShotEdit>; brolls?: Project['brolls']; userSfx?: Project['userSfx']; look: Pick<Project, LookKey> }
 
 export function createUndo(cap = 100) {
   const back: Snap[] = [], fwd: Snap[] = [];
@@ -29,18 +30,24 @@ export function commitTimeline(p: Project, tl: Timeline): Project {
   return { ...p, timeline: tl, shotEdits: {} };
 }
 
+/** A timeline change: the first one builds the default timeline from the current edit (p.shotEdits move into it). */
+export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeline): Project {
+  return commitTimeline(p, f(p.timeline ?? defaultTimeline(edit, p)));
+}
+
 export function snapOf(p: Project): Snap {
   const look = Object.fromEntries(LOOK.map((k) => [k, p[k]])) as Snap['look'];
-  return p.timeline ? { timeline: p.timeline, look } : { shotEdits: p.shotEdits, look };
+  const clips = { brolls: p.brolls, userSfx: p.userSfx };
+  return p.timeline ? { timeline: p.timeline, ...clips, look } : { shotEdits: p.shotEdits, ...clips, look };
 }
 
 export function applySnap(p: Project, s: Snap): Project {
-  return { ...p, ...s.look, timeline: s.timeline, shotEdits: s.timeline ? {} : s.shotEdits ?? {} };
+  return { ...p, ...s.look, timeline: s.timeline, shotEdits: s.timeline ? {} : s.shotEdits ?? {}, brolls: s.brolls, userSfx: s.userSfx };
 }
 
-/** Which undoable fields differ by reference: the look keys, then timeline, then shotEdits. */
+/** Which undoable fields differ by reference: the look keys, then timeline, shotEdits, brolls, userSfx. */
 export function changedKeys(a: Project, b: Project): string[] {
-  return [...LOOK, 'timeline', 'shotEdits'].filter((k) => a[k as LookKey] !== b[k as LookKey]);
+  return [...LOOK, 'timeline', 'shotEdits', 'brolls', 'userSfx'].filter((k) => a[k as LookKey] !== b[k as LookKey]);
 }
 
 /** One shot's override set or cleared (null = back to auto). null values (mg: null, broll: null) are real overrides. */

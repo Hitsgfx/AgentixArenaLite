@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildEdit } from '../src/lib/style.ts';
 import { PACKS } from '../src/lib/packs.ts';
 import { defaultTimeline } from '../src/lib/tracks.ts';
-import { createUndo, commitTimeline, snapOf, applySnap, changedKeys, patchShotEdits, renderEdit, isTypingTarget } from '../src/lib/undo.ts';
+import { createUndo, commitTimeline, withTimeline, withShotEdits, snapOf, applySnap, changedKeys, patchShotEdits, renderEdit, isTypingTarget } from '../src/lib/undo.ts';
 
 const look = (packId: string) => ({ packId, group: undefined, motif: undefined, hookStyle: undefined, capStyle: 'auto', aspect: '9:16', textProps: {}, sound: undefined, canvas: undefined }) as any;
 const snap = (packId: string) => ({ look: look(packId) });
@@ -118,4 +118,40 @@ test('isTypingTarget: text fields block undo keys, sliders and buttons do not', 
   assert.equal(isTypingTarget({ tagName: 'INPUT', type: 'color' }), false);
   assert.equal(isTypingTarget({ tagName: 'BUTTON' }), false);
   assert.equal(isTypingTarget(null), false);
+});
+
+test('R10: remove a B-roll, undo: the brolls array and the shot\'s broll come back (same references)', () => {
+  const clip = { id: 'b1', name: 'c', kind: 'video', blob: new Blob(['x']), w: 1, h: 1, dur: 1, thumb: '' };
+  const sfx = [{ id: 'u1', name: 'boom', blob: new Blob(['y']), t: 1 }];
+  const p = { ...old(), brolls: [clip], userSfx: sfx, shotEdits: { w12: { layout: 'broll', broll: { id: 'b1', mode: 'full' } } } } as any;
+  const u = createUndo();
+  u.push(snapOf(p));
+  // removeBroll's patch, as Create applies it
+  const n = { ...p, ...withShotEdits(p, (cur) => ({ ...cur, w12: { ...cur.w12, layout: undefined, broll: undefined } })), brolls: [], userSfx: [] };
+  assert.deepEqual(changedKeys(p, n), ['shotEdits', 'brolls', 'userSfx']);
+  const back = applySnap(n, u.undo(snapOf(n))!);
+  assert.equal(back.brolls, p.brolls);
+  assert.equal(back.brolls![0].blob, clip.blob);
+  assert.equal(back.userSfx, sfx);
+  assert.deepEqual(back.shotEdits!.w12.broll, { id: 'b1', mode: 'full' });
+});
+
+test('R11: withTimeline with no timeline builds the default and moves shotEdits into tl.shotEdits', () => {
+  const p = old();
+  const e = renderEdit(p, pack);
+  let got: any;
+  const n = withTimeline(p, e, (tl) => (got = tl));
+  assert.equal(n.timeline, got);
+  assert.deepEqual(got.shotEdits, old().shotEdits);
+  assert.deepEqual(n.shotEdits, {});
+  assert.equal(got.tracks[0].kind, 'video');
+});
+
+test('R11: withTimeline with an existing timeline passes it to f', () => {
+  const p0 = old();
+  const p = commitTimeline(p0, defaultTimeline(renderEdit(p0, pack), p0));
+  let got: any;
+  const n = withTimeline(p, renderEdit(p, pack), (tl) => { got = tl; return { ...tl, shotEdits: {} }; });
+  assert.equal(got, p.timeline);
+  assert.deepEqual(n.timeline!.shotEdits, {});
 });
