@@ -132,11 +132,13 @@ export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }
   }
 }
 
-export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgress?: (p: number) => void; range?: number } = {}): Promise<Blob> {
+/** `cache: false` never touches the IndexedDB library cache (Drive clip references stay in memory only). */
+export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgress?: (p: number) => void; range?: number; cache?: false } = {}): Promise<Blob> {
   const key = `lib.asset.${id}`;
   const token = await driveToken(); // checked before the cache, so a signed-out tab can't read it
   if (!token) throw noToken();
-  if (o.range == null) {
+  const cached = o.range == null && o.cache !== false;
+  if (cached) {
     try { const hit = await get<Blob>(key, lib); if (hit) { o.onProgress?.(1); return hit; } } catch { /* ignore */ }
   }
   const res = await call(`${API}/files/${id}?${q({ alt: 'media', supportsAllDrives: 'true' })}`, token, {
@@ -161,7 +163,7 @@ export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgre
     blob = await res.blob();
   }
   o.onProgress?.(1);
-  if (o.range == null && shouldCache(blob.size)) { try { await set(key, blob, lib); } catch { /* quota */ } }
+  if (cached && shouldCache(blob.size)) { try { await set(key, blob, lib); } catch { /* quota */ } }
   return blob;
 }
 

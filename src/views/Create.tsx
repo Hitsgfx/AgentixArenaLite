@@ -5,7 +5,7 @@ import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } fr
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
 import { hashStr, type Word } from '../lib/style';
-import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget } from '../lib/undo';
+import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, withTimeline, renderEdit, isTypingTarget } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
@@ -27,7 +27,10 @@ import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
 import { syncAuto, liveSound, type Item } from '../lib/tracks';
-import { bedInputs, timelineBed, itemBlob } from '../lib/overlay';
+import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
+import { autoBroll, placeAuto } from '../lib/automatch';
+import { fetchForExport, clearExportCache, driveIds, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
+import type { FieldRow } from './editor/BrollBrowser';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -111,6 +114,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
   useEffect(() => onSegState(setSeg), []);
+  useEffect(() => registerFrameSource('drive', drivePreviewFrame), []); // Drive B-roll items in the preview
   const audioRef = useRef<{ id: string; buf: AudioBuffer } | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -386,6 +390,18 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       return next;
     }));
   };
+  /** Drive B-roll matched on this device and placed as one undo step; the toast says how many, or why none. */
+  const autoDrive = (rows: FieldRow[]) => {
+    if (!project || !edit) return;
+    const { placements, reason } = autoBroll(edit, rows, { aspect: project.aspect });
+    if (!placements.length) { toast(reason ?? 'No B-roll matched this edit.'); return; }
+    const place = (p: Project) => withTimeline(p, edit, (tl) => placeAuto(tl, placements, rows));
+    const hand = (p: Project) => p.timeline?.tracks.filter((t) => t.kind === 'broll').reduce((n, t) => n + t.items.filter((i) => i.props.auto !== true).length, 0) ?? 0;
+    const n = hand(place(project)) - hand(project); // counted outside upd: its updater may run twice
+    if (n <= 0) { toast('Every matched shot already has B-roll.'); return; } // nothing committed, so an old project stays as it was
+    upd(place);
+    toast(`Added ${n} B-roll clip${n === 1 ? '' : 's'} from Drive`);
+  };
   const setKey = (k: Partial<Project['screen']['key']>) => project && upd({ screen: { ...project.screen, key: { ...project.screen.key, ...k } } });
 
   const editCaption = (gi: number, text: string) => {
@@ -426,7 +442,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
+      // Drive clip references: full files fetched into memory for this export only, emptied at the end (also on cancel or error).
+      const ids = timeline ? driveIds(timeline) : [];
+      const drive = timeline && ids.length ? { prepare: async (s?: AbortSignal) => { await fetchForExport(ids, s); }, cleanup: clearExportCache, overlayFrames: driveFrames(timeline), audioBlob: driveAudio } : {};
+      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })), ...drive });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
       upd({ exported: Date.now() }, true);
@@ -522,12 +541,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Library → Use: route the asset into the input this project already has.
-  useEffect(() => {
-    if (!useSignal) return;
-    const say = onUsed ?? toast;
+  const routeAsset = (row: LibRowLike, blob: Blob, shot: string | undefined, say: (m: string) => void) => {
     const blocked = useBlocked(stage);
     if (blocked || !project || !edit) { say(blocked ?? 'Open a video first'); return; }
-    const { row, blob, shot } = useSignal;
     const file = new File([blob], row.name, { type: blob.type });
     const t = now;
     (async () => {
@@ -557,7 +573,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         case 'open': say('Templates open in Drive.'); return;
       }
     })();
-  }, [useSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  useEffect(() => { if (useSignal) routeAsset(useSignal.row, useSignal.blob, useSignal.shot, onUsed ?? toast); }, [useSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
   if (stage === 'drop') {
@@ -918,7 +935,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tab === 'broll' && (
             <div className="card">
-              <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)} />
+              <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)}
+                stage={stage} exporting={exp.running} onAutoDrive={autoDrive} onUseDrive={(row, blob) => routeAsset(row, blob, undefined, toast)} />
             </div>
           )}
 

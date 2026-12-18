@@ -1,7 +1,8 @@
 // On-device auto B-roll: matches each beat's words to Drive clip names. No network; never Stock.
 import type { LibRow } from './libindex.ts';
 import type { NameFields } from './brollname.ts';
-import type { Edit } from './style.ts';
+import { outToSrc, type Edit, type Seg } from './style.ts';
+import { anchoredTime, timelineSegs, type Timeline, type Item } from './tracks.ts';
 
 export interface Placement { shotKey: string; start: number; end: number; rowId: string; score: number }
 type Row = LibRow & { fields: NameFields };
@@ -57,4 +58,41 @@ export function autoBroll(
     if (best) { used.add(best.id); placements.push({ shotKey: sh.key, start: sh.outS, end: sh.outE, rowId: best.id, score: bs }); }
   }
   return placements.length ? { placements } : { placements, reason: 'No B-roll matched this edit.' };
+}
+
+/** The preview rendition's Drive media URL (no token in it; the preview pool fetches it with the user's token). */
+export const previewUrlOf = (r: LibRow): string | undefined =>
+  r.preview_id ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(r.preview_id)}?alt=media` : undefined;
+
+// Same as tracks.ts's private endToSrc: an end time on a seg boundary stays in the seg it ends.
+function endToSrc(segs: Seg[], t: number): number {
+  for (const g of segs) if (t > g.outS && t <= g.outE + 1e-9) return g.srcS + (Math.min(t, g.outE) - g.outS);
+  return outToSrc(segs, t);
+}
+
+/**
+ * Placements -> real (hand-made) drive B-roll items on the first broll track, anchored to each shot's source range so
+ * they follow cuts. Skips a shot that already has a B-roll item (auto or real, by shotKey) or overlaps a real one. Pure.
+ */
+export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[]): Timeline {
+  const ti = tl.tracks.findIndex((t) => t.kind === 'broll');
+  if (ti < 0) return tl;
+  const segs = timelineSegs(tl);
+  const all = tl.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items);
+  const spans = all.filter((i) => i.props.auto !== true).map((i) => (i.anchor ? anchoredTime(tl, i.anchor, segs) : { start: i.start, end: i.end })).filter((r) => !!r);
+  const keys = new Set(all.map((i) => i.props.shotKey));
+  const added: Item[] = [];
+  for (const p of placements) {
+    const r = rows.find((x) => x.id === p.rowId);
+    if (!r || keys.has(p.shotKey) || spans.some((s) => s.start < p.end - 1e-9 && s.end > p.start + 1e-9)) continue;
+    const previewUrl = previewUrlOf(r);
+    added.push({
+      id: crypto.randomUUID(), start: p.start, end: p.end, anchor: { srcS: outToSrc(segs, p.start), srcE: endToSrc(segs, p.end) },
+      asset: { kind: 'drive', id: r.id, ...(previewUrl && { previewUrl }) }, props: { mode: 'full', shotKey: p.shotKey, name: r.name },
+    });
+    keys.add(p.shotKey);
+    spans.push({ start: p.start, end: p.end });
+  }
+  if (!added.length) return tl;
+  return { ...tl, tracks: tl.tracks.map((t, i) => (i === ti ? { ...t, items: [...t.items, ...added] } : t)) };
 }
