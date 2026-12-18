@@ -152,6 +152,24 @@ test('R11: withTimeline with an existing timeline passes it to f', () => {
   const p = commitTimeline(p0, defaultTimeline(renderEdit(p0, pack), p0));
   let got: any;
   const n = withTimeline(p, renderEdit(p, pack), (tl) => { got = tl; return { ...tl, shotEdits: {} }; });
-  assert.equal(got, p.timeline);
+  assert.deepEqual(got, p.timeline, 'the saved timeline, synced (nothing stale here)');
   assert.deepEqual(n.timeline!.shotEdits, {});
+});
+
+test('M2: withTimeline takes f returning { tl, p } (detach) and carries the project change', async () => {
+  const { detach } = await import('../src/lib/tracks.ts');
+  const p = old();
+  const n = withTimeline(p, renderEdit(p, pack), (tl) => detach(tl, tl.tracks.find((t) => t.kind === 'music')!.items[0].id, p, pack.group));
+  assert.equal(n.sound!.music, 'off');
+  assert.equal(n.timeline!.tracks.find((t) => t.kind === 'music')!.items[0].props.auto, false);
+  assert.deepEqual(n.shotEdits, {});
+});
+
+test('R13: withTimeline syncs stale auto items before f', () => {
+  const p0 = old();
+  const p = commitTimeline(p0, defaultTimeline(renderEdit(p0, pack), p0));
+  p.timeline!.tracks.find((t) => t.kind === 'text')!.items = [];
+  let got: any;
+  withTimeline(p, renderEdit(p, pack), (tl) => (got = tl));
+  assert.ok(got.tracks.find((t: any) => t.kind === 'text').items.length > 0);
 });

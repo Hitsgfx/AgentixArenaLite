@@ -43,22 +43,22 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
   const src = (w: Word) => p.words[w.i!] ?? w;
   const snd = soundOf(p.sound);
   const video = edit.segs.map((g) => ({ id: uid(), start: g.outS, end: g.outE, srcIn: g.srcS, srcOut: g.srcE, props: auto() }));
-  const caption = edit.caps.map((c) => {
+  const caption = edit.caps.map((c, i) => {
     const ws = c.words.map((w) => ({ ...src(w), i: w.i }));
-    return { id: uid(), start: c.outS, end: c.outE, anchor: { srcS: ws[0].s, srcE: ws[ws.length - 1].e }, props: auto({ words: ws }) };
+    return { id: `auto:caption:${i}:${ws[0].s}`, start: c.outS, end: c.outE, anchor: { srcS: ws[0].s, srcE: ws[ws.length - 1].e }, props: auto({ words: ws }) };
   });
-  const text = edit.shots.filter((s) => s.mg || s.behind).map((s) => ({ id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg, behind: s.behind }) }));
+  const text = edit.shots.filter((s) => s.mg || s.behind).map((s) => ({ id: `auto:text:${s.key}`, start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg, behind: s.behind }) }));
   const broll = edit.shots.filter((s) => s.broll).map((s) => ({
-    id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE),
+    id: `auto:broll:${s.key}`, start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE),
     asset: { kind: 'local' as const, id: s.broll!.id }, props: auto({ shotKey: s.key, mode: s.broll!.mode, shotLayout: s.layout }),
   }));
-  const music = snd.music !== 'off' ? [{ id: uid(), start: 0, end: edit.duration, props: auto({ music: snd.music }) }] : [];
+  const music = snd.music !== 'off' ? [{ id: 'auto:music', start: 0, end: edit.duration, props: auto({ music: snd.music }) }] : [];
   const sfx: Item[] = [
     ...sfxEvents(edit, snd.sfx).map((ev) => {
       const at = outToSrc(edit.segs, ev.t);
-      return { id: uid(), start: ev.t, end: ev.t + SFX_LEN, anchor: { srcS: at, srcE: at }, props: auto({ sfx: ev.id }) };
+      return { id: `auto:sfx:${ev.t}:${ev.id}`, start: ev.t, end: ev.t + SFX_LEN, anchor: { srcS: at, srcE: at }, props: auto({ sfx: ev.id }) };
     }),
-    ...(p.userSfx ?? []).map((u) => ({ id: uid(), start: u.t, end: u.t + SFX_LEN, asset: { kind: 'local' as const, id: u.id }, props: auto({ userSfx: u.id, name: u.name }) })),
+    ...(p.userSfx ?? []).map((u) => ({ id: `auto:sfx:${u.t}:${u.id}`, start: u.t, end: u.t + SFX_LEN, asset: { kind: 'local' as const, id: u.id }, props: auto({ userSfx: u.id, name: u.name }) })),
   ];
   return {
     version: 1,
@@ -67,6 +67,29 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
       track('broll', 'B-roll', broll), track('music', 'Music', music), track('sfx', 'Sound effects', sfx),
     ],
     shotEdits: structuredClone(p.shotEdits ?? {}),
+  };
+}
+
+/**
+ * R13: every auto item rebuilt from the current edit (ids auto:<kind>:<key>, as defaultTimeline makes them) on the
+ * first track of its kind; hand items, the Main Video track, track flags and tl.shotEdits stay as they are.
+ * A kind with no track gets no auto items; no auto captions while any caption item is hand-made (they are edit.caps then).
+ */
+export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | 'words' | 'shotEdits' | 'brolls' | 'userSfx' | 'sound'>): Timeline {
+  const d = defaultTimeline(edit, p);
+  const all = tl.tracks.flatMap((t) => t.items);
+  const handCaps = tl.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.props.hand === true));
+  const taken = new Set(all.filter((i) => i.props.auto !== true).map((i) => i.id)); // a detached item keeps its auto: id
+  const seen = new Set<TrackKind>();
+  return {
+    ...tl,
+    tracks: tl.tracks.map((t) => {
+      if (t.kind === 'video') return t;
+      const first = !seen.has(t.kind);
+      seen.add(t.kind);
+      const fresh = first && !(t.kind === 'caption' && handCaps) ? d.tracks.find((x) => x.kind === t.kind)?.items ?? [] : [];
+      return { ...t, items: [...t.items.filter((i) => i.props.auto !== true), ...fresh.map((i) => (taken.has(i.id) ? { ...i, id: `${i.id}~auto` } : i))] };
+    }),
   };
 }
 

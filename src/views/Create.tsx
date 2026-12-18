@@ -26,6 +26,7 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
+import { syncAuto } from '../lib/tracks';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -249,6 +250,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const pack = useMemo<Pack>(() => withBase({ ...basePack, group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif }, canvasBg, canvasPhoto), [basePack, groupPick, motifPick, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
+  const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
   const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 
@@ -407,7 +410,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(sound, liveSfx.length) ? await buildBed(edit, sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline: project.timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
+      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
       upd({ exported: Date.now() }, true);
@@ -672,7 +675,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       </div>
       <div className="ed">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
-          brolls={project.brolls ?? []} timeline={project.timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
+          brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
           onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} />
         <div className="side">
           <div className="card">

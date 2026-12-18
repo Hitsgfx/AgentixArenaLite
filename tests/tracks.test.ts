@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEdit, cutPauses } from '../src/lib/style.ts';
 import { PACKS } from '../src/lib/packs.ts';
-import { defaultTimeline, timelineSegs, shotEditsOf, detach, capsFromTimeline, mainTrack, anchoredTime } from '../src/lib/tracks.ts';
+import { defaultTimeline, timelineSegs, shotEditsOf, detach, capsFromTimeline, mainTrack, anchoredTime, syncAuto } from '../src/lib/tracks.ts';
 
 // 10 s source, a word every 0.5 s, one 1 s pause (6.0–7.0). Shots: w0 hook, w4 card/stat, w8 punch, w12 split/cta.
 const T = 'Most people waste money. Save ten percent monthly. Then invest it wisely. Growth takes patience. Follow for more.'.split(' ');
@@ -268,4 +268,46 @@ test('M4 capsFromTimeline derives the Main Video segs once for all hand caption 
   const caps = capsFromTimeline(tl)!;
   assert.ok(caps.length >= 2 && tl.tracks.find((t) => t.kind === 'caption')!.items.every((i) => i.anchor));
   assert.equal(reads, 1);
+});
+
+const autoOf = (tl: any) => Object.fromEntries(tl.tracks.filter((t: any) => t.kind !== 'video').map((t: any) => [t.kind, t.items.filter((i: any) => i.props.auto === true)]));
+
+test('R13 syncAuto: after a pack change the auto items equal defaultTimeline for the new edit; hand items, Main Video and flags survive; ids stable', () => {
+  const other = PACKS.find((x) => x.group !== pack.group)!;
+  const p = { ...proj(), sound: { music: 'auto', sfx: ['whoosh', 'click'] } };
+  const tl = defaultTimeline(old(), p);
+  const text = tl.tracks.find((t) => t.kind === 'text')!;
+  const hand = { id: 'mine', start: 1, end: 2, props: { text: 'hi' } };
+  text.items.push(hand);
+  Object.assign(text, { name: 'Titles', hidden: true, locked: true });
+  tl.tracks.find((t) => t.kind === 'music')!.muted = true;
+  const eB = buildEdit(words, 10, other, 1, { edits: shotEdits });
+  const s1 = syncAuto(tl, eB, p);
+  assert.deepEqual(autoOf(s1), autoOf(defaultTimeline(eB, p)));
+  assert.notDeepEqual(autoOf(s1).text.map((i: any) => i.props.mg), autoOf(tl).text.map((i: any) => i.props.mg), 'the pack change shows');
+  assert.ok(s1.tracks.find((t) => t.kind === 'text')!.items.includes(hand), 'hand item kept');
+  assert.deepEqual(s1.tracks.map(({ items, ...f }) => f), tl.tracks.map(({ items, ...f }) => f), 'track ids, names and flags kept');
+  assert.equal(mainTrack(s1), mainTrack(tl), 'Main Video untouched');
+  assert.equal(s1.shotEdits, tl.shotEdits);
+  const s2 = syncAuto(s1, eB, p);
+  assert.deepEqual(s2, s1, 'ids stable across syncs');
+  assert.ok(autoOf(s1).text.every((i: any) => i.id === `auto:text:${i.props.shotKey}`));
+  assert.equal(autoOf(s1).music.length ? autoOf(s1).music[0].id : 'auto:music', 'auto:music');
+});
+
+test('R13 syncAuto: no auto captions next to hand ones; a re-added auto item never reuses a detached id', () => {
+  const e = old();
+  const p = proj();
+  const tl = defaultTimeline(e, p);
+  const rc = detach(tl, tl.tracks.find((t) => t.kind === 'caption')!.items[0].id, p, pack.group);
+  const sc = syncAuto(rc.tl, e, p);
+  assert.ok(sc.tracks.find((t) => t.kind === 'caption')!.items.every((i) => i.props.hand === true));
+  const br = tl.tracks.find((t) => t.kind === 'broll')!.items[0];
+  assert.equal(br.id, 'auto:broll:w12');
+  const rb = detach(tl, br.id, p, pack.group);
+  rb.tl.shotEdits.w12 = { ...rb.tl.shotEdits.w12, broll: { id: 'b1', mode: 'full' } }; // put back in the Shots panel
+  const sb = syncAuto(rb.tl, viaTl(rb.tl, e), p);
+  const ids = sb.tracks.flatMap((t) => t.items.map((i) => i.id));
+  assert.equal(new Set(ids).size, ids.length, 'ids unique');
+  assert.equal(sb.tracks.find((t) => t.kind === 'broll')!.items.length, 2);
 });

@@ -1,6 +1,6 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
 import { buildEdit, type Edit, type ShotEdit } from './style.ts';
-import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, type Timeline } from './tracks.ts';
+import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import type { HookStyle } from './looks.ts';
@@ -30,9 +30,13 @@ export function commitTimeline(p: Project, tl: Timeline): Project {
   return { ...p, timeline: tl, shotEdits: {} };
 }
 
-/** A timeline change: the first one builds the default timeline from the current edit (p.shotEdits move into it). */
-export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeline): Project {
-  return commitTimeline(p, f(p.timeline ?? defaultTimeline(edit, p)));
+/**
+ * A timeline change: the first one builds the default timeline from the current edit (p.shotEdits move into it).
+ * f gets the timeline with its auto items synced to edit; it returns a timeline, or { tl, p } (detach) to change the project too.
+ */
+export function withTimeline(p: Project, edit: Edit, f: (tl: Timeline) => Timeline | { tl: Timeline; p: Project }): Project {
+  const r = f(syncAuto(p.timeline ?? defaultTimeline(edit, p), edit, p));
+  return 'tracks' in r ? commitTimeline(p, r) : commitTimeline(r.p, r.tl);
 }
 
 export function snapOf(p: Project): Snap {
