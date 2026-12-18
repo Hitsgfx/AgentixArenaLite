@@ -1,5 +1,5 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
-import { buildEdit, type Edit, type ShotEdit } from './style.ts';
+import { buildEdit, hasWeights, type Edit, type ShotEdit } from './style.ts';
 import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, autoLive, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
@@ -70,7 +70,7 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
 
 /** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits, its hand captions and its track flags (R15). */
 export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
-  const base = { cutout: p.cutout !== false, hook: o.hook, ...(p.layoutMix && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
+  const base = { cutout: p.cutout !== false, hook: o.hook, ...(hasWeights(p.layoutMix) && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
   const tl = p.timeline;
   if (!tl) return buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base });
   const segs = timelineSegs(tl);

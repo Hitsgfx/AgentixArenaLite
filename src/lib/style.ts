@@ -35,7 +35,7 @@ export interface CapGroup { outS: number; outE: number; words: Word[] }
 export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null; mg?: null }
 /**
  * segs: the timeline's Main Video cuts, used in place of cutPauses.
- * layouts: replaces the group's layout mix (same weights format); stat, list and CTA beats keep their own layouts.
+ * layouts: replaces the group's layout mix (same weights format; {} or all zeros = unset, R22); stat, list and CTA beats keep their own layouts.
  * noZoom: every shot zoom 1 (no punch-in). Both unset = the group's own output, unchanged.
  */
 export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle; segs?: Seg[]; layouts?: Partial<Record<LayoutKind, number>>; noZoom?: boolean }
@@ -170,8 +170,13 @@ function beats(words: Word[]): Word[][] {
   return merged;
 }
 
-function pickWeighted<T extends string>(r: () => number, weights: Partial<Record<T, number>>, avoid: Set<T>): T {
+/** True when a layout mix has at least one positive weight (R22: {} or all zeros means "no mix"). */
+export const hasWeights = (m?: Partial<Record<string, number>>) => !!m && Object.values(m).some((v) => (v ?? 0) > 0);
+
+/** R22: no positive weight -> the fallback (group) mix, else the first layout named, else 'full'. */
+export function pickWeighted<T extends string>(r: () => number, weights: Partial<Record<T, number>>, avoid: Set<T>, fallback?: Partial<Record<T, number>>): T {
   const all = (Object.entries(weights) as [T, number][]).filter(([, v]) => v > 0);
+  if (!all.length) return fallback ? pickWeighted(r, fallback, avoid) : ((Object.keys(weights)[0] ?? 'full') as T);
   const kept = all.filter(([k]) => !avoid.has(k));
   const entries = kept.length ? kept : all; // a one-layout mix (a template) repeats instead of running out
   const total = entries.reduce((a, [, v]) => a + v, 0);
@@ -217,7 +222,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const G = groupById(pack.group);
   const hookStyle: HookStyle = opts.hook ?? G.hook;
   // The group's layout set; layouts that need the cut-out fall back when it is off.
-  const mix: Partial<Record<LayoutKind, number>> = { ...(opts.layouts ?? G.layouts) };
+  const mix: Partial<Record<LayoutKind, number>> = { ...(hasWeights(opts.layouts) ? opts.layouts : G.layouts) };
   if (!opts.cutout) for (const [k, to] of Object.entries(NEEDS_CUT) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   const panelPick = (Object.keys(mix) as LayoutKind[]).filter((l) => PANEL_LAYOUTS.has(l) && l !== 'split' && l !== 'circle');
   const segs = opts.segs ?? cutPauses(srcWords, srcDur);
@@ -272,7 +277,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
         const avoid = new Set<LayoutKind>();
         if (prev) avoid.add(prev);
         if (!allowMG) for (const l of MG_LAYOUTS) avoid.add(l);
-        const layout = pickWeighted<LayoutKind>(r, mix, avoid);
+        const layout = pickWeighted<LayoutKind>(r, mix, avoid, G.layouts);
         if (PANEL_LAYOUTS.has(layout)) shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'keyword', text: kw || sentence(b, 2), sub: sentence(b, 7), icon: iconForText(kw, icon) } };
         else if (layout === 'card') shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'quote', text: sentence(b, 7), icon } };
         else shot = { ...base, layout, auto: layout, zoom: layout === 'punch' ? 1.16 + r() * 0.08 : 1.0 };

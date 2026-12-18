@@ -75,3 +75,19 @@ test('R18 unset layouts/noZoom: buildEdit output identical; renderEdit passes th
   const f = renderEdit({ ...p, layoutMix: { float: 1 }, noZoom: true }, PACKS[0]);
   assert.ok(f.shots.slice(1).every((s) => s.layout === 'float' && s.zoom === 1));
 });
+
+test('R22 an empty or all-zero layout mix falls back to the group mix; renderEdit drops it', async () => {
+  const { renderEdit } = await import('../src/lib/undo.ts');
+  const p = { words: pw, srcDur: pw.length * 0.5, seed: 3, shotEdits: {}, cutout: false } as any;
+  for (const layouts of [{}, { split: 0, card: 0 }]) {
+    assert.deepEqual(R18({ layouts }), R18(), `buildEdit ${JSON.stringify(layouts)}`);
+    assert.deepEqual(renderEdit({ ...p, layoutMix: layouts }, PACKS[0]), renderEdit(p, PACKS[0]), `renderEdit ${JSON.stringify(layouts)}`);
+  }
+});
+
+test('R22 pickWeighted with no positive weight: the fallback mix, else its first layout', async () => {
+  const { pickWeighted, rng } = await import('../src/lib/style.ts');
+  assert.equal(pickWeighted(rng(1), {}, new Set(), { band: 1 }), 'band');
+  assert.equal(pickWeighted(rng(1), { split: 0 }, new Set(), { card: 2 }), 'card');
+  assert.equal(pickWeighted(rng(1), { split: 0, card: 0 }, new Set()), 'split');
+});
