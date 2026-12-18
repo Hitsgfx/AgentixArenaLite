@@ -63,8 +63,8 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
 }
 
 /** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits and its hand captions. */
-export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
-  const base = { cutout: p.cutout !== false, hook: o.hook };
+export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
+  const base = { cutout: p.cutout !== false, hook: o.hook, ...(p.layoutMix && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
   const tl = p.timeline;
   if (!tl) return buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base });
   const segs = timelineSegs(tl);

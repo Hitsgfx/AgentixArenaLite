@@ -248,7 +248,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const canvasBg = project?.canvas;
   const pack = useMemo<Pack>(() => withBase({ ...basePack, group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif }, canvasBg, canvasPhoto), [basePack, groupPick, motifPick, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
-  const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
   const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 

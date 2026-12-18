@@ -33,8 +33,12 @@ export interface CapGroup { outS: number; outE: number; words: Word[] }
 
 /** mg: null = no automatic MG on this shot (its text was detached to a timeline item). */
 export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null; mg?: null }
-/** segs: the timeline's Main Video cuts, used in place of cutPauses. */
-export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle; segs?: Seg[] }
+/**
+ * segs: the timeline's Main Video cuts, used in place of cutPauses.
+ * layouts: replaces the group's layout mix (same weights format); stat, list and CTA beats keep their own layouts.
+ * noZoom: every shot zoom 1 (no punch-in). Both unset = the group's own output, unchanged.
+ */
+export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle; segs?: Seg[]; layouts?: Partial<Record<LayoutKind, number>>; noZoom?: boolean }
 
 export interface Edit {
   duration: number;
@@ -167,7 +171,9 @@ function beats(words: Word[]): Word[][] {
 }
 
 function pickWeighted<T extends string>(r: () => number, weights: Partial<Record<T, number>>, avoid: Set<T>): T {
-  const entries = (Object.entries(weights) as [T, number][]).filter(([k, v]) => v > 0 && !avoid.has(k));
+  const all = (Object.entries(weights) as [T, number][]).filter(([, v]) => v > 0);
+  const kept = all.filter(([k]) => !avoid.has(k));
+  const entries = kept.length ? kept : all; // a one-layout mix (a template) repeats instead of running out
   const total = entries.reduce((a, [, v]) => a + v, 0);
   let x = r() * total;
   for (const [k, v] of entries) { x -= v; if (x <= 0) return k; }
@@ -211,7 +217,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const G = groupById(pack.group);
   const hookStyle: HookStyle = opts.hook ?? G.hook;
   // The group's layout set; layouts that need the cut-out fall back when it is off.
-  const mix: Partial<Record<LayoutKind, number>> = { ...G.layouts };
+  const mix: Partial<Record<LayoutKind, number>> = { ...(opts.layouts ?? G.layouts) };
   if (!opts.cutout) for (const [k, to] of Object.entries(NEEDS_CUT) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   const panelPick = (Object.keys(mix) as LayoutKind[]).filter((l) => PANEL_LAYOUTS.has(l) && l !== 'split' && l !== 'circle');
   const segs = opts.segs ?? cutPauses(srcWords, srcDur);
@@ -355,6 +361,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const first = shots[0];
   if (first.mg?.kind === 'hook' && ed[first.key]?.layout === 'behind') first.mg.behind = first.behind;
   if (first.layout === 'behind' && first.mg?.kind === 'hook') { first.mg.behind = first.behind ?? first.mg.behind; }
+
+  if (opts.noZoom) for (const s of shots) s.zoom = 1;
 
   // Caption groups. A group never straddles the end of the hook, so no word is lost when it fades.
   const caps: CapGroup[] = [];

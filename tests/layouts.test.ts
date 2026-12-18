@@ -48,3 +48,30 @@ test('buildEdit never picks the card layouts on its own', () => {
     }
   }
 });
+
+// Plain talk (no numbers, lists or call to action), so every non-hook shot goes through the layout mix.
+const PLAIN = 'Morning light falls across the quiet harbour. Fishermen mend their nets slowly. Gulls circle above the boats. The market opens before sunrise. Everyone gathers near the water.'.split(' ');
+const pw = PLAIN.map((w, i) => ({ w, s: i * 0.5, e: i * 0.5 + 0.4 }));
+const R18 = (o: object = {}) => buildEdit(pw, pw.length * 0.5, PACKS[0], 3, o);
+
+test('R18 layouts {float: 1} replaces the group mix: every non-hook shot floats', () => {
+  const e = R18({ layouts: { float: 1 } });
+  assert.ok(e.shots.length > 3);
+  assert.equal(e.shots[0].layout, 'full', 'hook');
+  for (const s of e.shots.slice(1)) assert.equal(s.layout, 'float', s.key);
+});
+
+test('R18 noZoom: zoom 1 on every shot, no punch-in', () => {
+  const base = R18({ layouts: { punch: 1, full: 1 } });
+  assert.ok(base.shots.some((s) => s.layout === 'punch' && s.zoom > 1), 'fixture has a punch-in');
+  for (const s of R18({ layouts: { punch: 1, full: 1 }, noZoom: true }).shots) assert.equal(s.zoom, 1, s.key);
+});
+
+test('R18 unset layouts/noZoom: buildEdit output identical; renderEdit passes the project fields', async () => {
+  const { renderEdit } = await import('../src/lib/undo.ts');
+  assert.deepEqual(R18({ layouts: undefined, noZoom: undefined }), R18());
+  const p = { words: pw, srcDur: pw.length * 0.5, seed: 3, shotEdits: {}, cutout: false } as any;
+  assert.deepEqual(renderEdit(p, PACKS[0]), buildEdit(pw, pw.length * 0.5, PACKS[0], 3, { edits: {}, cutout: false }));
+  const f = renderEdit({ ...p, layoutMix: { float: 1 }, noZoom: true }, PACKS[0]);
+  assert.ok(f.shots.slice(1).every((s) => s.layout === 'float' && s.zoom === 1));
+});

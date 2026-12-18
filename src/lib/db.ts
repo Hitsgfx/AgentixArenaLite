@@ -58,6 +58,10 @@ export interface Project {
   motion?: import('./motion').MotionQuality;
   /** Text layer: 'normal' (default), 'graphics', 'typo' or 'auto' (per scene). */
   textLayer?: import('./motion').TextLayer;
+  /** Template layout mix in place of the style group's; missing = the group's own. */
+  layoutMix?: Partial<Record<import('./packs').LayoutKind, number>>;
+  /** Template switch: no zoom / punch-in on any shot. */
+  noZoom?: boolean;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
   timeline?: Timeline;
 }
