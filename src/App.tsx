@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import Create, { type Stage } from './views/Create';
 import Projects from './views/Projects';
 import Library from './views/Library';
+import StartDialog, { type StartPick } from './views/start/StartDialog';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
+import Renders, { useActive } from './views/Renders';
+import { RENDER_NOTICE, renders, transitions } from './lib/renderqueue';
+import { download } from './lib/export';
 import type { LibTab } from './lib/libindex';
 import type { LibRowLike } from './lib/libuse';
 
@@ -14,11 +18,12 @@ const Icon = {
   projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 4v5" /></svg>,
   editor: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9.5v5l4-2.5z" /></svg>,
   library: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></svg>,
+  renders: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>,
   more: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="5" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="19" cy="12" r="1.3" /></svg>,
   plus: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
 };
 const TABS: { id: Tab; name: string }[] = [
-  { id: 'projects', name: 'Projects' }, { id: 'editor', name: 'Editor' }, { id: 'library', name: 'Library' }, { id: 'more', name: 'More' },
+  { id: 'projects', name: 'Projects' }, { id: 'editor', name: 'Editor' }, { id: 'library', name: 'Library' }, { id: 'renders', name: 'Renders' }, { id: 'more', name: 'More' },
 ];
 
 type ToastAction = { label: string; run: () => void };
@@ -29,9 +34,12 @@ export default function App() {
   const [defaultPack, setDefaultPackState] = useState<string>(() => { try { return localStorage.getItem('aal.pack') || 'auto'; } catch { return 'auto'; } });
   const [defaultCap, setDefaultCapState] = useState<string>(() => { try { return localStorage.getItem('aal.cap') || 'auto'; } catch { return 'auto'; } });
   const [openId, setOpenId] = useState<string | null>(null);
+  const closeRef = useRef<((ids: string[]) => void) | null>(null); // R42: Projects closes the editor's project before trashing/deleting it
   const [stage, setStage] = useState<Stage>('drop');
-  const [newSignal, setNewSignal] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startSignal, setStartSignal] = useState<(StartPick & { n: number }) | undefined>();
+  const active = useActive(); // queued + running renders
+  const exporting = active > 0;
   const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
   const [pick, setPick] = useState<{ shot: string } | null>(null);
   const shellMounted = useRef(false);
@@ -49,7 +57,7 @@ export default function App() {
   };
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
-  const refresh = () => listProjects().then((l) => setCount(l.length)).catch(() => {});
+  const refresh = () => listProjects().then((l) => setCount(l.filter((m) => m.trashedAt == null).length)).catch(() => {});
   const onStage = (s: Stage) => {
     const prev = prevStage.current; prevStage.current = s; setStage(s);
     const to = stageTab(s, route.tab); if (to) go(to);
@@ -57,8 +65,10 @@ export default function App() {
   };
   const newVideo = () => {
     if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
-    setNewSignal((n) => n + 1); go('projects');
+    if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return;
+    setStarting(true);
   };
+  const start = (s: StartPick) => { setStartSignal((x) => ({ ...s, n: (x?.n ?? 0) + 1 })); go('projects'); };
 
   useEffect(() => {
     refresh();
@@ -77,6 +87,23 @@ export default function App() {
     // dev only: try Library → Use from the console before the Library screen sends it
     if (import.meta.env.DEV) (window as any).__aalUse = (blob: Blob, name: string, tab: LibTab | 'stock', shot?: string) => setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row: { id: 'dev:' + name, name, tab }, blob, shot }));
   }, []);
+  useEffect(() => {
+    // The old export downloaded by itself; now say when a render finishes or fails.
+    let prev = renders.list();
+    return renders.subscribe((next) => {
+      for (const { job, to } of transitions(prev, next)) {
+        if (to === 'done') toast(`Render done: ${job.name}`, { label: 'Download', run: () => job.blob && download(job.blob, job.file ?? `${job.name}.mp4`) });
+        else toast(`Render failed: ${job.name}`, { label: 'Open Renders', run: () => go('renders') });
+      }
+      prev = next;
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!exporting) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    addEventListener('beforeunload', h);
+    return () => removeEventListener('beforeunload', h);
+  }, [exporting]);
   useEffect(() => {
     currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
     return onAuthChange((u) => setUser(u));
@@ -101,7 +128,7 @@ export default function App() {
         <nav className="topnav" aria-label="Main">
           {TABS.map((t) => (
             <button key={t.id} className={'tab' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
-              {Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}
+              {Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}
             </button>
           ))}
         </nav>
@@ -111,6 +138,7 @@ export default function App() {
         </div>
         <button className="btn btn-o btn-sm" onClick={newVideo}>{Icon.plus}New video</button>
       </header>
+      {exporting && <div className="render-banner" role="status">{RENDER_NOTICE}</div>}
       <main className="main" inert={!user}>
         {!supported ? (
           <div className="unsupported page">
@@ -120,10 +148,10 @@ export default function App() {
         ) : (
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
-              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting}
-                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
+              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} closeRef={closeRef} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} />}
+            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} toast={toast} onClose={(ids) => closeRef.current?.(ids)} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>
@@ -132,10 +160,12 @@ export default function App() {
             )}
             {tab === 'library' && <Library key={user?.email ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }}
               stage={stage} exporting={exporting} pick={pick} onUseAsset={(row, blob, shot) => { setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row, blob, shot })); if (pick) go('editor'); }} />}
+            {tab === 'renders' && <Renders />}
             {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}
           </>
         )}
       </main>
+      {starting && <StartDialog onConfirm={start} onClose={() => setStarting(false)} />}
       {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>

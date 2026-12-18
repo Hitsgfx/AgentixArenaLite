@@ -11,6 +11,10 @@ import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
+import { mustClose } from '../lib/folders';
+import { renders } from '../lib/renderqueue';
+import { useActive } from './Renders';
+import { applyTemplate, type Template } from '../lib/templates';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
 import Icon from '../components/Icon';
@@ -34,10 +38,15 @@ import { shotAt } from '../lib/timeline';
 import { syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto } from '../lib/automatch';
-import { fetchAsset, fileSize } from '../lib/drive';
+import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
 import { fetchForExport, clearExportCache, clearPreviewPool, driveIds, driveSizes, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
+import { runAiEdit, aiChoicesOf, type AiChoices } from '../lib/aiedit';
+import { noiseGate } from '../lib/cleanup';
+import { parseClipName, type NameFields } from '../lib/lanes';
+import type { LibRow } from '../lib/libindex';
+import AiSetup from './start/AiSetup';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -71,7 +80,7 @@ const STEPS: { key: StepKey; label: string }[] = [
   { key: 'design', label: 'Cutting pauses and designing the edit' },
 ];
 
-const MAX_SEC = 300;
+export const MAX_SEC = 300;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 const mb = (b: number) => (b / 1048576).toFixed(0);
 const baseName = (n: string) => n.replace(/\.[^.]+$/, '');
@@ -80,24 +89,32 @@ const fileSafe = (n: string) => n.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/
 let fontsReady: Promise<unknown> | null = null;
 const loadFonts = () => (fontsReady ??= Promise.all(FONT_LOADS.map((f) => document.fonts.load(f))).catch(() => {}));
 
-export type Stage = 'drop' | 'working' | 'editor' | 'relink';
+export type Stage = 'drop' | 'working' | 'setup' | 'editor' | 'relink';
+const RERUN_CONFIRM = 'This replaces your hand edits on the timeline. Your look settings stay.';
+/** The Drive B-roll rows for auto B-roll: the session's cached index, else a fresh read (only when the user asked for B-roll). */
+async function brollRows(): Promise<(LibRow & { fields: NameFields })[]> {
+  const rows = (await cachedIndex().catch(() => null)) ?? (await loadIndex().catch(() => ({ rows: [] as LibRow[] }))).rows;
+  return rows.filter((r) => r.tab === 'broll').map((r) => ({ ...r, fields: parseClipName(r.name, r.folder_path) }));
+}
 interface Props {
   defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
   /** Called whenever the stage changes, so the shell can show upload under Projects and the rest under Editor. */
   onStage?: (s: Stage) => void;
-  /** Bump to go back to an empty upload (the shell's "+ New video"). */
-  newSignal?: number;
-  /** Called whenever an export starts or stops, so the shell can confirm before signing out. */
-  onBusy?: (exporting: boolean) => void;
+  /** Bump `n` to start a new video from the start dialog (the shell's "+ New video"). */
+  startSignal?: { n: number; file: File; template: Template | null; aspect?: Aspect };
   /** Bump `n` to route a library asset into this project (Library → Use). */
   useSignal?: { n: number; row: LibRowLike; blob: Blob; shot?: string };
   /** Result of a Use, for the shell's toast. */
   onUsed?: (msg: string) => void;
   /** ShotsPanel's "Pick from Library" for one shot. */
   onPickShot?: (shotKey: string) => void;
+  /** The AI edit setup's "Change" / Cancel for a new video: back to the start dialog (nothing was saved). */
+  onRestart?: () => void;
+  /** R42: the shell calls closeRef.current(ids) before Projects trashes or deletes them; the open one closes, pending autosave dropped. */
+  closeRef?: { current: ((ids: string[]) => void) | null };
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy, useSignal, onUsed, onPickShot }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -109,11 +126,12 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ name: string; meta: string; thumb: string } | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  /** The AI edit setup: a new video's unsaved project, or the open one for "Re-run AI edit". */
+  const [setup, setSetup] = useState<{ p: Project; found: { x: number; y: number }; meta: string; rerun?: boolean } | null>(null);
   const [url, setUrl] = useState('');
   const [photo, setPhoto] = useState<{ img: ImageBitmap; w: number; h: number } | null>(null);
   const [canvasPhoto, setCanvasPhoto] = useState<BasePhoto | null>(null);
   const [designCat, setDesignCat] = useState<MotifCat | 'all'>('all');
-  const [exp, setExp] = useState<{ p: number; running: boolean; blob?: Blob; codec?: string; secs?: number; err?: string; step?: string }>({ p: 0, running: false });
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
@@ -164,7 +182,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     setBgTab(p.bg.type);
     undoRef.current = createUndo(100);
     setProject(p);
-    setExp({ p: 0, running: false });
     setPhoto(null);
     if (p.photo) { try { const img = await createImageBitmap(p.photo); setPhoto({ img, w: img.width, h: img.height }); } catch { /* ignore */ } }
     setCanvasPhoto(null);
@@ -200,7 +217,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     onSaved();
   };
 
-  const processFile = async (file: File) => {
+  const processFile = async (file: File, template?: Template | null, aspectPick?: Aspect) => {
     setError('');
     setSteps(Object.fromEntries(STEPS.map((s) => [s.key, { status: 'wait', p: 0, note: '' }])) as Record<StepKey, StepState>);
     if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { setError('That file is not a video. Upload an MP4, MOV or WebM.'); return; }
@@ -240,15 +257,16 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       await loadFonts();
       if (!words.length) throw new Error('No speech was detected. Lite works with talking-head videos where someone speaks.');
       const auto = detectTheme(text).packId;
-      const p: Project = {
+      const made: Project = {
         id, name: baseName(file.name), created: Date.now(), updated: Date.now(), fileName: file.name, fileSize: file.size, file, thumb,
         srcDur: info.duration, srcW: info.width, srcH: info.height, words, packId: packChoice, autoPackId: auto,
-        capStyle: capChoice as CaptionStyleId | 'auto', aspect, seed: hashStr(file.name + file.size), face, captions: true,
+        capStyle: capChoice as CaptionStyleId | 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
-      await save(p);
+      const p = template ? applyTemplate(made, template) : made; // before the setup, so the first edit already uses it
       step('design', { status: 'done', p: 1 });
-      openProject(p);
+      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}` }); // saved only on "Edit with AI"
+      setStage('setup');
     } catch (e: any) {
       setError(e?.message ?? String(e));
     }
@@ -362,7 +380,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
   const saveTimer = useRef<number>(0);
   /** undoable = false is for undo/redo themselves. */
-  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), keepExport = false, undoable = true) => {
+  // _keepExport: left over from the inline export (exports now go to the render list), kept so callers still line up.
+  const upd = (patch: Partial<Project> | ((p: Project) => Partial<Project>), _keepExport = false, undoable = true) => {
     setProject((p) => {
       if (!p) return p;
       const r = typeof patch === 'function' ? patch(p) : patch;
@@ -379,7 +398,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       saveTimer.current = window.setTimeout(() => { save(n); }, 500);
       return n;
     });
-    if (!keepExport) setExp((e) => (e.running ? e : { p: 0, running: false }));
   };
   const setBg = (bg: Bg) => upd({ bg });
   const setText = (l: LayerId, patch: Partial<TextProps>, keepExport = false) => upd((p) => ({ textProps: { ...(p.textProps ?? {}), [l]: { ...(p.textProps?.[l] ?? {}), ...patch } } }), keepExport);
@@ -479,36 +497,34 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     return buf;
   };
 
-  const runExport = async () => {
+  const rendering = useActive() > 0; // R41: the package's V3 render shares the export cache
+  const openId_ = useRef<string | undefined>(undefined);
+  openId_.current = project?.id;
+  /** Adds this edit to the render list. Everything below is this render's values, so later edits or another project don't change it. */
+  const runExport = () => {
     if (!project?.file || !edit) return;
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setExp({ p: 0, running: true });
-    const t0 = performance.now();
-    try {
+    const pr = project, file = project.file;
+    renders.add({ projectId: pr.id, name: `${pr.name} · ${pr.aspect}`, file: `${fileSafe(pr.name)}_${pr.aspect.replace(':', 'x')}.mp4`, go: async (onProgress, signal) => {
       await loadFonts();
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
       const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
-      // Drive clip references: full files fetched into memory for this export only, emptied at the end (also on cancel or error).
+      // Drive clip references (Lane 3): full files fetched into memory for this render only; the queue empties the cache after each job.
       const ids = timeline ? driveIds(timeline) : [];
       // R31: with Drive clips the bar is 0–30 % downloads, then 30–100 % rendering.
       const DL = ids.length ? 0.3 : 0;
       const drive = timeline && ids.length ? {
-        prepare: async (s?: AbortSignal) => {
-          setExp((e) => ({ ...e, step: 'Downloading Drive B-roll…' }));
-          await fetchForExport(ids, s, { sizes: driveSizes(timeline), onProgress: (p) => setExp((e) => ({ ...e, p: p * DL })) });
-          setExp((e) => ({ ...e, step: undefined }));
-        },
+        prepare: (s?: AbortSignal) => fetchForExport(ids, s, { sizes: driveSizes(timeline), onProgress: (p) => onProgress(p * DL) }).then(() => {}),
         cleanup: clearExportCache, overlayFrames: driveFrames(timeline), audioBlob: driveAudio,
       } : {};
-      const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p: DL + p * (1 - DL) })), ...drive });
-      setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
-      download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
-      upd({ exported: Date.now() }, true);
-    } catch (e: any) {
-      setExp({ p: 0, running: false, err: e?.message === 'cancelled' ? undefined : (e?.message ?? String(e)) });
-    }
+      const { blob } = await exportMp4({ file, edit, pack, W: dims.w, H: dims.h, face: pr.face, captions: pr.captions, audio, bed: bedRes?.buf ?? null, look, brolls: pr.brolls, timeline, sound: pr.sound, signal, onProgress: (p) => onProgress(DL + p * (1 - DL)), audioFilter: pr.cleanup ? noiseGate : undefined, ...drive });
+      // Mark the project that was rendered, open or not.
+      const at = Date.now();
+      if (openId_.current === pr.id) upd((p) => (p.id === pr.id ? { exported: at } : {}), true);
+      else { const saved = await loadProject(pr.id).catch(() => null); if (saved) await save({ ...saved, exported: at }); }
+      return blob;
+    } });
+    toast('Added to Renders');
   };
 
   const [macFolder, setMacFolderState] = useState(getMacFolder);
@@ -569,16 +585,49 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     save(p);
   };
 
+  const faceOf = async (p: Project) => !p.thumb ? null : p.screen.on ? await faceFromScreen(p.thumb, p.screen.key.color) : (await findFace(p.thumb)) ?? (await faceFromDetector(p.thumb));
   const autoFace = async () => {
     if (!project?.thumb) return;
-    const f = project.screen.on ? await faceFromScreen(project.thumb, project.screen.key.color) : (await findFace(project.thumb)) ?? (await faceFromDetector(project.thumb));
+    const f = await faceOf(project);
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
-  const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  // ---------- AI edit setup ----------
+  const openRerun = () => {
+    if (!project) return;
+    setSetup({ p: project, found: project.face, meta: `${fmt(project.srcDur)} · ${project.srcW}×${project.srcH}`, rerun: true });
+    setStage('setup');
+    faceOf(project).then((f) => { if (f) setSetup((s) => s && { ...s, found: f }); }).catch(() => {});
+  };
+  const runSetup = async (c: AiChoices) => {
+    if (!setup) return;
+    if (setup.rerun && !window.confirm(RERUN_CONFIRM)) return;
+    const rows = c.broll ? await brollRows() : [];
+    const p = runAiEdit(setup.p, c, rows);
+    const placed = p.timeline!.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items).filter((i) => i.props.auto !== true).length;
+    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit(cur, c, rows)); setStage('editor'); } // one undo step, on the live project
+    else {
+      // R38: the setup (and the transcription behind it) stays until the project is really saved
+      try {
+        const { freed } = await saveProject(p);
+        if (freed.length) toast(`Browser storage was full — removed the saved video from: ${freed.join(', ')}. Their edits are kept.`);
+      } catch { toast('Could not save this video in the browser. Free some space and press "Edit with AI" again.'); return; }
+      setSetup(null);
+      onSaved();
+      openProject(p);
+    }
+    if (c.broll && !placed) toast(rows.length ? 'No B-roll clip matched this script.' : 'No B-roll index yet. Say "refresh library", or connect Drive.');
+  };
+  const leaveSetup = () => {
+    if (setup?.rerun) { setSetup(null); setStage('editor'); return; }
+    reset();
+    onRestart?.();
+  };
+
+  const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setSetup(null); setError(''); };
+  if (closeRef) closeRef.current = (ids) => { if (mustClose(projRef.current?.id, ids)) { clearTimeout(saveTimer.current); reset(); } };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (startSignal) { reset(); processFile(startSignal.file, startSignal.template, startSignal.aspect); } }, [startSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo; a text field keeps its own undo.
   const projRef = useRef(project);
@@ -757,6 +806,12 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     );
   }
 
+  if (stage === 'setup' && setup) {
+    const sp = setup.p;
+    return <AiSetup key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words}
+      initial={aiChoicesOf(sp)} found={setup.found} rerun={setup.rerun} onBack={leaveSetup} onRun={runSetup} />;
+  }
+
   if (stage === 'relink' && project) {
     return (
       <div className="page">
@@ -788,6 +843,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       <div className="ed-head">
         <input className="ed-title" value={project.name} onChange={(e) => upd({ name: e.target.value })} aria-label="Project name" />
         <DeviceNote />
+        <button className="btn btn-g btn-sm" onClick={openRerun} title="Edit choices, shape and framing, then rebuild the timeline">Re-run AI edit</button>
         <button className="btn btn-g btn-sm" onClick={reset}>+ New video</button>
       </div>
       <div className="ed">
@@ -807,24 +863,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
-            {exp.running ? (
-              <>
-                <div className="row" style={{ justifyContent: 'space-between' }}><span>{exp.step ?? 'Rendering on your device…'}</span><b>{Math.round(exp.p * 100)}%</b></div>
-                <div className="bar o" style={{ height: 8 }}><i style={{ width: `${exp.p * 100}%` }} /></div>
-                <button className="btn btn-g btn-sm w100" style={{ marginTop: 10 }} onClick={() => abortRef.current?.abort()}>Cancel</button>
-              </>
-            ) : (
-              <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
-            )}
-            {exp.blob && !exp.running && (
-              <div className="export-done">
-                <div className="note">Done in {exp.secs?.toFixed(0)}s · {(exp.blob.size / 1048576).toFixed(1)} MB · {exp.codec}</div>
-                <button className="btn btn-g btn-sm" onClick={() => download(exp.blob!, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`)}>Download again</button>
-              </div>
-            )}
-            {exp.err && <div className="err">{exp.err}</div>}
+            <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
+            <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || exp.running} title="One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media">{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : 'One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
             {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}
@@ -1032,7 +1074,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           {tab === 'broll' && (
             <div className="card">
               <BrollPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} brolls={project.brolls ?? []} busy={busy} onAdd={addBroll} onRemove={removeBroll} onEdit={shotEdit} onAuto={autoPlace} onSeek={(t) => seekRef.current?.(t)}
-                stage={stage} exporting={exp.running} onAutoDrive={autoDrive} onUseDrive={(row, blob) => routeAsset(row, blob, undefined, toast)} />
+                stage={stage} exporting={rendering} onAutoDrive={autoDrive} onUseDrive={(row, blob) => routeAsset(row, blob, undefined, toast)} />
             </div>
           )}
 

@@ -13,10 +13,11 @@ test('#pro/trainer', () => assert.deepEqual(parseRoute('#pro/trainer'), { tab: '
 test('junk → projects', () => assert.equal(parseRoute('#zzz/9').tab, 'projects'));
 test('round trip', () => assert.deepEqual(parseRoute(routeHash('more', 'help')), { tab: 'more', sub: 'help' }));
 
-import { stageTab, newVideoBlocked, readyNotice, canonicalHash } from '../src/lib/route.ts';
+import { stageTab, newVideoBlocked, readyNotice, canonicalHash, leaveNeedsConfirm } from '../src/lib/route.ts';
 test('stageTab: processing finished while on Library stays on Library', () => {
   assert.equal(stageTab('editor', 'library'), null);
   assert.equal(stageTab('editor', 'more'), null);
+  assert.equal(stageTab('editor', 'renders'), null);
   assert.equal(stageTab('working', 'projects'), 'editor');
   assert.equal(stageTab('drop', 'editor'), 'projects');
   assert.equal(stageTab('drop', 'library'), null);
@@ -25,6 +26,8 @@ test('readyNotice only on working → editor away from the editor', () => {
   assert.equal(readyNotice('working', 'editor', 'library'), true);
   assert.equal(readyNotice('working', 'editor', 'editor'), false);
   assert.equal(readyNotice('drop', 'editor', 'library'), false);
+  assert.equal(readyNotice('working', 'setup', 'library'), true);
+  assert.equal(readyNotice('setup', 'editor', 'library'), false);
 });
 test('canonicalHash rewrites legacy and unknown hashes', () => {
   assert.equal(canonicalHash('#create'), '#projects');
@@ -39,4 +42,10 @@ test('sign-out confirms while working or exporting', () => {
   assert.equal(signOutNeedsConfirm('working', false), true);
   assert.equal(signOutNeedsConfirm('editor', true), true);
   assert.equal(signOutNeedsConfirm('editor', false), false);
+  assert.equal(signOutNeedsConfirm('setup', false), true);
+  assert.equal(leaveNeedsConfirm('setup'), true);
+  assert.equal(leaveNeedsConfirm('editor'), false);
+  assert.equal(leaveNeedsConfirm('working'), false);
+  assert.equal(stageTab('setup', 'projects'), 'editor');
 });
+test('#renders', () => assert.deepEqual(parseRoute('#renders'), { tab: 'renders', sub: 'new' }));

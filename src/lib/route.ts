@@ -1,8 +1,8 @@
 // Hash routes for the top bar. No imports, so Node's test runner can load it directly.
-export type Tab = 'projects' | 'editor' | 'library' | 'more';
+export type Tab = 'projects' | 'editor' | 'library' | 'renders' | 'more';
 export type MoreSub = 'new' | 'help' | 'status' | 'plan' | 'trainer';
 
-const TABS: Tab[] = ['projects', 'editor', 'library', 'more'];
+const TABS: Tab[] = ['projects', 'editor', 'library', 'renders', 'more'];
 const SUBS: MoreSub[] = ['new', 'help', 'status', 'plan', 'trainer'];
 
 export function parseRoute(hash: string): { tab: Tab; sub: MoreSub } {
@@ -16,15 +16,18 @@ export function parseRoute(hash: string): { tab: Tab; sub: MoreSub } {
 
 export const routeHash = (tab: Tab, sub?: MoreSub): string => '#' + tab + (tab === 'more' && sub ? '/' + sub : '');
 
-/** Where the app goes when the editor's stage changes. Library and More are never yanked away when processing ends. */
+/** Where the app goes when the editor's stage changes. Library, Renders and More are never yanked away when processing ends. */
 export function stageTab(stage: string, tab: Tab): Tab | null {
   if (stage === 'drop') return tab === 'editor' ? 'projects' : null;
-  return tab === 'library' || tab === 'more' ? null : 'editor';
+  return tab === 'library' || tab === 'renders' || tab === 'more' ? null : 'editor';
 }
-/** Show the "ready" toast when processing finishes while the user is somewhere else. */
-export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && next === 'editor' && tab !== 'editor';
+/** Show the "ready" toast when processing finishes (into the AI edit setup, or straight to the editor) while the user is somewhere else. */
+export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && (next === 'setup' || next === 'editor') && tab !== 'editor';
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';
-/** Signing out mid-job would lose it, so ask first. */
-export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || exporting;
+/** R38: "+ New video" or opening another project from the AI edit setup drops what is on it (a new video is not saved yet), so ask first. */
+export const leaveNeedsConfirm = (stage: string): boolean => stage === 'setup';
+export const LEAVE_SETUP_CONFIRM = 'Leave the AI edit setup? A new video is not saved until you press "Edit with AI".';
+/** Signing out mid-job (or on the AI edit setup, before the project is saved) would lose it, so ask first. */
+export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || stage === 'setup' || exporting;
