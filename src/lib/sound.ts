@@ -662,7 +662,7 @@ export interface Bed { buf: AudioBuffer; events: SfxEvent[]; track: Track | null
  * Music + effects for the whole edit, already set against the voice (voice is normalized to about -16 dBFS RMS):
  * music sits ~15 dB under speech when ducked, ~7 dB under in gaps and at the end, effects ~2–4 dB under the voice peaks.
  */
-export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer }[] }): Promise<Bed | null> {
+export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; peak?: number }[] }): Promise<Bed | null> {
   if (!soundOn(s, o.user?.length ?? 0)) return null;
   const sr = o.sr;
   const len = Math.max(1, Math.round(edit.duration * sr));
@@ -704,9 +704,10 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
     addAt(L, R, fx.buf, Math.round((e.t - fx.anchor) * sr), fx.level * fxVol * duckAt(e.t));
   }
   // the user's own effects: anchor 0, level 1 after the same -6 dBFS peak rule as the built-in ones
+  // `peak` (timeline items): the clip's own peak, so a volume curve already baked into buf is not normalised away.
   for (const u of o.user ?? []) {
-    let pk = 0;
-    for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+    let pk = u.peak ?? 0;
+    if (u.peak == null) for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
     addAt(L, R, u.buf, Math.round(u.t * sr), (0.5 / (pk || 1)) * fxVol * duckAt(u.t));
   }
 

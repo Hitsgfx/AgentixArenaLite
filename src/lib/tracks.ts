@@ -2,6 +2,7 @@
 // Looks stay derived by buildEdit; items made from the automatic edit carry props.auto === true.
 // They are shown in the timeline UI but never drawn by drawOverlays or mixed into the bed:
 // renderFrame/buildBed already do that. Editing an auto item calls detach() first.
+// drawOverlays never draws caption or video tracks, auto or not: hand captions reach the screen via capsFromTimeline replacing edit.caps.
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word } from './style.ts';
 import { sfxEvents, soundOf } from './sound.ts';
 import type { Project } from './db.ts';
@@ -45,7 +46,7 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
     const ws = c.words.map((w) => ({ ...src(w), i: w.i }));
     return { id: uid(), start: c.outS, end: c.outE, anchor: { srcS: ws[0].s, srcE: ws[ws.length - 1].e }, props: auto({ words: ws }) };
   });
-  const text = edit.shots.filter((s) => s.mg).map((s) => ({ id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg }) }));
+  const text = edit.shots.filter((s) => s.mg || s.behind).map((s) => ({ id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg, behind: s.behind }) }));
   const broll = edit.shots.filter((s) => s.broll).map((s) => ({
     id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE),
     asset: { kind: 'local' as const, id: s.broll!.id }, props: auto({ shotKey: s.key, mode: s.broll!.mode }),
@@ -110,8 +111,12 @@ export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }): {
   return start === Infinity ? null : { start, end };
 }
 
-/** Hand-made caption items -> caption groups; null while captions are still automatic. */
-export function capsFromTimeline(tl: Timeline, segs: Seg[]): CapGroup[] | null {
+/**
+ * Hand-made caption items -> caption groups; null while captions are still automatic.
+ * Word times and group times both come from timelineSegs(tl); the segs argument is ignored (kept for callers).
+ */
+export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null {
+  const segs = timelineSegs(tl);
   const hand = tl.tracks.filter((t) => t.kind === 'caption').flatMap((t) => t.items).filter((it) => it.props.hand === true);
   if (!hand.length) return null;
   const caps: CapGroup[] = [];
@@ -124,6 +129,7 @@ export function capsFromTimeline(tl: Timeline, segs: Seg[]): CapGroup[] | null {
       if (s == null) continue;
       words.push({ w: w.w, s, e: srcToOut(segs, w.e) ?? s + (w.e - w.s), i: w.i });
     }
+    if (!words.length) continue;
     caps.push({ outS: r.start, outE: r.end, words });
   }
   caps.sort((a, b) => a.outS - b.outS);

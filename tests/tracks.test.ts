@@ -121,3 +121,61 @@ test('timelineSegs sorts items and makes out times contiguous from 0', () => {
   ];
   assert.deepEqual(timelineSegs(tl), [{ srcS: 1, srcE: 3, outS: 0, outE: 2 }, { srcS: 6, srcE: 8, outS: 2, outE: 4 }]);
 });
+
+test('capsFromTimeline: drops a hand group with no words left, and takes word times from the timeline, not the segs argument', () => {
+  const e = old();
+  const tl = defaultTimeline(e, proj());
+  const cap = tl.tracks.find((t) => t.kind === 'caption')!;
+  const r = detach(tl, cap.items[0].id, proj());
+  const c2 = r.tl.tracks.find((t) => t.kind === 'caption')!;
+  c2.items[1].props = { ...c2.items[1].props, words: [] };
+  const caps = capsFromTimeline(r.tl, [])!;
+  assert.equal(caps.length, e.caps.length - 1, 'empty group dropped');
+  assert.ok(caps.every((c) => c.words.length));
+  assert.deepEqual(caps[0].words, e.caps[0].words, 'times from timelineSegs, even with segs = []');
+});
+
+test('detach: an auto SFX event makes every event with that SfxId real and drops the id from p.sound.sfx', () => {
+  const e = old();
+  const p = { ...proj(), sound: { music: 'auto', sfx: ['whoosh', 'click'] } };
+  const tl = defaultTimeline(e, p);
+  const sfx = tl.tracks.find((t) => t.kind === 'sfx')!;
+  const clicks = sfx.items.filter((i) => i.props.sfx === 'click');
+  assert.ok(clicks.length >= 2, 'fixture has several clicks');
+  const r = detach(tl, clicks[0].id, p);
+  const s2 = r.tl.tracks.find((t) => t.kind === 'sfx')!;
+  for (const i of s2.items) assert.equal(i.props.auto, i.props.sfx !== 'click', String(i.props.sfx));
+  assert.deepEqual(r.p.sound!.sfx, ['whoosh']);
+});
+
+test('detach: a userSfx item leaves p.userSfx and keeps its Blob', () => {
+  const e = old();
+  const blob = new Blob(['x']);
+  const p = { ...proj(), userSfx: [{ id: 'u1', name: 'boom', blob, t: 1 }, { id: 'u2', name: 'hit', blob: new Blob(['y']), t: 2 }] };
+  const tl = defaultTimeline(e, p);
+  const u = tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.props.userSfx === 'u1')!;
+  const r = detach(tl, u.id, p);
+  const it = r.tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.id === u.id)!;
+  assert.equal(it.props.auto, false);
+  assert.equal(it.props.blob, blob);
+  assert.deepEqual(r.p.userSfx!.map((x: any) => x.id), ['u2']);
+  assert.equal(p.userSfx.length, 2, 'input project untouched');
+});
+
+test('detach: a text item on the hook shot and on a behind shot sets mg: null; the shot gets no mg and no behind', () => {
+  const e = old();
+  assert.equal(shot(e, 'w0').mg.kind, 'hook');
+  const eb = buildEdit(words, 10, pack, 1, { edits: { ...proj().shotEdits, w8: { layout: 'behind' } } });
+  assert.ok(shot(eb, 'w8').behind, 'w8 is a behind shot');
+  const pb = { ...proj(), shotEdits: { ...proj().shotEdits, w8: { layout: 'behind' } } };
+  for (const [edit, p, key] of [[e, proj(), 'w0'], [eb, pb, 'w8']] as const) {
+    const tl = defaultTimeline(edit, p);
+    const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key);
+    assert.ok(tx, `${key} has a text item`);
+    const r = detach(tl, tx!.id, p);
+    assert.equal(r.tl.shotEdits[key].mg, null);
+    const s = shot(viaTl(r.tl, edit), key);
+    assert.equal(s.mg, undefined, `${key} mg`);
+    assert.equal(s.behind, undefined, `${key} behind`);
+  }
+});

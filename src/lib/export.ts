@@ -12,16 +12,18 @@ import { loadSegmenter, resetMaskHistory } from './segment';
 import { load3D } from './three3d';
 import { brollExporter, type BrollAsset } from './broll';
 import { fontStr, loadFonts, type TextOverrides } from './text';
-import { mixDown } from './sound';
+import { mixDown, buildBed, decodeMusic, soundOf } from './sound';
+import type { Timeline } from './tracks';
+import { drawOverlays, bedInputs, sampleKey } from './overlay';
 
 const FPS = 30;
 
-/** Cut the original audio to the edit's kept segments, short fades at each join, loudness-ish normalize. */
-export function buildAudio(src: AudioBuffer, edit: Edit): AudioBuffer {
+/** Cut the original audio to the edit's kept segments, short fades at each join, (filter), loudness-ish normalize. */
+export function buildAudio(src: AudioBuffer, edit: Edit, filter?: (b: AudioBuffer) => AudioBuffer): AudioBuffer {
   const sr = src.sampleRate;
   const len = Math.max(1, Math.ceil(edit.duration * sr));
   const ch = src.numberOfChannels;
-  const out = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: sr });
+  let out = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: sr });
   const fade = Math.floor(sr * 0.008);
   for (let c = 0; c < ch; c++) {
     const s = src.getChannelData(c);
@@ -38,13 +40,14 @@ export function buildAudio(src: AudioBuffer, edit: Edit): AudioBuffer {
       }
     }
   }
+  if (filter) out = filter(out);
   // normalize: RMS target ~ -16 dBFS, peak ceiling -1 dBFS
   let sum = 0, peak = 0;
   const d0 = out.getChannelData(0);
   for (let i = 0; i < d0.length; i++) { sum += d0[i] * d0[i]; peak = Math.max(peak, Math.abs(d0[i])); }
   const rms = Math.sqrt(sum / d0.length) || 1e-6;
   const gain = Math.min(Math.pow(10, -16 / 20) / rms, 0.89 / (peak || 1), 6);
-  for (let c = 0; c < ch; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= gain; }
+  for (let c = 0; c < out.numberOfChannels; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= gain; }
   return out;
 }
 
@@ -55,6 +58,48 @@ export interface ExportOpts {
   bed?: AudioBuffer | null;
   look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
   brolls?: BrollAsset[];
+  /** Saved timeline: its hand-made overlays are drawn after renderFrame and its audio items join the bed. */
+  timeline?: Timeline;
+  /** Runs before anything else (e.g. fetch clips into a cache). */
+  prepare?: (signal?: AbortSignal) => Promise<void>;
+  /** Always runs at the end, also on cancel or error. */
+  cleanup?: () => void;
+  /** Runs on the cut voice before buildAudio's normalise step. */
+  audioFilter?: (b: AudioBuffer) => AudioBuffer;
+}
+
+/** The timeline's hand-made music/sfx/audio items as one bed (buildBed's user path), volume keys baked in. */
+async function timelineBed(o: ExportOpts, sr: number): Promise<AudioBuffer | null> {
+  const user: { t: number; buf: AudioBuffer; peak: number }[] = [];
+  for (const b of bedInputs(o.timeline!)) {
+    // shortcut: only local assets resolve (a detached userSfx's own Blob, or a project B-roll file); drive/gen audio waits for Lane 3.
+    const blob = b.item.props.blob instanceof Blob ? b.item.props.blob : b.asset.kind === 'local' ? o.brolls?.find((x) => x.id === b.asset.id)?.blob : null;
+    if (!blob) continue;
+    let src: AudioBuffer;
+    try { src = await decodeMusic(blob, sr); } catch { continue; }
+    const off = Math.round((b.item.srcIn ?? 0) * sr);
+    const len = Math.min(src.length - off, Math.round((b.item.end - b.item.start) * sr));
+    if (len <= 0) continue;
+    const buf = new AudioBuffer({ length: len, numberOfChannels: src.numberOfChannels, sampleRate: sr });
+    let peak = 0;
+    for (let c = 0; c < src.numberOfChannels; c++) {
+      const a = src.getChannelData(c), d = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) { peak = Math.max(peak, Math.abs(a[off + i])); d[i] = a[off + i] * sampleKey(b.volume, i / sr, 1); }
+    }
+    user.push({ t: b.t, buf, peak });
+  }
+  if (!user.length) return null;
+  return (await buildBed(o.edit, soundOf({ music: 'off', sfx: [] }), { sr, group: o.pack.group, user }))?.buf ?? null;
+}
+
+/** a + b sample by sample (stereo, the longer length). */
+function sumBeds(a: AudioBuffer, b: AudioBuffer): AudioBuffer {
+  const out = new AudioBuffer({ length: Math.max(a.length, b.length), numberOfChannels: 2, sampleRate: a.sampleRate });
+  for (const x of [a, b]) for (let c = 0; c < 2; c++) {
+    const s = x.getChannelData(Math.min(c, x.numberOfChannels - 1)), d = out.getChannelData(c);
+    for (let i = 0; i < s.length; i++) d[i] += s[i];
+  }
+  return out;
 }
 
 /** Every font the text overrides ask for, so export never draws with a fallback face. */
@@ -65,6 +110,15 @@ export function textFonts(t?: TextOverrides) {
 }
 
 export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
+  try {
+    await o.prepare?.(o.signal);
+    return await run(o);
+  } finally {
+    o.cleanup?.();
+  }
+}
+
+async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   const input = new Input({ source: new BlobSource(o.file), formats: ALL_FORMATS });
   const vt = await input.getPrimaryVideoTrack();
   if (!vt) throw new Error('No video track');
@@ -78,7 +132,8 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   if (needsCut) { await loadSegmenter(); resetMaskHistory(); }
   if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'card' && s.card === 'object3d')) await load3D();
   await loadFonts(textFonts(o.look.text));
-  const bx = o.brolls?.length && o.edit.shots.some((s) => s.layout === 'broll') ? await brollExporter(o.brolls, o.edit, FPS) : null;
+  const tlMedia = !!o.timeline?.tracks.some((tr) => (tr.kind === 'broll' || tr.kind === 'media') && tr.items.some((it) => it.props.auto !== true && it.asset?.kind === 'local'));
+  const bx = o.brolls?.length && (o.edit.shots.some((s) => s.layout === 'broll') || tlMedia) ? await brollExporter(o.brolls, o.edit, FPS, o.timeline) : null;
   const canvas = document.createElement('canvas');
   canvas.width = o.W; canvas.height = o.H;
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -88,8 +143,10 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const vsrc = new CanvasSource(canvas, { codec: vcodec, quality: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: FPS });
+  const tlBed = o.timeline ? await timelineBed(o, o.audio?.sampleRate ?? o.bed?.sampleRate ?? 48000) : null;
+  const bed = tlBed ? (o.bed ? sumBeds(o.bed, tlBed) : tlBed) : o.bed;
   let asrc: AudioBufferSource | null = null;
-  if (o.audio || o.bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }
+  if (o.audio || bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }
   await output.start();
 
   const n = Math.max(1, Math.round(o.edit.duration * FPS));
@@ -107,6 +164,10 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
     // Great: true motion blur, 6 sub-frames across a 180° shutter (same decoded video frame, graphics move).
     if (o.look.motion === 'great') motionBlurred(ctx, o.W, o.H, t, FPS, (c, tj) => renderFrame(c, o.W, o.H, src, o.edit, o.pack, { ...opts, t: tj }), 6, 0.5, cuts);
     else renderFrame(ctx, o.W, o.H, src, o.edit, o.pack, { ...opts, t });
+    if (o.timeline) {
+      const fr = bx ? await bx.items(i) : null;
+      drawOverlays(ctx, o.W, o.H, o.timeline, t, { frame: (a, lt) => fr?.get(`${a.id}@${lt}`) ?? null, pack: o.pack, text: o.look.text, capStyle: o.look.capStyle });
+    }
     await vsrc.add(i / FPS, 1 / FPS);
     i++;
     if (i % 5 === 0) o.onProgress(i / n * (asrc ? 0.97 : 1));
@@ -114,9 +175,9 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   }
   vsrc.close();
   if (asrc) {
-    const voice = o.audio ? buildAudio(o.audio, o.edit) : null;
-    const sr = voice?.sampleRate ?? o.bed!.sampleRate;
-    const mixed = o.bed ? mixDown(voice, o.bed, sr, Math.max(1, Math.round(o.edit.duration * sr))) : voice!;
+    const voice = o.audio ? buildAudio(o.audio, o.edit, o.audioFilter) : null;
+    const sr = voice?.sampleRate ?? bed!.sampleRate;
+    const mixed = bed ? mixDown(voice, bed, sr, Math.max(1, Math.round(o.edit.duration * sr))) : voice!;
     await asrc.add(mixed);
     asrc.close();
   }

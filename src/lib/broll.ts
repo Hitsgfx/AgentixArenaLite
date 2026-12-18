@@ -3,6 +3,8 @@
 import { Input, BlobSource, ALL_FORMATS, CanvasSink } from 'mediabunny';
 import type { Edit } from './style';
 import type { FrameSrc } from './render';
+import type { Timeline } from './tracks';
+import { itemsAt, localT } from './overlay';
 
 export interface BrollAsset { id: string; name: string; kind: 'video' | 'image'; blob: Blob | null; w: number; h: number; dur: number; thumb: string }
 
@@ -76,11 +78,12 @@ export class BrollPreview {
   dispose() { for (const [id, e] of this.els) this.drop(id, e); }
 }
 
-/** Export: per B-roll shot, a sequential decoder over exactly the frames the export will draw. */
-export async function brollExporter(assets: BrollAsset[], edit: Edit, fps: number) {
+/** Export: per B-roll shot (and per hand-made timeline broll/media item), a sequential decoder over exactly the frames the export will draw. */
+export async function brollExporter(assets: BrollAsset[], edit: Edit, fps: number, tl?: Timeline) {
   const byId = new Map(assets.map((a) => [a.id, a]));
   const images = new Map<string, ImageBitmap>();
   const gens = new Map<number, AsyncGenerator<{ canvas: unknown } | null>>();
+  const itemGens = new Map<string, AsyncGenerator<{ canvas: unknown } | null>>();
   const sinks = new Map<string, { sink: CanvasSink; w: number; h: number }>();
   for (const a of assets) {
     if (!a.blob) continue;
@@ -113,6 +116,31 @@ export async function brollExporter(assets: BrollAsset[], edit: Edit, fps: numbe
       const r = await gen.next();
       const wc = r.value as { canvas: CanvasImageSource } | null | undefined;
       return wc ? { img: wc.canvas, w: sk.w, h: sk.h } : null;
+    },
+    /** Frames for the timeline's hand-made local broll/media items at this frame, keyed `${assetId}@${localT}` (what drawOverlays asks for). */
+    async items(frameIdx: number): Promise<Map<string, FrameSrc>> {
+      const out = new Map<string, FrameSrc>();
+      if (!tl) return out;
+      const t = frameIdx / fps;
+      for (const { item: it } of itemsAt(tl, t, ['broll', 'media'])) {
+        const a = it.props.auto !== true && it.asset?.kind === 'local' ? byId.get(it.asset.id) : undefined;
+        if (!a) continue;
+        const key = `${a.id}@${localT(it, t)}`;
+        const img = images.get(a.id);
+        if (img) { out.set(key, { img, w: img.width, h: img.height }); continue; }
+        const sk = sinks.get(a.id);
+        if (!sk) continue;
+        let gen = itemGens.get(it.id);
+        if (!gen) {
+          const times: number[] = [];
+          for (let i = frameIdx; i < n; i++) { const ti = i / fps; if (ti >= it.end) break; times.push(Math.min(Math.max(0, localT(it, ti)), Math.max(0, a.dur - 0.05))); }
+          gen = sk.sink.canvasesAtTimestamps(times) as unknown as AsyncGenerator<{ canvas: unknown } | null>;
+          itemGens.set(it.id, gen);
+        }
+        const wc = (await gen.next()).value as { canvas: CanvasImageSource } | null | undefined;
+        if (wc) out.set(key, { img: wc.canvas, w: sk.w, h: sk.h });
+      }
+      return out;
     },
     close() { images.forEach((b) => b.close()); },
   };
