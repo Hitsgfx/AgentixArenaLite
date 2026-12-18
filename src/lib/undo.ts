@@ -1,10 +1,12 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
-import { buildEdit, hasWeights, type Edit, type ShotEdit } from './style.ts';
+import { buildEdit, hasWeights, MG_LAYOUTS, type Edit, type ShotEdit } from './style.ts';
+import { CARD_LAYOUTS, showsBroll } from './layouts.ts';
 import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, autoLive, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import type { HookStyle } from './looks.ts';
 
+const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CARD_LAYOUTS]);
 const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas'] as const;
 type LookKey = (typeof LOOK)[number];
 /**
@@ -77,8 +79,14 @@ export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotE
   const auto = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: tl.shotEdits });
   const live = autoLive(tl);
   let edits = shotEditsOf(tl, auto);
-  // R15: a hidden Text / B-roll track switches its automatic content off, as a detach does per shot
-  if (!live.text || !live.broll) edits = Object.fromEntries(auto.shots.map((s) => [s.key, { ...edits[s.key], ...(!live.text && { mg: null }), ...(!live.broll && { broll: undefined }) }]));
+  // R15: a hidden Text / B-roll track switches its automatic content off, as a detach does per shot.
+  // R20: panel and card layouts are empty without their text, so those shots play full (a card layout showing a clip keeps it).
+  if (!live.text || !live.broll) edits = Object.fromEntries(auto.shots.map((s) => {
+    const ed: ShotEdit = { ...edits[s.key], ...(!live.text && { mg: null }), ...(!live.broll && { broll: undefined }) };
+    const lay = ed.layout ?? s.layout;
+    if (!live.text && TEXT_LAYOUTS.has(lay) && !showsBroll({ layout: lay, broll: ed.broll })) ed.layout = 'full';
+    return [s.key, ed];
+  }));
   const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits });
   return { ...e, caps: live.captions ? capsFromTimeline(tl, e.segs) ?? e.caps : [] };
 }

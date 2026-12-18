@@ -189,7 +189,7 @@ export function pickWeighted<T extends string>(r: () => number, weights: Partial
 
 const sentence = (ws: Word[], max = 6) => ws.slice(0, max).map((w) => clean(w.w)).filter(Boolean).join(' ');
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
-const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
+export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
 /** Layouts that show a keyword/stat beside or above the speaker. */
 const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
 /** Layouts that need the subject cut-out, and what they become without it. */

@@ -257,3 +257,27 @@ test('R21: a refused detach commits nothing: withTimeline returns the same proje
   const pt = commitTimeline(p, defaultTimeline(renderEdit(p, pack), p));
   assert.equal(withTimeline(pt, renderEdit(pt, pack), (tl) => detach(tl, 'auto:text:w0', pt, pack.group)), pt, 'timeline project');
 });
+
+test('R20 renderEdit: with the Text track hidden, panel and card shots play full; a card layout with a clip keeps its B-roll', () => {
+  const p0 = { ...old(), shotEdits: { ...old().shotEdits, w4: { layout: 'card' }, w12: { layout: 'split' } } };
+  const shown = renderEdit(commitTimeline(p0, defaultTimeline(renderEdit(p0, pack), p0)), pack);
+  assert.equal(shown.shots.find((s) => s.key === 'w4')!.layout, 'card');
+  assert.equal(shown.shots.find((s) => s.key === 'w12')!.layout, 'split');
+  const tl = defaultTimeline(renderEdit(p0, pack), p0);
+  tl.tracks.find((t) => t.kind === 'text')!.hidden = true;
+  const hid = renderEdit(commitTimeline(p0, tl), pack);
+  for (const k of ['w4', 'w8', 'w12']) {
+    const s = hid.shots.find((x) => x.key === k)!;
+    assert.equal(s.layout, 'full', k);
+    assert.equal(s.mg, undefined, k);
+  }
+  tl.tracks.find((t) => t.kind === 'text')!.hidden = false;
+  assert.deepEqual(renderEdit(commitTimeline(p0, tl), pack), shown, 'un-hidden: back as it was');
+  // A floating card with a B-roll clip shows the clip, not text: it stays.
+  const p1 = { ...old(), shotEdits: { w4: { layout: 'float', broll: { id: 'b1', mode: 'full' } } } };
+  const t1 = defaultTimeline(renderEdit(p1, pack), p1);
+  t1.tracks.find((t) => t.kind === 'text')!.hidden = true;
+  const f = renderEdit(commitTimeline(p1, t1), pack).shots.find((s) => s.key === 'w4')!;
+  assert.equal(f.layout, 'float');
+  assert.deepEqual(f.broll, { id: 'b1', mode: 'full' });
+});
