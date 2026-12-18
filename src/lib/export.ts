@@ -14,7 +14,7 @@ import { brollExporter, type BrollAsset } from './broll';
 import { fontStr, loadFonts, type TextOverrides } from './text';
 import { mixDown, decodeMusic, soundOf, type SoundSettings } from './sound';
 import type { Timeline, Item } from './tracks';
-import { drawOverlays, timelineBed } from './overlay';
+import { drawOverlays, timelineBed, frameLookup, itemBlob } from './overlay';
 import { showsBroll } from './layouts';
 
 const FPS = 30;
@@ -69,17 +69,25 @@ export interface ExportOpts {
   audioFilter?: (b: AudioBuffer) => AudioBuffer;
   /** Project sound settings: the levels timeline music/sfx items mix at (unset = SOUND_DEFAULT). */
   sound?: Partial<SoundSettings>;
+  /**
+   * Frames for timeline items bx can't decode (drive assets), awaited every frame and merged into drawOverlays' lookup.
+   * Key each frame `${asset.id}@${localT(item, t, start)}` with start from itemsAt(timeline, t), as bx.items does.
+   */
+  overlayFrames?: (frameIdx: number, t: number) => Promise<Map<string, FrameSrc>>;
+  /** Audio file for a non-local timeline audio item (drive music / sfx); null = leave it out. */
+  audioBlob?: (item: Item) => Promise<Blob | null>;
 }
 
-/** Blob for a timeline audio item: a detached userSfx/upload keeps its own, else a project B-roll file with the asset id. */
+/** Decoded audio for a timeline audio item (itemBlob: its own Blob, a project B-roll file, else o.audioBlob). */
 async function itemAudio(o: ExportOpts, it: Item, sr: number): Promise<AudioBuffer | null> {
-  const blob = it.props.blob instanceof Blob ? it.props.blob : it.asset?.kind === 'local' ? o.brolls?.find((x) => x.id === it.asset!.id)?.blob : null;
-  if (!blob) return null;
-  try { return await decodeMusic(blob, sr); } catch { return null; }
+  try {
+    const blob = await itemBlob(it, o.brolls, o.audioBlob);
+    return blob ? await decodeMusic(blob, sr) : null;
+  } catch { return null; }
 }
 
 /** a + b sample by sample (stereo, the longer length). */
-function sumBeds(a: AudioBuffer, b: AudioBuffer): AudioBuffer {
+export function sumBeds(a: AudioBuffer, b: AudioBuffer): AudioBuffer {
   const out = new AudioBuffer({ length: Math.max(a.length, b.length), numberOfChannels: 2, sampleRate: a.sampleRate });
   for (const x of [a, b]) for (let c = 0; c < 2; c++) {
     const s = x.getChannelData(Math.min(c, x.numberOfChannels - 1)), d = out.getChannelData(c);
@@ -130,7 +138,8 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   const vsrc = new CanvasSource(canvas, { codec: vcodec, quality: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: FPS });
   const tsr = o.audio?.sampleRate ?? o.bed?.sampleRate ?? 48000;
-  const tlBed = o.timeline ? await timelineBed(o.edit, o.timeline, soundOf(o.sound), { sr: tsr, decode: (it) => itemAudio(o, it, tsr) }) : null;
+  // M1: no voice and no bed is a silent graphics render; it stays silent
+  const tlBed = o.timeline && (o.audio || o.bed) ? await timelineBed(o.edit, o.timeline, soundOf(o.sound), { sr: tsr, decode: (it) => itemAudio(o, it, tsr), signal: o.signal }) : null;
   const bed = tlBed ? (o.bed ? sumBeds(o.bed, tlBed) : tlBed) : o.bed;
   let asrc: AudioBufferSource | null = null;
   if (o.audio || bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }
@@ -153,7 +162,8 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
     else renderFrame(ctx, o.W, o.H, src, o.edit, o.pack, { ...opts, t });
     if (o.timeline) {
       const fr = bx ? await bx.items(i) : null;
-      drawOverlays(ctx, o.W, o.H, o.timeline, t, { frame: (a, lt) => fr?.get(`${a.id}@${lt}`) ?? null, pack: o.pack, text: o.look.text, capStyle: o.look.capStyle });
+      const extra = o.overlayFrames ? await o.overlayFrames(i, t) : null;
+      drawOverlays(ctx, o.W, o.H, o.timeline, t, { frame: frameLookup(fr, extra), pack: o.pack, text: o.look.text, capStyle: o.look.capStyle });
     }
     await vsrc.add(i / FPS, 1 / FPS);
     i++;

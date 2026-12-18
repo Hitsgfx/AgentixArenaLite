@@ -123,6 +123,20 @@ export async function timelineBed(edit: Edit, tl: Timeline, s: SoundSettings, o:
   return (await buildBed(edit, { ...s, music: 'off', sfx: [] }, { sr, group: '', user, music }))?.buf ?? null;
 }
 
+/** Export's frame lookup over decoded-frame maps keyed `${asset.id}@${localT}` (bx.items, overlayFrames); first hit wins. */
+export const frameLookup = (...maps: (Map<string, FrameSrc> | null | undefined)[]): OverlayCtx['frame'] => (a, lt) => {
+  const k = `${a.id}@${lt}`;
+  for (const m of maps) { const f = m?.get(k); if (f) return f; }
+  return null;
+};
+
+/** The Blob behind a timeline audio item: its own (a detached upload / userSfx), a project B-roll file, else audioBlob for non-local (drive) assets. */
+export async function itemBlob(it: Item, brolls?: { id: string; blob?: Blob | null }[], audioBlob?: (item: Item) => Promise<Blob | null>): Promise<Blob | null> {
+  if (it.props.blob instanceof Blob) return it.props.blob;
+  if (it.asset?.kind === 'local') return brolls?.find((x) => x.id === it.asset!.id)?.blob ?? null;
+  return it.asset && audioBlob ? audioBlob(it) : null;
+}
+
 export interface OverlayCtx { frame: (asset: NonNullable<Item['asset']>, localT: number) => FrameSrc | null; pack: Pack; text?: TextOverrides; capStyle: CaptionStyleId }
 export type TextDrawer = (ctx: CanvasRenderingContext2D, item: Item, lt: number, W: number, H: number, o: OverlayCtx) => void;
 
@@ -130,7 +144,7 @@ const textStyles = new Map<string, TextDrawer>();
 let driveFrame: OverlayCtx['frame'] | null = null;
 /** Lane 2 registers 'kinetic'; unknown styles draw as plain text. */
 export function registerTextStyle(style: string, f: TextDrawer) { textStyles.set(style, f); }
-/** Lane 3 registers 'drive'; until then drive assets draw nothing. */
+/** Lane 3 registers 'drive' for the preview; until then drive assets draw nothing there (export uses ExportOpts.overlayFrames). */
 export function registerFrameSource(_kind: 'drive', f: OverlayCtx['frame']) { driveFrame = f; }
 
 const num = (v: unknown, d: number) => (typeof v === 'number' ? v : d);
@@ -143,7 +157,8 @@ function drawMedia(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item
   const a = it.asset;
   if (!a) return;
   const lt = localT(it, t, start);
-  const fr = a.kind === 'drive' ? driveFrame?.(a, lt) ?? null : o.frame(a, lt);
+  // export hands drive frames in through o.frame (overlayFrames); the preview falls back to the registered source
+  const fr = o.frame(a, lt) ?? (a.kind === 'drive' ? driveFrame?.(a, lt) ?? null : null);
   if (!fr) return;
   const pip = it.props.mode === 'pip';
   const s = pip ? (0.4 * W) / fr.w : Math.max(W / fr.w, H / fr.h);

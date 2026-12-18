@@ -77,7 +77,7 @@ test('drawOverlays draws a real text item and asks frames for real media; drive 
   ] };
   const { ctx, calls } = spy();
   drawOverlays(ctx, 1080, 1920, tl, 0.5, { frame: (a, lt) => { asked.push(`${a.id}@${lt}`); return null; }, pack, capStyle: 'box' });
-  assert.deepEqual(asked, ['a1@1.5']);
+  assert.deepEqual(asked, ['a1@1.5', 'd1@0.5'], 'o.frame is asked first for drive assets too (R12)');
   assert.ok(calls.includes('fillText'), 'unknown style draws as plain text');
 });
 
@@ -214,4 +214,47 @@ test('M5 timelineBed skips an item whose loop/sfx render fails, and stops on abo
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(timelineBed(edit, sfxTl([gate(5)]), soundOf({}), { sr, decode: async () => null, sfx, signal: ac.signal }), /cancelled/);
+});
+
+const driveTl = (kind: 'broll' | 'music') => ({ version: 1 as const, shotEdits: {}, tracks: [
+  { id: 'v', kind: 'video' as const, name: 'v', muted: false, hidden: false, locked: false, items: [{ id: 'm', start: 0, end: 10, srcIn: 0, srcOut: 10, props: {} }] },
+  { id: 'k', kind, name: 'k', muted: false, hidden: false, locked: false, items: [{ id: 'd', start: 1, end: 3, asset: { kind: 'drive' as const, id: 'drv1' }, props: {} }] },
+] });
+
+test('R12 a drive B-roll item draws through overlayFrames in the export frame lookup', async () => {
+  const { frameLookup, itemsAt: at, localT } = await import('../src/lib/overlay.ts');
+  const tl = driveTl('broll');
+  const t = 1.5;
+  // what an overlayFrames(frameIdx, t) callback returns: keyed like bx.items, `${asset.id}@${localT(item, t, start)}`
+  const extra = new Map(at(tl, t, ['broll']).map(({ item, start }) => [`${item.asset!.id}@${localT(item, t, start)}`, { img: {} as CanvasImageSource, w: 100, h: 100 }]));
+  const { ctx, calls } = spy();
+  drawOverlays(ctx, 1080, 1920, tl, t, { frame: frameLookup(null, extra), pack, capStyle: 'box' });
+  assert.ok(calls.includes('drawImage'));
+  const s2 = spy();
+  drawOverlays(s2.ctx, 1080, 1920, tl, t, { frame: frameLookup(new Map(), null), pack, capStyle: 'box' });
+  assert.ok(!s2.calls.includes('drawImage'), 'nothing to draw without a frame');
+});
+
+test('R12 a drive music item gets its audio through audioBlob; own and local blobs come first', async () => {
+  const { itemBlob, bedInputs: bi } = await import('../src/lib/overlay.ts');
+  const tl = driveTl('music');
+  const [b] = bi(tl);
+  const drv = new Blob(['drive']);
+  const asked: string[] = [];
+  const audioBlob = async (it: any) => { asked.push(it.asset.id); return drv; };
+  assert.equal(await itemBlob(b.item, [], audioBlob), drv);
+  assert.deepEqual(asked, ['drv1']);
+  assert.equal(await itemBlob(b.item, []), null, 'no audioBlob: silent, as before');
+  const own = new Blob(['own']), clip = new Blob(['clip']);
+  assert.equal(await itemBlob({ ...b.item, props: { blob: own } }, [], audioBlob), own);
+  assert.equal(await itemBlob({ ...b.item, asset: { kind: 'local', id: 'c1' } }, [{ id: 'c1', blob: clip }], audioBlob), clip);
+  assert.deepEqual(asked, ['drv1'], 'audioBlob only for non-local assets');
+});
+
+test('R12 preview: drawMedia falls back to the registered drive source when o.frame has nothing', async () => {
+  const { registerFrameSource } = await import('../src/lib/overlay.ts');
+  registerFrameSource('drive', (a) => (a.id === 'drv1' ? { img: {} as CanvasImageSource, w: 10, h: 10 } : null));
+  const { ctx, calls } = spy();
+  drawOverlays(ctx, 1080, 1920, driveTl('broll'), 1.5, { frame: () => null, pack, capStyle: 'box' });
+  assert.ok(calls.includes('drawImage'));
 });
