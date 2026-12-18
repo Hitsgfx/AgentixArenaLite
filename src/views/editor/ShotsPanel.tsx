@@ -16,7 +16,7 @@ interface Props {
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'float', 'gallery', 'stacked'];
+export const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'float', 'gallery', 'stacked'];
 const CUT: Partial<Record<LayoutKind, string>> = { behind: 'needs cut-out', frame: 'head breaks out with cut-out', sticker: 'needs cut-out' };
 
 function textOf(s: Edit['shots'][number]) {

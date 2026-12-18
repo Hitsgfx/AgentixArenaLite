@@ -5,7 +5,7 @@ import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } fr
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
 import { hashStr, type Word } from '../lib/style';
-import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget } from '../lib/undo';
+import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
@@ -18,6 +18,8 @@ import TextPanel from './editor/TextPanel';
 import ShotsPanel from './editor/ShotsPanel';
 import BrollPanel from './editor/BrollPanel';
 import SoundPanel from './editor/SoundPanel';
+import TimelineEditor, { type TlOp } from './editor/TimelineEditor';
+import Inspector from './editor/Inspector';
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -26,7 +28,7 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto, liveSound, type Item } from '../lib/tracks';
+import { syncAuto, liveSound, defaultTimeline, detach, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob } from '../lib/overlay';
 
 /** A still of one background motif in the current palette. */
@@ -108,6 +110,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [tab, setTab] = useState<Tab>('style');
   const [focusShot, setFocusShot] = useState<{ key: string; n: number }>();
   const [sel, setSel] = useState<LayerId | null>(null);
+  const [tlSel, setTlSel] = useState<string | null>(null); // the one timeline item selected, for the Inspector
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
   useEffect(() => onSegState(setSeg), []);
@@ -253,6 +256,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Old projects show the automatic timeline; nothing is written until the first real change (applyTl seeds it, so its ids hold).
+  const tlShown = useMemo(() => timeline ?? (edit && project ? defaultTimeline(edit, project) : undefined), [timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
+  // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
+  const tlRefused = useMemo(() => (tlSel && tlShown && project ? detach(tlShown, tlSel, project, pack.group).refused : undefined), [tlShown, tlSel, pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
   const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 
@@ -521,6 +528,32 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     return () => window.removeEventListener('keydown', onKey);
   }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** A timeline editor change as one undo step: detach the named auto items, run op; a refusal toasts and changes nothing. */
+  const applyTl = (op: TlOp, detachIds: string[] = []): boolean => {
+    const p = projRef.current;
+    if (!p || !edit || !tlShown) return false;
+    let why = '';
+    const base = p.timeline ? p : { ...p, timeline: tlShown };
+    const next = withTimeline(base, edit, (tl0) => {
+      let tl = tl0, q = p;
+      for (const id of detachIds) {
+        const d = detach(tl, id, q, pack.group);
+        if (d.refused) { why = d.refused; return d; }
+        tl = d.tl; q = d.p;
+      }
+      const r = op(tl);
+      if ('tracks' in r) return { tl: r, p: q };
+      if (!r.ok) { why = r.reason; return { tl, p: q, refused: r.reason }; }
+      return { tl: r.tl, p: q };
+    });
+    if (why) { toast(why); return false; }
+    if (next === base) return true; // nothing changed: no undo step, nothing written
+    // only the keys this changed, so a queued update to anything else isn't overwritten by this (older) p
+    const patch = Object.fromEntries((['timeline', 'shotEdits', 'sound', 'userSfx'] as const).filter((k) => next[k] !== p[k]).map((k) => [k, next[k]]));
+    upd(patch as Partial<Project>);
+    return true;
+  };
+
   // Library → Use: route the asset into the input this project already has.
   useEffect(() => {
     if (!useSignal) return;
@@ -677,6 +710,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   }
 
   if (!project || !edit) return null;
+  const openShot = (k: string) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); };
   const cur = edit.caps.findIndex((c) => now >= c.outS && now < c.outE);
   const cut = project.srcDur - edit.duration;
   const counts = edit.shots.reduce<Record<string, number>>((a, s) => ((a[s.layout] = (a[s.layout] ?? 0) + 1), a), {});
@@ -690,9 +724,19 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <button className="btn btn-g btn-sm" onClick={reset}>+ New video</button>
       </div>
       <div className="ed">
+        <div className="ed-main">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} />
+          onShot={openShot} hideShotStrip={!!tlShown} />
+        {tlShown && <TimelineEditor tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+          onShot={openShot}
+          onSelect={(ids) => {
+            const id = ids.length === 1 ? ids[0] : null;
+            setTlSel(id);
+            // captions are styled in the Text panel; every other item opens the Inspector
+            if (id && tlShown.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.id === id))) setTab('text');
+          }} />}
+        </div>
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
@@ -725,6 +769,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
                 onChange={(e) => { setMacFolderState(e.target.value); setMacFolder(e.target.value); }} />
             </label>
           </div>
+
+          {tlSel && tlShown && <Inspector tl={tlShown} id={tlSel} now={now} apply={applyTl} refused={tlRefused} />}
 
           <div className="tabs">
             {TABS.map((tb) => <button key={tb.id} className={tab === tb.id ? 'on' : ''} onClick={() => setTab(tb.id)}><Icon name={tb.icon} size={15} />{tb.name}</button>)}

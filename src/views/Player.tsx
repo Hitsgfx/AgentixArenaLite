@@ -25,11 +25,13 @@ interface Props {
   bed?: { buf: AudioBuffer; gain: number } | null;
   /** A click (not a drag) on the timeline opens that shot. */
   onShot?: (key: string) => void;
+  /** The timeline editor is mounted below: hide the named shot strip (R33). */
+  hideShotStrip?: boolean;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot }: Props) {
+export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -239,7 +241,8 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
         <div className="scrub" ref={tl}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); downX.current = e.clientX; moved.current = false; scrubTo(e); }}
           onPointerMove={(e) => { if (e.buttons) { if (movedPast(downX.current, e.clientX)) moved.current = true; scrubTo(e); } }}
-          onPointerUp={(e) => { if (moved.current) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>
+          onPointerUp={(e) => { if (moved.current || hideShotStrip) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>
+          {!hideShotStrip && <>
           <div className="tl-kw">
             {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%` }} title={blockLabel(b)}>{b.showLabel ? b.kw : ''}</span>)}
           </div>
@@ -249,6 +252,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onShot?.(b.key); } }}>{b.showLabel ? b.name : ''}</button>
             ))}
           </div>
+          </>}
           <div className="scrub-head" style={{ left: `${(t / Math.max(0.01, edit.duration)) * 100}%` }} />
         </div>
         <div className="time">{fmt(t)} / {fmt(edit.duration)}</div>
