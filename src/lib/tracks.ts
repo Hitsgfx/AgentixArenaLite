@@ -3,7 +3,8 @@
 // They are shown in the timeline UI but never drawn by drawOverlays or mixed into the bed:
 // renderFrame/buildBed already do that. Editing an auto item calls detach() first.
 // drawOverlays never draws caption or video tracks, auto or not: hand captions reach the screen via capsFromTimeline replacing edit.caps.
-import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word } from './style.ts';
+import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word, type MG } from './style.ts';
+import { CARD_LAYOUTS } from './layouts.ts';
 import { sfxEvents, soundOf, resolveTrack } from './sound.ts';
 import type { Project } from './db.ts';
 import type { LayoutKind } from './packs.ts';
@@ -49,7 +50,7 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
   const text = edit.shots.filter((s) => s.mg || s.behind).map((s) => ({ id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg, behind: s.behind }) }));
   const broll = edit.shots.filter((s) => s.broll).map((s) => ({
     id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE),
-    asset: { kind: 'local' as const, id: s.broll!.id }, props: auto({ shotKey: s.key, mode: s.broll!.mode }),
+    asset: { kind: 'local' as const, id: s.broll!.id }, props: auto({ shotKey: s.key, mode: s.broll!.mode, shotLayout: s.layout }),
   }));
   const music = snd.music !== 'off' ? [{ id: uid(), start: 0, end: edit.duration, props: auto({ music: snd.music }) }] : [];
   const sfx: Item[] = [
@@ -139,16 +140,29 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
   return caps;
 }
 
+export const DETACH_REFUSED = 'Edit this one in the Shots panel.';
+/** R16: can the overlay pass draw this auto item the way renderFrame does? Split or card-layout B-roll, designed MGs and behind words: no. */
+function overlayCanDraw(kind: TrackKind, it: Item): boolean {
+  if (kind === 'broll') return it.props.mode !== 'split' && !(CARD_LAYOUTS as readonly unknown[]).includes(it.props.shotLayout);
+  if (kind !== 'text') return true;
+  const mg = it.props.mg as MG | undefined;
+  return !it.props.behind && (!mg || (mg.kind === 'hook' && mg.style !== 'lockup' && !mg.behind));
+}
+
 /**
  * Turn an auto item into a real one and switch its automatic source off. Pure: returns new copies.
  * Built-in music and SFX become 'gen' assets (track id / SfxId) so the timeline bed can render them;
  * `group` is the edit's resolved style group (pack.group, as the live bed uses), which picks the Auto music track.
+ * Refuses (inputs returned unchanged, plus `refused`) what the overlay pass can't draw the same way (R16).
  */
-export function detach(tl: Timeline, itemId: string, p: Project, group: string): { tl: Timeline; p: Project } {
+export function detach(tl: Timeline, itemId: string, p: Project, group: string): { tl: Timeline; p: Project; refused?: string } {
+  const t0 = tl.tracks.find((t) => t.items.some((i) => i.id === itemId));
+  const i0 = t0?.items.find((i) => i.id === itemId);
+  if (!t0 || !i0 || i0.props.auto !== true) return { tl, p };
+  if (!overlayCanDraw(t0.kind, i0)) return { tl, p, refused: DETACH_REFUSED };
   const t2 = structuredClone(tl);
-  const tr = t2.tracks.find((t) => t.items.some((i) => i.id === itemId));
-  const it = tr?.items.find((i) => i.id === itemId);
-  if (!tr || !it || it.props.auto !== true) return { tl, p };
+  const tr = t2.tracks.find((t) => t.id === t0.id)!;
+  const it = tr.items.find((i) => i.id === itemId)!;
   const real = (i: Item, extra: Record<string, unknown> = {}) => { i.props = { ...i.props, auto: false, ...extra }; };
   const key = it.props.shotKey as string;
   const p2: Project = { ...p };

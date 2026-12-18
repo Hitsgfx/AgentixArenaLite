@@ -96,12 +96,13 @@ test('bedInputs: real audio items on live tracks only', () => {
   assert.deepEqual(bedInputs(tl), []);
 });
 
-test('detached hook, stat and behind text items still draw their words', async () => {
+test('a detached plain hook still draws its words; stat and behind text items are refused', async () => {
   const { detach } = await import('../src/lib/tracks.ts');
   const edits = { ...proj.shotEdits, w8: { layout: 'behind' as const } };
   const p = { ...proj, shotEdits: edits };
-  const tl0 = defaultTimeline(buildEdit(words, 10, pack, 1, { edits }), p);
-  for (const key of ['w0', 'w4', 'w8']) {
+  const tl0 = defaultTimeline(buildEdit(words, 10, pack, 1, { edits, hook: 'lower' }), p);
+  for (const key of ['w4', 'w8']) assert.ok(detach(tl0, tl0.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key)!.id, p, pack.group).refused, key);
+  for (const key of ['w0']) {
     const tx = tl0.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key)!;
     const { tl } = detach(tl0, tx.id, p, pack.group);
     const drawn: string[] = [];

@@ -68,15 +68,63 @@ test('detach: B-roll turns off the shot broll; music turns music off', () => {
   assert.equal(detach(tl, mu.id, p, pack.group).p.sound!.music, 'off');
 });
 
-test('detach: text/MG sets mg: null and that shot loses its MG', () => {
-  const e = old();
-  const tl = defaultTimeline(e, proj());
-  const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === 'w4')!;
+test('detach: a plain hook text item sets mg: null and that shot loses its MG', () => {
+  const edits = { ...shotEdits, w0: { ...shotEdits.w0, card: 'stack' as const } };
+  const e = buildEdit(words, 10, pack, 1, { edits, hook: 'lower' });
+  const tl = defaultTimeline(e, { ...proj(), shotEdits: edits });
+  const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === 'w0')!;
   const r = detach(tl, tx.id, proj(), pack.group);
-  assert.equal(r.tl.shotEdits.w4.mg, null);
-  assert.equal(r.tl.shotEdits.w4.card, 'stack', 'other fields kept');
-  assert.equal(shot(viaTl(r.tl, e), 'w4').mg, undefined);
-  assert.ok(shot(viaTl(r.tl, e), 'w12').mg, 'other shots keep theirs');
+  assert.equal(r.refused, undefined);
+  assert.equal(r.tl.shotEdits.w0.mg, null);
+  assert.equal(r.tl.shotEdits.w0.card, 'stack', 'other fields kept');
+  const viaLower = (t: any) => buildEdit(words, 10, pack, 1, { segs: timelineSegs(t), edits: shotEditsOf(t, e), hook: 'lower' });
+  assert.equal(shot(viaLower(r.tl), 'w0').mg, undefined);
+  assert.ok(shot(viaLower(r.tl), 'w12').mg, 'other shots keep theirs');
+});
+
+test('R16 detach refuses items the overlay pass cannot draw the same way, and returns the inputs', () => {
+  const p = proj();
+  const mk = (kind: 'text' | 'broll', props: Record<string, unknown>) => {
+    const tl = defaultTimeline(old(), p);
+    const it = { id: 'x', start: 1, end: 2, props: { auto: true, shotKey: 'w4', ...props } };
+    tl.tracks.find((t) => t.kind === kind)!.items = [it];
+    return tl;
+  };
+  const cases: [string, 'text' | 'broll', Record<string, unknown>][] = [
+    ['split B-roll', 'broll', { mode: 'split', shotLayout: 'broll' }],
+    ['B-roll on float', 'broll', { mode: 'full', shotLayout: 'float' }],
+    ['B-roll on gallery', 'broll', { mode: 'full', shotLayout: 'gallery' }],
+    ['B-roll on stacked', 'broll', { mode: 'full', shotLayout: 'stacked' }],
+    ['stat', 'text', { mg: { kind: 'stat', value: '10%', label: 'x', icon: 'up' } }],
+    ['list', 'text', { mg: { kind: 'list', title: 't', items: ['a'], icon: 'up' } }],
+    ['keyword', 'text', { mg: { kind: 'keyword', text: 'k', sub: 's', icon: 'up' } }],
+    ['quote', 'text', { mg: { kind: 'quote', text: 'q', icon: 'up' } }],
+    ['cta', 'text', { mg: { kind: 'cta', text: 'c', icon: 'up' } }],
+    ['word', 'text', { mg: { kind: 'word', small: 's', big: 'B' } }],
+    ['hook lockup', 'text', { mg: { kind: 'hook', text: 'h', end: 1, style: 'lockup', small: 's', big: 'B' } }],
+    ['hook with a behind word', 'text', { mg: { kind: 'hook', text: 'h', end: 1, behind: 'money' } }],
+    ['behind word', 'text', { behind: 'money' }],
+  ];
+  for (const [name, kind, props] of cases) {
+    const tl = mk(kind, props);
+    const r = detach(tl, 'x', p, pack.group);
+    assert.equal(r.refused, 'Edit this one in the Shots panel.', name);
+    assert.equal(r.tl, tl, name);
+    assert.equal(r.p, p, name);
+  }
+  for (const [name, kind, props] of [['full B-roll on a B-roll shot', 'broll', { mode: 'full', shotLayout: 'broll' }], ['plain hook', 'text', { mg: { kind: 'hook', text: 'h', end: 1 } }]] as const) {
+    const r = detach(mk(kind, props), 'x', p, pack.group);
+    assert.equal(r.refused, undefined, name);
+    assert.equal(r.tl.tracks.find((t) => t.kind === kind)!.items[0].props.auto, false, name);
+  }
+});
+
+test('R16 defaultTimeline puts the shot layout on auto B-roll items', () => {
+  const e = buildEdit(words, 10, pack, 1, { edits: { ...shotEdits, w12: { layout: 'float', broll: { id: 'b1', mode: 'full' } } } });
+  const tl = defaultTimeline(e, proj());
+  const br = tl.tracks.find((t) => t.kind === 'broll')!.items[0];
+  assert.equal(br.props.shotLayout, 'float');
+  assert.equal(detach(tl, br.id, proj(), pack.group).refused, 'Edit this one in the Shots panel.');
 });
 
 test('detach: caption makes the track hand-made and capsFromTimeline gives the same words', () => {
@@ -162,9 +210,9 @@ test('detach: a userSfx item leaves p.userSfx and keeps its Blob', () => {
   assert.equal(p.userSfx.length, 2, 'input project untouched');
 });
 
-test('detach: a text item on the hook shot and on a behind shot sets mg: null; the shot gets no mg and no behind', () => {
+test('detach: the default (lockup) hook and a behind shot are refused; the plain hook detaches', () => {
   const e = old();
-  assert.equal(shot(e, 'w0').mg.kind, 'hook');
+  assert.equal(shot(e, 'w0').mg.style, 'lockup');
   const eb = buildEdit(words, 10, pack, 1, { edits: { ...proj().shotEdits, w8: { layout: 'behind' } } });
   assert.ok(shot(eb, 'w8').behind, 'w8 is a behind shot');
   const pb = { ...proj(), shotEdits: { ...proj().shotEdits, w8: { layout: 'behind' } } };
@@ -172,12 +220,14 @@ test('detach: a text item on the hook shot and on a behind shot sets mg: null; t
     const tl = defaultTimeline(edit, p);
     const tx = tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === key);
     assert.ok(tx, `${key} has a text item`);
-    const r = detach(tl, tx!.id, p, pack.group);
-    assert.equal(r.tl.shotEdits[key].mg, null);
-    const s = shot(viaTl(r.tl, edit), key);
-    assert.equal(s.mg, undefined, `${key} mg`);
-    assert.equal(s.behind, undefined, `${key} behind`);
+    assert.equal(detach(tl, tx!.id, p, pack.group).refused, 'Edit this one in the Shots panel.', key);
   }
+  const el = buildEdit(words, 10, pack, 1, { edits: proj().shotEdits, hook: 'lower' });
+  const tl = defaultTimeline(el, proj());
+  const r = detach(tl, tl.tracks.find((t) => t.kind === 'text')!.items.find((i) => i.props.shotKey === 'w0')!.id, proj(), pack.group);
+  const s = shot(buildEdit(words, 10, pack, 1, { segs: timelineSegs(r.tl), edits: shotEditsOf(r.tl, el), hook: 'lower' }), 'w0');
+  assert.equal(s.mg, undefined);
+  assert.equal(s.behind, undefined);
 });
 
 test('R7 detach: the auto music item and built-in SFX events become gen assets', async () => {
