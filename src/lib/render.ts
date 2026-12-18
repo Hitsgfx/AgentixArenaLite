@@ -826,14 +826,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     const lockOn = hp.visible && lockEnd(shot) > 0 && lt < lockEnd(shot) + 0.05;
     if (cap && cp.visible !== false && !lockOn && !(hookOn && cap.outS < edit.hookEnd - 1e-3)) {
       let capY = g.capY;
-      if (shot.layout === 'circle' && W < H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
+      if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
       if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
       let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
       // 16:9: graphics own the left half, so captions sit under the speaker on the right.
       const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
       if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
       // Captions that sit on the preset background rather than footage need dark ink on light presets.
-      const onBg = shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W < H);
+      const onBg = shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
       const light = onBg && !keyed && lum(pack.bg) > 0.4;
       // Text layers (graphics rules §7): one layer speaks at a time; the Normal caption is hidden, not removed.
       const layer = layerFor(o.textLayer, shot, cap, cap === edit.caps[edit.caps.length - 1]);

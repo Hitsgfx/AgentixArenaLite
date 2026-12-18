@@ -7,3 +7,4 @@ public/mp/
 .env
 .env*.local
 .agentix/
+public/local/

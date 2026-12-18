@@ -1,5 +1,5 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.8.0-reboot.2';
+export const VERSION = '0.9.0-reboot.3';
 export const RELEASED = '9 Dec 2026';
 
 export const WHATS_NEW = [

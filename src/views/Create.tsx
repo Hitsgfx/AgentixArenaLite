@@ -535,7 +535,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="opts">
           <div className="opt">
             <div className="opt-l">Format</div>
-            <div className="seg">{(['9:16', '4:5', '16:9'] as Aspect[]).map((a) => <button key={a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>)}</div>
+            <div className="seg">{(['9:16', '4:5', '1:1', '16:9'] as Aspect[]).map((a) => <button key={a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>)}</div>
           </div>
           <div className="opt">
             <div className="opt-l">Preset</div>
@@ -827,7 +827,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <summary>Frame</summary>
           <div className="card">
             <div className="card-h"><div className="card-t">Format</div></div>
-            <div className="seg">{(['9:16', '4:5', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
+            <div className="seg">{(['9:16', '4:5', '1:1', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
           </div>
           <div className="card">
             <div className="card-h"><div className="card-t">Framing</div><button className="btn btn-g btn-sm" onClick={autoFace}><Icon name="target" size={14} /> Auto-find face</button></div>

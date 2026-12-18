@@ -276,10 +276,11 @@ export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[
   { id: 'serif', name: 'Editorial', note: 'Italic serif, accent word' },
 ];
 
-export type Aspect = '9:16' | '4:5' | '16:9';
+export type Aspect = '9:16' | '4:5' | '1:1' | '16:9';
 export const ASPECTS: Record<Aspect, { w: number; h: number }> = {
   '9:16': { w: 1080, h: 1920 },
   '4:5': { w: 1080, h: 1350 },
+  '1:1': { w: 1080, h: 1080 },
   '16:9': { w: 1920, h: 1080 },
 };
 
