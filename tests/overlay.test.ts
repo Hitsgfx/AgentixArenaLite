@@ -180,3 +180,37 @@ test('itemsAt skips auto items before any span work and derives the Main Video s
   bedInputs(tl);
   assert.equal(reads, 0, 'bedInputs: auto items cost nothing');
 });
+
+const gate = (t: number) => ({ id: 'fx', start: t, end: t + 0.5, asset: { kind: 'gen' as const, id: 'click' }, keys: { volume: [{ t: 0, v: 0, ease: 'hold' as const }, { t: 0.3, v: 1, ease: 'hold' as const }] }, props: {} });
+const sfxTl = (items: any[]) => ({ version: 1 as const, shotEdits: {}, tracks: [
+  { id: 'v', kind: 'video' as const, name: 'v', muted: false, hidden: false, locked: false, items: [{ id: 'm', start: 0, end: 10, srcIn: 0, srcOut: 10, props: {} }] },
+  { id: 's', kind: 'sfx' as const, name: 's', muted: false, hidden: false, locked: false, items },
+] });
+
+test('M3 gen SFX volume curve runs in item time, not buffer time (anchor 0.2 s)', async () => {
+  (globalThis as any).AudioBuffer = FakeAB;
+  const { timelineBed } = await import('../src/lib/overlay.ts');
+  const { soundOf } = await import('../src/lib/sound.ts');
+  const edit = buildEdit(words, 10, pack, 1, {});
+  const sr = 1000;
+  const sfx = async () => ({ buf: tone(sr, 1, 0.5), anchor: 0.2, level: 1 });
+  const b = (await timelineBed(edit, sfxTl([gate(5)]), soundOf({}), { sr, decode: async () => null, sfx }))!;
+  const at = (t: number) => Math.abs(b.getChannelData(0)[Math.round(t * sr)]);
+  assert.equal(at(5.2), 0, 'item-local 0.2 s is before the 0.3 s key: silent');
+  assert.ok(at(5.4) > 0.01, 'item-local 0.4 s is after it: audible');
+});
+
+test('M5 timelineBed skips an item whose loop/sfx render fails, and stops on abort', async () => {
+  (globalThis as any).AudioBuffer = FakeAB;
+  const { timelineBed } = await import('../src/lib/overlay.ts');
+  const { soundOf } = await import('../src/lib/sound.ts');
+  const edit = buildEdit(words, 10, pack, 1, {});
+  const sr = 1000;
+  const bad = { ...gate(2), id: 'bad', asset: { kind: 'gen' as const, id: 'whoosh' } };
+  const sfx = async (id: string) => { if (id === 'whoosh') throw new Error('no render'); return { buf: tone(sr, 1, 0.5), anchor: 0, level: 1 }; };
+  const b = (await timelineBed(edit, sfxTl([bad, gate(5)]), soundOf({}), { sr, decode: async () => null, sfx }))!;
+  assert.ok(Math.abs(b.getChannelData(0)[Math.round(5.4 * sr)]) > 0.01, 'the good item still plays');
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(timelineBed(edit, sfxTl([gate(5)]), soundOf({}), { sr, decode: async () => null, sfx, signal: ac.signal }), /cancelled/);
+});

@@ -206,3 +206,16 @@ test('detach: auto music with p.group "auto" picks the track for the pack group 
     assert.equal(it.asset!.id, resolveTrack(soundOf(p.sound), g)!.id, g);
   }
 });
+
+test('M4 capsFromTimeline derives the Main Video segs once for all hand caption items', () => {
+  const e = old();
+  const tl0 = defaultTimeline(e, proj());
+  const { tl } = detach(tl0, tl0.tracks.find((t) => t.kind === 'caption')!.items[0].id, proj(), pack.group);
+  const main = mainTrack(tl);
+  const items = main.items;
+  let reads = 0;
+  Object.defineProperty(main, 'items', { get: () => { reads++; return items; } });
+  const caps = capsFromTimeline(tl)!;
+  assert.ok(caps.length >= 2 && tl.tracks.find((t) => t.kind === 'caption')!.items.every((i) => i.anchor));
+  assert.equal(reads, 1);
+});

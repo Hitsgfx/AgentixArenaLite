@@ -84,30 +84,34 @@ export async function timelineBed(edit: Edit, tl: Timeline, s: SoundSettings, o:
   sr: number; decode: (item: Item) => Promise<AudioBuffer | null>;
   loop?: (id: string, sr: number) => Promise<{ buf: AudioBuffer; loop: number }>;
   sfx?: (id: SfxId, sr: number) => Promise<{ buf: AudioBuffer; anchor: number; level: number }>;
+  signal?: AbortSignal;
 }): Promise<AudioBuffer | null> {
   const { sr } = o;
   const loopOf = o.loop ?? ((id: string, r: number) => renderLoop(trackById(id), r));
   const sfxOf = o.sfx ?? renderSfx;
   const music: BedMusic[] = [], user: { t: number; buf: AudioBuffer; gain: number }[] = [];
   for (const b of bedInputs(tl)) {
+    if (o.signal?.aborted) throw new Error('cancelled');
     const len = Math.round((b.end - b.t) * sr);
     if (len <= 0) continue;
     const vol = b.volume ? (sec: number) => sampleKey(b.volume, sec, 1) : undefined;
     if (b.kind === 'music') {
       // shortcut: music starts from the top of its loop/file (srcIn ignored), upgrade when music items get trimmed in the UI.
-      if (b.asset.kind === 'gen') { const L = await loopOf(b.asset.id, sr); music.push({ t: b.t, len, buf: L.buf, loop: L.loop, vol }); continue; }
-      const src = await o.decode(b.item);
+      if (b.asset.kind === 'gen') { const L = await loopOf(b.asset.id, sr).catch(() => null); if (!L) continue; music.push({ t: b.t, len, buf: L.buf, loop: L.loop, vol }); continue; }
+      const src = await o.decode(b.item).catch(() => null);
       if (!src) continue;
       normalize(src, src.length, -20); // the same level the uploaded-music path uses
       music.push({ t: b.t, len, buf: src, loop: src.length / sr, xfade: src.length >= len ? 0 : Math.min(Math.round(sr * 1.5), Math.floor(src.length / 4)), vol });
       continue;
     }
     if (b.asset.kind === 'gen') {
-      const fx = await sfxOf(b.asset.id as SfxId, sr);
-      user.push({ t: b.t - fx.anchor, buf: vol ? baked(fx.buf, 0, fx.buf.length, vol) : fx.buf, gain: fx.level });
+      const fx = await sfxOf(b.asset.id as SfxId, sr).catch(() => null); // one bad render skips the item, not the export
+      if (!fx) continue;
+      // the buffer starts fx.anchor before the item, so the curve is read in item time
+      user.push({ t: b.t - fx.anchor, buf: vol ? baked(fx.buf, 0, fx.buf.length, (sec) => vol(sec - fx.anchor)) : fx.buf, gain: fx.level });
       continue;
     }
-    const src = await o.decode(b.item);
+    const src = await o.decode(b.item).catch(() => null);
     const off = Math.round((b.item.srcIn ?? 0) * sr), n = src ? Math.min(src.length - off, len) : 0;
     if (!src || n <= 0) continue;
     let pk = 0;

@@ -121,7 +121,7 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
   if (!hand.length) return null;
   const caps: CapGroup[] = [];
   for (const it of hand) {
-    const r = it.anchor ? anchoredTime(tl, it.anchor) : { start: it.start, end: it.end };
+    const r = it.anchor ? anchoredTime(tl, it.anchor, segs) : { start: it.start, end: it.end };
     if (!r) continue;
     const words: Word[] = [];
     for (const w of (it.props.words as Word[] | undefined) ?? []) {
