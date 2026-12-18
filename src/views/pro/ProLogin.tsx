@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { authConfigured, previewBypassAllowed, signInGoogle, signInEmail, enterPreview, allowedDomains, teamOnly, takeRefused, type ProUser } from '../../lib/auth';
 import Icon from '../../components/Icon';
 
-export default function ProLogin({ onUser }: { onUser: (u: ProUser) => void }) {
+export default function ProLogin({ onUser, down = false }: { onUser: (u: ProUser) => void; down?: boolean }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const doms = allowedDomains().map((d) => '@' + d).join(', ');
@@ -46,6 +46,12 @@ export default function ProLogin({ onUser }: { onUser: (u: ProUser) => void }) {
           <button type="submit" className="btn btn-lg btn-g w100" disabled={busy || !authConfigured}><Icon name="mail" size={17} /> Email me a sign-in link</button>
           <p className="note">{teamOnly ? <>Open to {doms} and invited emails. Ask an admin for access.</> : 'Sign in with Google or get an email link.'}</p>
           {msg && <div className={msg.ok ? 'card note' : 'err'} role="status">{msg.t}</div>}
+          {down && authConfigured && (
+            <div className="err" role="status">
+              Sign-in is unavailable right now: the sign-in service didn't answer. Try again in a few minutes.
+              <button type="button" className="btn btn-g btn-sm" style={{ marginLeft: 8 }} onClick={() => location.reload()}>Retry</button>
+            </div>
+          )}
           {!authConfigured && (
             <div className="card note" role="status">
               Sign-in isn't connected on this deploy yet (needs the Supabase keys in Vercel).

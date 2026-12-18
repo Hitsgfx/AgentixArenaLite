@@ -4,6 +4,7 @@ import Projects from './views/Projects';
 import Library from './views/Library';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
+import { withTimeout } from './lib/timeout';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
@@ -26,6 +27,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [user, setUser] = useState<ProUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authDown, setAuthDown] = useState(false);
   const [defaultPack, setDefaultPackState] = useState<string>(() => { try { return localStorage.getItem('aal.pack') || 'auto'; } catch { return 'auto'; } });
   const [defaultCap, setDefaultCapState] = useState<string>(() => { try { return localStorage.getItem('aal.cap') || 'auto'; } catch { return 'auto'; } });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -78,13 +80,14 @@ export default function App() {
     if (import.meta.env.DEV) (window as any).__aalUse = (blob: Blob, name: string, tab: LibTab | 'stock', shot?: string) => setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row: { id: 'dev:' + name, name, tab }, blob, shot }));
   }, []);
   useEffect(() => {
-    currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
+    // Supabase can be unreachable (paused project, offline): show the login with a notice instead of hanging.
+    withTimeout(currentUser(), 10_000).then((u) => { setUser(u); setAuthReady(true); }).catch(() => { setAuthDown(true); setAuthReady(true); });
     return onAuthChange((u) => setUser(u));
   }, []);
 
   if (!authReady) return <div className="page"><p className="note">Checking sign-in…</p></div>;
   // Before the shell has ever mounted the login replaces it; after, it sits over the still-mounted shell so a running job survives.
-  if (!user && !shellMounted.current) return <ProLogin onUser={setUser} />;
+  if (!user && !shellMounted.current) return <ProLogin onUser={setUser} down={authDown} />;
   if (user) shellMounted.current = true;
 
   const { tab } = route;
@@ -136,7 +139,7 @@ export default function App() {
           </>
         )}
       </main>
-      {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
+      {!user && <div className="login-over"><ProLogin onUser={setUser} down={authDown} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>
   );
