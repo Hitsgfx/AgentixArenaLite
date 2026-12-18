@@ -192,8 +192,8 @@ test('tracks: addTrack video makes media, setTrack, moveTrack, deleteTrack rules
   const t2 = addTrack(t0, 'text', 'Titles');
   assert.equal(t2.tracks.findIndex((t) => t.name === 'Titles'), 4, 'after the last Text track');
   assert.equal(setTrack(t0, 'b', { muted: true }).tracks[1].muted, true);
-  assert.deepEqual(moveTrack(t0, 'm', 0).tracks.map((t) => t.id), ['m', 'v', 'b', 'b2', 't', 'L']);
-  assert.deepEqual(moveTrack(t0, 'v', 99).tracks.map((t) => t.id).at(-1), 'v');
+  assert.deepEqual(moveTrack(t0, 'm', 0).tracks.map((t) => t.id), ['v', 'm', 'b', 'b2', 't', 'L'], 'Main Video stays first');
+  assert.equal(moveTrack(t0, 'v', 99), t0, 'Main Video does not move');
   assert.equal(deleteTrack(t0, 'b').ok, false, 'not empty');
   assert.equal(ok(deleteTrack(t0, 'b2')).tracks.length, 5);
   const onlyMain: Timeline = { ...t0, tracks: [{ ...t0.tracks[0], items: [] }] };

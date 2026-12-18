@@ -76,3 +76,12 @@ test('snapMove snaps whichever edge is closer and says where', () => {
   assert.deepEqual(snapMove(1.04, 1, [2, 10], 100), { start: 1, at: 2 }, 'end edge');
   assert.deepEqual(snapMove(4, 1, [2, 10], 100), { start: 4, at: null }, 'nothing near');
 });
+
+test('clampTrim is one-sided, so its bound can be found once at pointerdown (±Infinity) and applied with max/min', () => {
+  const tl = fixture();
+  const sp = spansOf(tl, timelineSegs(tl));
+  for (const [id, edge, clip] of [['v1', 'start'], ['v1', 'end'], ['v2', 'end'], ['b1', 'start'], ['b1', 'end', 2], ['b1', 'end'], ['t1', 'start']] as [string, 'start' | 'end', number?][]) {
+    const bound = clampTrim(tl, sp, id, edge, edge === 'start' ? -Infinity : Infinity, 30, clip);
+    for (const to of [-5, 0, 1.5, 4, 6.2, 9, 40]) assert.equal(edge === 'start' ? Math.max(to, bound) : Math.min(to, bound), clampTrim(tl, sp, id, edge, to, 30, clip), `${id} ${edge} ${to}`);
+  }
+});

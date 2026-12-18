@@ -19,6 +19,7 @@ import ShotsPanel from './editor/ShotsPanel';
 import BrollPanel from './editor/BrollPanel';
 import SoundPanel from './editor/SoundPanel';
 import TimelineEditor, { type TlOp } from './editor/TimelineEditor';
+import Inspector from './editor/Inspector';
 import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
@@ -109,6 +110,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [tab, setTab] = useState<Tab>('style');
   const [focusShot, setFocusShot] = useState<{ key: string; n: number }>();
   const [sel, setSel] = useState<LayerId | null>(null);
+  const [tlSel, setTlSel] = useState<string | null>(null); // the one timeline item selected, for the Inspector
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
   useEffect(() => onSegState(setSeg), []);
@@ -529,7 +531,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     const p = projRef.current;
     if (!p || !edit || !tlShown) return false;
     let why = '';
-    const next = withTimeline(p.timeline ? p : { ...p, timeline: tlShown }, edit, (tl0) => {
+    const base = p.timeline ? p : { ...p, timeline: tlShown };
+    const next = withTimeline(base, edit, (tl0) => {
       let tl = tl0, q = p;
       for (const id of detachIds) {
         const d = detach(tl, id, q, pack.group);
@@ -542,7 +545,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       return { tl: r.tl, p: q };
     });
     if (why) { toast(why); return false; }
-    upd(() => next);
+    if (next === base) return true; // nothing changed: no undo step, nothing written
+    // only the keys this changed, so a queued update to anything else isn't overwritten by this (older) p
+    const patch = Object.fromEntries((['timeline', 'shotEdits', 'sound', 'userSfx'] as const).filter((k) => next[k] !== p[k]).map((k) => [k, next[k]]));
+    upd(patch as Partial<Project>);
     return true;
   };
 
@@ -718,8 +724,14 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <div className="ed-main">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} />
-        {tlShown && <TimelineEditor tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl} />}
+          onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} hideShotStrip={!!tlShown} />
+        {tlShown && <TimelineEditor tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+          onSelect={(ids) => {
+            const id = ids.length === 1 ? ids[0] : null;
+            setTlSel(id);
+            // captions are styled in the Text panel; every other item opens the Inspector
+            if (id && tlShown.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.id === id))) setTab('text');
+          }} />}
         </div>
         <div className="side">
           <div className="card">
@@ -753,6 +765,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
                 onChange={(e) => { setMacFolderState(e.target.value); setMacFolder(e.target.value); }} />
             </label>
           </div>
+
+          {tlSel && tlShown && <Inspector tl={tlShown} id={tlSel} now={now} apply={applyTl} />}
 
           <div className="tabs">
             {TABS.map((tb) => <button key={tb.id} className={tab === tb.id ? 'on' : ''} onClick={() => setTab(tb.id)}><Icon name={tb.icon} size={15} />{tb.name}</button>)}

@@ -274,12 +274,14 @@ export function setTrack(tl: Timeline, trackId: string, patch: Partial<Pick<Trac
   return { ...tl, tracks: tl.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) };
 }
 
+/** Reorder a track (later tracks draw on top). Main Video stays first: it never moves and nothing goes above it. */
 export function moveTrack(tl: Timeline, trackId: string, toIndex: number): Timeline {
   const from = tl.tracks.findIndex((t) => t.id === trackId);
-  if (from < 0) return tl;
+  if (from < 0 || tl.tracks[from] === mainTrack(tl)) return tl;
   const tracks = [...tl.tracks];
   const [t] = tracks.splice(from, 1);
-  tracks.splice(Math.max(0, Math.min(tracks.length, toIndex)), 0, t);
+  const lo = tracks[0] === mainTrack(tl) ? 1 : 0;
+  tracks.splice(Math.max(lo, Math.min(tracks.length, toIndex)), 0, t);
   return { ...tl, tracks };
 }
 
@@ -336,4 +338,44 @@ export function linkToSpeech(tl: Timeline, itemId: string, segs: Seg[]): Timelin
   if (cutOut(tl, item, segs)) return tl;
   const sp = spanOf(tl, item, segs);
   return withItems(tl, swap(track, item, { ...item, ...sp, anchor: anchorAt(segs, sp.start, sp.end, track.kind === 'sfx') }));
+}
+
+/** Patch an item's props (an undefined value deletes the prop, e.g. layout: undefined = Auto). Main Video items are allowed. */
+export function setProps(tl: Timeline, itemId: string, patch: Record<string, unknown>): Result {
+  const loc = locate(tl, itemId);
+  const why = blocked(tl, loc);
+  if (why) return fail(why);
+  const { track, item } = loc!;
+  const props = { ...item.props, ...patch };
+  for (const [k, v] of Object.entries(patch)) if (v === undefined) delete props[k];
+  return done(withItems(tl, swap(track, item, { ...item, props })));
+}
+
+const KEY_EPS = 1e-3; // the same "same time" setKey uses
+/** Move the key at item-local `from` to `to`, clamped to 0..the item's length; a key already at `to` is replaced. */
+export function moveKey(tl: Timeline, itemId: string, prop: KeyProp, from: number, to: number): Result {
+  const loc = locate(tl, itemId);
+  const why = blocked(tl, loc) ?? (loc!.track === mainTrack(tl) ? 'Main Video clips have no keyframes.' : null);
+  if (why) return fail(why);
+  const { track, item } = loc!;
+  const ks = item.keys?.[prop] ?? [];
+  const k = ks.find((x) => Math.abs(x.t - from) < KEY_EPS);
+  if (!k) return fail('No keyframe there.');
+  const sp = spanOf(tl, item, timelineSegs(tl));
+  const t = Math.max(0, Math.min(sp.end - sp.start, to));
+  const next = [...ks.filter((x) => x !== k && Math.abs(x.t - t) >= KEY_EPS), { ...k, t }].sort((a, b) => a.t - b.t);
+  return done(withItems(tl, swap(track, item, { ...item, keys: { ...item.keys, [prop]: next } })));
+}
+
+/** Remove the key at item-local t (the last one removes the prop). Nothing there, Main Video, auto or locked: tl unchanged. */
+export function removeKey(tl: Timeline, itemId: string, prop: KeyProp, t: number): Timeline {
+  const loc = locate(tl, itemId);
+  if (blocked(tl, loc) || loc!.track === mainTrack(tl)) return tl;
+  const { track, item } = loc!;
+  const ks = item.keys?.[prop] ?? [];
+  const next = ks.filter((x) => Math.abs(x.t - t) >= KEY_EPS);
+  if (next.length === ks.length) return tl;
+  const keys = { ...item.keys, [prop]: next };
+  if (!next.length) delete keys[prop];
+  return withItems(tl, swap(track, item, { ...item, keys }));
 }

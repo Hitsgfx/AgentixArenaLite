@@ -4,8 +4,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './tl.css';
 import Icon from '../../components/Icon';
-import { mainTrack, timelineSegs, type Timeline, type Track, type Item, type TrackKind } from '../../lib/tracks';
-import { moveItem, trimItem, blade, removeItems, duplicateItem, addTrack, setTrack, deleteTrack, addItem, snapTime, snapTargets, type Result } from '../../lib/tledit';
+import { mainTrack, timelineSegs, type Timeline, type Track, type Item, type TrackKind, type KeyProp } from '../../lib/tracks';
+import { moveItem, trimItem, blade, removeItems, duplicateItem, addTrack, setTrack, moveTrack, deleteTrack, addItem, moveKey, snapTime, snapTargets, type Result } from '../../lib/tledit';
 import { timeToX, xToTime, visibleRange, spansOf, nextEdit, clampTrim, boxSelect, snapMove, type Span } from '../../lib/tlview';
 import { timelineBlocks, blockLabel, movedPast, LAYOUT_NAMES, type TlBlock } from '../../lib/timeline';
 import { isTypingTarget } from '../../lib/undo';
@@ -19,6 +19,8 @@ interface Props {
   seek: (t: number) => void;
   /** Runs op on the current timeline after detaching the auto items in detachIds; false (and a toast) when refused. */
   apply: (op: TlOp, detachIds?: string[]) => boolean;
+  /** The selection changed (the Inspector follows a single selected item). */
+  onSelect?: (ids: string[]) => void;
 }
 
 const ROW_H = 34, RULER_H = 22, FRAME = 1 / 30, ZMAX = 400;
@@ -71,13 +73,16 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
               : lay ? `Layout ${lay} is set on this clip and overrides the Shots panel` : auto ? `${label} · automatic: editing it makes it yours` : label;
             return (
               <div key={it.id} data-id={it.id} title={title}
-                className={`tle-item k-${tr.kind}` + (sel.has(it.id) ? ' sel' : '') + (auto || (isMain && it.props.auto === true) ? ' auto' : '') + (!live ? ' dead' : '')}
+                className={`tle-item k-${tr.kind}` + (sel.has(it.id) ? ' sel' : '') + (it.keys ? ' keyed' : '') + (auto || (isMain && it.props.auto === true) ? ' auto' : '') + (!live ? ' dead' : '')}
                 style={{ left: s.start * zoom, width: Math.max(3, (s.end - s.start) * zoom) }}>
                 {isMain ? blocks.filter((b) => b.leftPct * edit.duration / 100 < s.end && (b.leftPct + b.widthPct) * edit.duration / 100 > s.start).map((b) => (
                   <span key={b.key} className="tle-shot" style={{ left: (b.leftPct / 100) * edit.duration * zoom - s.start * zoom, width: (b.widthPct / 100) * edit.duration * zoom, background: b.color }}>{b.showLabel ? blockLabel(b) : ''}</span>
                 )) : <span className="tle-lbl">{label}</span>}
                 {lay && <b className="tle-ov" title="Set on this clip: overrides the Shots panel">{lay} · overrides Shots</b>}
                 {live && !tr.locked && <><i data-edge="start" className="tle-h l" /><i data-edge="end" className="tle-h r" /></>}
+                {live && !isMain && diamonds(it).map(([t, ps]) => (
+                  <i key={t} className="tle-kf" data-kt={t} data-kp={ps.join(',')} style={{ left: t * zoom }} title={`Keyframe: ${ps.join(', ')} (drag to move, click to go there)`} />
+                ))}
               </div>
             );
           })}
@@ -87,13 +92,22 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
   );
 });
 
+/** One diamond per keyframe time (item-local), with every prop keyed there. */
+function diamonds(it: Item): [number, KeyProp[]][] {
+  const at = new Map<number, KeyProp[]>();
+  for (const [p, ks] of Object.entries(it.keys ?? {}) as [KeyProp, { t: number }[]][]) for (const k of ks ?? []) at.set(k.t, [...(at.get(k.t) ?? []), p]);
+  return [...at].sort((a, b) => a[0] - b[0]);
+}
+
 type Drag =
   | { kind: 'scrub' }
   | { kind: 'box'; x0: number; y0: number; add: boolean; moved: boolean }
   | { kind: 'move'; id: string; ids: string[]; x0: number; y0: number; row0: number; spans: Map<string, Span>; targets: number[]; els: HTMLElement[]; moved: boolean; dt: number; row: number; main: boolean }
-  | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; s: Span; w: number; targets: number[]; el: HTMLElement; moved: boolean; to: number };
+  | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; s: Span; w: number; targets: number[]; el: HTMLElement; moved: boolean; to: number; bound: number }
+  | { kind: 'key'; id: string; props: KeyProp[]; x0: number; t0: number; t: number; len: number; start: number; el: HTMLElement; moved: boolean };
 
-export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply }: Props) {
+export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect }: Props) {
+  const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const snapLine = useRef<HTMLDivElement>(null);
@@ -112,13 +126,14 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   const fit = Math.max(1, (viewW - 40) / Math.max(1, edit.duration));
   const z = zoom ?? fit;
   const zMin = Math.min(fit, 10);
-  const end = Math.max(edit.duration, ...[...sp.values()].map((s) => s?.end ?? 0));
+  const end = useMemo(() => Math.max(edit.duration, ...[...sp.values()].map((s) => s?.end ?? 0)), [sp, edit.duration]);
   const width = end * z + 240;
   // Only re-render the lanes every half view of scrolling; draw one view either side.
   const half = Math.max(100, viewW / 2);
   const scrollQ = Math.floor(scroll / half) * half;
   const range = useMemo(() => visibleRange(viewW * 3, z, Math.max(0, scrollQ - viewW)), [viewW, z, scrollQ]);
 
+  useEffect(() => { onSelect?.([...sel]); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = scroller.current; if (!el) return;
     const ro = new ResizeObserver(([en]) => setViewW(en.contentRect.width));
@@ -181,8 +196,10 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const el = e.target as HTMLElement | null;
-    if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(el) || el?.tagName === 'SELECT' || (el?.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(el) || el?.tagName === 'SELECT' || (el?.tagName === 'INPUT' && /^(range|checkbox|radio)$/.test((el as HTMLInputElement).type))) return;
     const k = e.key;
+    // arrows seek only while focus is in the timeline; elsewhere they keep their own job (scrolling, sliders)
+    if (k.startsWith('Arrow') && !root.current?.contains(document.activeElement)) return;
     if (k === 'b' || k === 'B') bladeAt(now);
     else if (k === 'Delete' || k === 'Backspace') { if (!sel.size) return; del(e.shiftKey); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') seek(now + (k === 'ArrowLeft' ? -FRAME : FRAME));
@@ -206,6 +223,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const tgt = e.target as HTMLElement;
+    root.current?.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     if (tgt.closest('[data-ruler]')) { drag.current = { kind: 'scrub' }; seek(tAt(e.clientX)); return; }
     const itEl = tgt.closest<HTMLElement>('[data-id]');
@@ -218,9 +236,18 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
     if (e.shiftKey) { if (nextSel.has(id)) nextSel.delete(id); else nextSel.add(id); }
     setSel(nextSel);
     if (!s || track.locked || e.shiftKey) { drag.current = null; return; }
+    if (tgt.dataset.kt) {
+      const t0 = +tgt.dataset.kt;
+      drag.current = { kind: 'key', id, props: tgt.dataset.kp!.split(',') as KeyProp[], x0: e.clientX, t0, t: t0, len: s.end - s.start, start: s.start, el: tgt, moved: false };
+      return;
+    }
     const edge = tgt.dataset.edge as 'start' | 'end' | undefined;
     if (edge) {
-      drag.current = { kind: 'trim', id, edge, x0: e.clientX, s, w: itEl.offsetWidth, el: itEl, moved: false, to: s[edge], targets: targetsWithout([s[edge]]) };
+      const it = itemOf(id)!;
+      const clip = brolls.find((b) => it.asset && b.id === it.asset.id);
+      // clampTrim is a one-sided clamp, so its limit is found once here: no track scans per move
+      const bound = clampTrim(tl, sp, id, edge, edge === 'start' ? -Infinity : Infinity, srcDur, clip?.kind === 'video' && clip.dur > 0 ? clip.dur : undefined);
+      drag.current = { kind: 'trim', id, edge, x0: e.clientX, s, w: itEl.offsetWidth, el: itEl, moved: false, to: s[edge], bound, targets: targetsWithout([s[edge]]) };
       return;
     }
     const isMain = track === main;
@@ -235,7 +262,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current; if (!d) return;
     if (d.kind === 'scrub') { seek(tAt(e.clientX)); return; }
-    if (!d.moved && !movedPast(d.x0, e.clientX) && !(d.kind !== 'trim' && Math.abs(e.clientY - d.y0) > 4)) return;
+    if (!d.moved && !movedPast(d.x0, e.clientX) && !(d.kind !== 'trim' && d.kind !== 'key' && Math.abs(e.clientY - d.y0) > 4)) return;
     d.moved = true;
     const dx = e.clientX - d.x0;
     if (d.kind === 'box') {
@@ -244,13 +271,16 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       Object.assign(b.style, { display: 'block', left: `${x0}px`, top: `${y0}px`, width: `${Math.abs(dx)}px`, height: `${Math.abs(e.clientY - d.y0)}px` });
       return;
     }
+    if (d.kind === 'key') {
+      d.t = Math.round(Math.max(0, Math.min(d.len, d.t0 + dx / z)) * 30) / 30;
+      d.el.style.left = `${d.t * z}px`;
+      return;
+    }
     if (d.kind === 'trim') {
       let to = d.s[d.edge] + dx / z;
       let at: number | null = null;
       if (!e.altKey) { const sn = snapTime(to, d.targets, z); if (sn !== to) at = to = sn; }
-      const it = itemOf(d.id)!;
-      const clip = brolls.find((b) => it.asset && b.id === it.asset.id);
-      to = clampTrim(tl, sp, d.id, d.edge, to, srcDur, clip?.kind === 'video' && clip.dur > 0 ? clip.dur : undefined);
+      to = d.edge === 'start' ? Math.max(to, d.bound) : Math.min(to, d.bound);
       if (at != null && Math.abs(at - to) > 1e-6) at = null;
       d.to = to;
       const px = (to - d.s[d.edge]) * z;
@@ -289,6 +319,11 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       setSel(d.add ? new Set([...sel, ...hit]) : new Set(hit));
       return;
     }
+    if (d.kind === 'key') {
+      if (!d.moved || Math.abs(d.t - d.t0) < 1e-6) { d.el.style.left = `${d.t0 * z}px`; if (!d.moved) seek(d.start + d.t0); return; }
+      apply((x) => { let cur = x; for (const p of d.props) { const r = moveKey(cur, d.id, p, d.t0, d.t); if (!r.ok) return r; cur = r.tl; } return cur; });
+      return;
+    }
     if (d.kind === 'trim') {
       d.el.style.transform = ''; d.el.style.width = `${Math.max(3, d.w)}px`;
       if (d.moved && Math.abs(d.to - d.s[d.edge]) > 1e-6) apply((t) => trimItem(t, d.id, d.edge, d.to), autoIds([d.id]));
@@ -299,6 +334,17 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
     const dest = d.row !== d.row0 ? tl.tracks[d.row].id : undefined;
     if (Math.abs(d.dt) < 1e-6 && !dest) return;
     apply(run(d.ids, (t, id) => moveItem(t, id, d.spans.get(id)!.start + d.dt, dest)), autoIds(d.ids));
+  };
+
+  /** pointercancel / lost capture: drop the gesture and undo its inline styles (never commits; up has cleared drag by then). */
+  const cancel = () => {
+    const d = drag.current; drag.current = null;
+    showSnap(null);
+    if (boxEl.current) boxEl.current.style.display = 'none';
+    if (!d) return;
+    if (d.kind === 'trim') { d.el.style.transform = ''; d.el.style.width = `${Math.max(3, d.w)}px`; }
+    else if (d.kind === 'move') for (const el of d.els) el.style.transform = '';
+    else if (d.kind === 'key') d.el.style.left = `${d.t0 * z}px`;
   };
 
   // Double-click on an empty spot of a Text track adds a 2 s text item there.
@@ -312,9 +358,10 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
 
   const rename = (t: Track, name: string) => { if (name.trim() && name !== t.name) apply((x) => setTrack(x, t.id, { name: name.trim() })); };
   const flag = (t: Track, k: 'muted' | 'hidden' | 'locked') => apply((x) => setTrack(x, t.id, { [k]: !t[k] }));
+  const shift = (t: Track, by: -1 | 1) => apply((x) => moveTrack(x, t.id, x.tracks.findIndex((y) => y.id === t.id) + by));
 
   return (
-    <div className={'tle' + (tool === 'blade' ? ' blade' : '')}>
+    <div className={'tle' + (tool === 'blade' ? ' blade' : '')} ref={root} tabIndex={-1}>
       <div className="tle-bar">
         <div className="seg">
           <button className={tool === 'select' ? 'on' : ''} onClick={() => setTool('select')} title="Select and drag (Esc)"><Icon name="move" size={14} /></button>
@@ -336,8 +383,12 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       <div className="tle-body">
         <div className="tle-heads">
           <div style={{ height: RULER_H }} />
-          {tl.tracks.map((t) => (
+          {tl.tracks.map((t, i) => (
             <div key={t.id} className="tle-head" style={{ height: ROW_H }}>
+              {t !== main && <span className="tle-ord">
+                <button disabled={i <= 1} onClick={() => shift(t, -1)} title="Move track up (draws under the tracks below it)" aria-label="Move track up">▴</button>
+                <button disabled={i === tl.tracks.length - 1} onClick={() => shift(t, 1)} title="Move track down (draws over the tracks above it)" aria-label="Move track down">▾</button>
+              </span>}
               <input defaultValue={t.name} key={t.name} aria-label="Track name" onBlur={(e) => rename(t, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
               <button className={t.hidden ? 'on' : ''} aria-pressed={t.hidden} onClick={() => flag(t, 'hidden')} title={t.hidden ? 'Show' : 'Hide'}><Icon name={t.hidden ? 'eyeOff' : 'eye'} size={13} /></button>
               <button className={t.muted ? 'on' : ''} aria-pressed={t.muted} onClick={() => flag(t, 'muted')} title={t.muted ? 'Unmute' : 'Mute'}><Icon name="wave" size={13} /></button>
@@ -348,7 +399,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
         </div>
         <div className="tle-scroll" ref={scroller} onScroll={(e) => setScroll(e.currentTarget.scrollLeft)}>
           <div className="tle-content" ref={content} style={{ width, height: RULER_H + tl.tracks.length * ROW_H }}
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={dbl}>
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel} onDoubleClick={dbl}>
             <Lanes tl={tl} sp={sp} zoom={z} range={range} sel={sel} edit={edit} brolls={brolls} width={width} />
             <div className="tle-ph" style={{ transform: `translateX(${timeToX(now, z, 0)}px)` }} />
             <div className="tle-snap" ref={snapLine} />

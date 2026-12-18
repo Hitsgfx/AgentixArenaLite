@@ -1,5 +1,5 @@
 // Pure view math for the timeline editor (TimelineEditor.tsx): zoom is px per second, scroll is px from time 0.
-import { mainTrack, type Timeline, type Item } from './tracks.ts';
+import { mainTrack, type Timeline, type Item, type KeyProp } from './tracks.ts';
 import { itemSpan } from './overlay.ts';
 import { snapTime } from './tledit.ts';
 import type { Seg } from './style.ts';
@@ -68,4 +68,9 @@ export function snapMove(start: number, len: number, targets: number[], pxPerSec
   const da = a !== start ? Math.abs(a - start) : Infinity, db = b !== start + len ? Math.abs(b - start - len) : Infinity;
   if (da === Infinity && db === Infinity) return { start, at: null };
   return da <= db ? { start: a, at: a } : { start: b - len, at: b };
+}
+
+/** Where to draw an item's keyframe diamonds for prop: sorted absolute times, start + k.t (start: where it plays, default item.start). */
+export function keyDiamonds(item: Item, prop: KeyProp, start = item.start): number[] {
+  return (item.keys?.[prop] ?? []).map((k) => start + k.t).sort((a, b) => a - b);
 }
