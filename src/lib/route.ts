@@ -25,6 +25,8 @@ export function stageTab(stage: string, tab: Tab): Tab | null {
 export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && (next === 'setup' || next === 'editor') && tab !== 'editor';
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
+/** I2: Create stays mounted (hidden) on other tabs, so its editor hotkeys act only on the Editor tab with no dialog open. */
+export const editorKeysOn = (tab: Tab, dialogOpen: boolean): boolean => tab === 'editor' && !dialogOpen;
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';
 /** R38: "+ New video" or opening another project from the AI edit setup drops what is on it (a new video is not saved yet), so ask first. */
 export const leaveNeedsConfirm = (stage: string): boolean => stage === 'setup';

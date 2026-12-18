@@ -112,9 +112,11 @@ interface Props {
   onRestart?: () => void;
   /** R42: the shell calls closeRef.current(ids) before Projects trashes or deletes them; the open one closes, pending autosave dropped. */
   closeRef?: { current: ((ids: string[]) => void) | null };
+  /** I2: the Editor tab is showing and no shell dialog is open; the editor's hotkeys (timeline keys, undo) act only then. */
+  active?: boolean;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef, active = true }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -625,10 +627,12 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   // Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo; a text field keeps its own undo.
   const projRef = useRef(project);
   projRef.current = project;
+  const keysOn = useRef(active);
+  keysOn.current = active;
   useEffect(() => {
     if (stage !== 'editor') return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || isTypingTarget(e.target as HTMLElement | null)) return;
+      if (!keysOn.current || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || isTypingTarget(e.target as HTMLElement | null)) return;
       const p = projRef.current;
       if (!p) return;
       e.preventDefault();
@@ -844,7 +848,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
           onShot={openShot} hideShotStrip={!!tlShown} />
-        {tlShown && <TimelineEditor tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+        {tlShown && <TimelineEditor active={active} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
           onShot={openShot}
           onSelect={(ids) => {
             const id = ids.length === 1 ? ids[0] : null;

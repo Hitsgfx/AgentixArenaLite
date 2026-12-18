@@ -5,7 +5,7 @@ import Library from './views/Library';
 import StartDialog, { type StartPick } from './views/start/StartDialog';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 import Renders, { useActive } from './views/Renders';
@@ -149,7 +149,7 @@ export default function App() {
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
-                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} closeRef={closeRef} />
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} toast={toast} onClose={(ids) => closeRef.current?.(ids)} />}
             {tab === 'editor' && stage === 'drop' && (

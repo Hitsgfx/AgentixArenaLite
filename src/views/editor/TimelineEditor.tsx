@@ -23,6 +23,8 @@ interface Props {
   onSelect?: (ids: string[]) => void;
   /** A click (no drag) on a Main Video shot opens it in the Shots panel (the Player's shot strip is hidden, R33). */
   onShot?: (key: string) => void;
+  /** I2: false while the editor is hidden (another tab) or a dialog is open: the keys do nothing. */
+  active?: boolean;
 }
 
 const ROW_H = 34, RULER_H = 22, FRAME = 1 / 30, ZMAX = 400;
@@ -114,7 +116,7 @@ type Drag =
   | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; s: Span; w: number; targets: number[]; el: HTMLElement; moved: boolean; to: number; bound: number }
   | { kind: 'key'; id: string; props: KeyProp[]; x0: number; t0: number; t: number; len: number; start: number; el: HTMLElement; moved: boolean };
 
-export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect, onShot }: Props) {
+export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect, onShot, active = true }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -203,6 +205,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   // Keys: B blade at the playhead, Delete / Shift+Delete, ←/→ a frame, ↑/↓ edit points, Esc clears. Space stays the Player's.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
+    if (!active) return;
     const el = e.target as HTMLElement | null;
     if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(el) || el?.tagName === 'SELECT' || (el?.tagName === 'INPUT' && /^(range|checkbox|radio)$/.test((el as HTMLInputElement).type))) return;
     const k = e.key;

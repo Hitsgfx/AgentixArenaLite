@@ -49,3 +49,11 @@ test('sign-out confirms while working or exporting', () => {
   assert.equal(stageTab('setup', 'projects'), 'editor');
 });
 test('#renders', () => assert.deepEqual(parseRoute('#renders'), { tab: 'renders', sub: 'new' }));
+
+test('I2: editor hotkeys only on the Editor tab with no dialog open', async () => {
+  const { editorKeysOn } = await import('../src/lib/route.ts');
+  assert.equal(editorKeysOn('editor', false), true);
+  assert.equal(editorKeysOn('projects', false), false, 'Projects tab: the hidden editor ignores B / Delete');
+  assert.equal(editorKeysOn('library', false), false);
+  assert.equal(editorKeysOn('editor', true), false, 'a dialog (New video, template picker) is open');
+});
