@@ -487,7 +487,7 @@ function rmsOf(chs: Float32Array[], n: number) {
   for (const d of chs) for (let i = 0; i < Math.min(n, d.length); i++) { s += d[i] * d[i]; c++; }
   return Math.sqrt(s / Math.max(1, c)) || 1e-6;
 }
-function normalize(buf: AudioBuffer, n: number, targetDb: number) {
+export function normalize(buf: AudioBuffer, n: number, targetDb: number) {
   const chs = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
   const g = dB(targetDb) / rmsOf(chs, n);
   for (const d of chs) for (let i = 0; i < d.length; i++) d[i] *= g;
@@ -662,8 +662,13 @@ export interface Bed { buf: AudioBuffer; events: SfxEvent[]; track: Track | null
  * Music + effects for the whole edit, already set against the voice (voice is normalized to about -16 dBFS RMS):
  * music sits ~15 dB under speech when ducked, ~7 dB under in gaps and at the end, effects ~2–4 dB under the voice peaks.
  */
-export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; peak?: number }[] }): Promise<Bed | null> {
-  if (!soundOn(s, o.user?.length ?? 0)) return null;
+export interface BedMusic { t: number; len: number; buf: AudioBuffer; loop: number; xfade?: number; vol?: (sec: number) => number }
+/**
+ * `user`: clips placed at t; `gain` replaces the -6 dBFS peak rule (timeline items).
+ * `music`: timeline music items, looped over their own span and set like the auto music (ducking, musicVol).
+ */
+export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; gain?: number }[]; music?: BedMusic[] }): Promise<Bed | null> {
+  if (!soundOn(s, (o.user?.length ?? 0) + (o.music?.length ?? 0))) return null;
   const sr = o.sr;
   const len = Math.max(1, Math.round(edit.duration * sr));
   const L = new Float32Array(len), R = new Float32Array(len);
@@ -695,6 +700,24 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
       L[i] *= g; R[i] *= g;
     }
   }
+  if (o.music?.length) {
+    const vol = dB(20 * Math.log10(clamp(s.musicVol, 0.05, 1) / 0.5));
+    const ducked = dB(-11), open = dB(-3), flat = dB(-7);
+    for (const m of o.music) {
+      const TL = new Float32Array(m.len), TR = new Float32Array(m.len);
+      tile(m.buf, Math.round(m.loop * sr), m.len, TL, TR, m.xfade ?? 0);
+      const a0 = Math.round(m.t * sr), fin = Math.round(0.25 * sr), fout = Math.max(1, Math.round(Math.min(1.8, m.len / sr / 4) * sr));
+      for (let i = 0; i < m.len; i++) {
+        const j = a0 + i;
+        if (j < 0 || j >= len) continue;
+        let g = s.duck ? ducked + (open - ducked) * (1 - envAt(j)) : flat;
+        if (i < fin) g *= i / fin;
+        if (i > m.len - fout) g *= 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (m.len - i) / fout));
+        g *= vol * (m.vol?.(i / sr) ?? 1);
+        L[j] += TL[i] * g; R[j] += TR[i] * g;
+      }
+    }
+  }
 
   const events = sfxEvents(edit, s.sfx);
   const fxVol = dB(20 * Math.log10(clamp(s.sfxVol, 0.05, 1) / 0.5));
@@ -704,11 +727,10 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
     addAt(L, R, fx.buf, Math.round((e.t - fx.anchor) * sr), fx.level * fxVol * duckAt(e.t));
   }
   // the user's own effects: anchor 0, level 1 after the same -6 dBFS peak rule as the built-in ones
-  // `peak` (timeline items): the clip's own peak, so a volume curve already baked into buf is not normalised away.
   for (const u of o.user ?? []) {
-    let pk = u.peak ?? 0;
-    if (u.peak == null) for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
-    addAt(L, R, u.buf, Math.round(u.t * sr), (0.5 / (pk || 1)) * fxVol * duckAt(u.t));
+    let pk = 0;
+    if (u.gain == null) for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+    addAt(L, R, u.buf, Math.round(u.t * sr), (u.gain ?? 0.5 / (pk || 1)) * fxVol * duckAt(u.t));
   }
 
   const buf = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: sr });

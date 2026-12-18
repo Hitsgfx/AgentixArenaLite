@@ -4,10 +4,11 @@
 import { lerp, outExpo, inOut } from './ease.ts';
 import { placed, resolveText, setText, resetTracking, caseText } from './text.ts';
 import type { TextOverrides } from './text.ts';
-import type { Timeline, Track, Item, Keyframe, KeyProp, TrackKind, Ease } from './tracks.ts';
+import { anchoredTime, type Timeline, type Track, type Item, type Keyframe, type KeyProp, type TrackKind, type Ease } from './tracks.ts';
+import { buildBed, normalize, renderLoop, renderSfx, trackById, type BedMusic, type SfxId, type SoundSettings } from './sound.ts';
 import type { FrameSrc } from './render.ts';
 import type { Pack, CaptionStyleId } from './packs.ts';
-import type { MG } from './style.ts';
+import type { MG, Edit } from './style.ts';
 
 const EASE: Record<Exclude<Ease, 'hold'>, (x: number) => number> = {
   linear: (x) => x, out: outExpo, inOut, in: (x) => 1 - outExpo(1 - x), // 'in' = outExpo mirrored
@@ -25,26 +26,90 @@ export function sampleKey(keys: Keyframe[] | undefined, t: number, fallback: num
   return keys[keys.length - 1].v;
 }
 
-/** Items playing at output time t (start inclusive, end exclusive) on visible, unmuted tracks, in track order. */
-export function itemsAt(tl: Timeline, t: number, kinds?: TrackKind[]): { track: Track; item: Item }[] {
-  const out: { track: Track; item: Item }[] = [];
+/** Where an item plays now: an anchored item follows its speech through cuts (null = cut out); a point anchor keeps the item's length. */
+export function itemSpan(tl: Timeline, item: Item): { start: number; end: number } | null {
+  if (!item.anchor) return { start: item.start, end: item.end };
+  const r = anchoredTime(tl, item.anchor);
+  return r && (r.end - r.start < 1e-9 ? { start: r.start, end: r.start + item.end - item.start } : r);
+}
+
+/** Items playing at output time t (start inclusive, end exclusive, from itemSpan) on visible, unmuted tracks, in track order. */
+export function itemsAt(tl: Timeline, t: number, kinds?: TrackKind[]): { track: Track; item: Item; start: number; end: number }[] {
+  const out: { track: Track; item: Item; start: number; end: number }[] = [];
   for (const track of tl.tracks) {
     if (track.hidden || track.muted || (kinds && !kinds.includes(track.kind))) continue;
-    for (const item of track.items) if (t >= item.start && t < item.end) out.push({ track, item });
+    for (const item of track.items) {
+      const r = itemSpan(tl, item);
+      if (r && t >= r.start && t < r.end) out.push({ track, item, ...r });
+    }
   }
   return out;
 }
 
-/** Source time inside an item's media at output time t. Export keys its decoded frames on this. */
-export const localT = (item: Item, t: number) => t - item.start + (item.srcIn ?? 0);
+/** Source time inside an item's media at output time t (start = its itemSpan start). Export keys its decoded frames on this. */
+export const localT = (item: Item, t: number, start = item.start) => t - start + (item.srcIn ?? 0);
 
-/** Timeline music/sfx/audio items to mix into the bed: hand-made, with an asset, on live tracks. */
-export function bedInputs(tl: Timeline): { t: number; asset: NonNullable<Item['asset']>; volume: Keyframe[] | undefined; item: Item }[] {
+/** Timeline music/sfx/audio items to mix into the bed: hand-made, with an asset, on live tracks, at their itemSpan. */
+export function bedInputs(tl: Timeline): { t: number; end: number; kind: TrackKind; asset: NonNullable<Item['asset']>; volume: Keyframe[] | undefined; item: Item }[] {
   return tl.tracks
     .filter((tr) => !tr.muted && !tr.hidden && (tr.kind === 'music' || tr.kind === 'sfx' || tr.kind === 'audio'))
-    .flatMap((tr) => tr.items)
-    .filter((it) => it.props.auto !== true && it.asset)
-    .map((item) => ({ t: item.start, asset: item.asset!, volume: item.keys?.volume, item }));
+    .flatMap((tr) => tr.items.map((item) => ({ tr, item, r: itemSpan(tl, item) })))
+    .filter(({ item, r }) => item.props.auto !== true && item.asset && r)
+    .map(({ tr, item, r }) => ({ t: r!.start, end: r!.end, kind: tr.kind, asset: item.asset!, volume: item.keys?.volume, item }));
+}
+
+/** buf[off, off+n) copied, times the volume curve. */
+function baked(src: AudioBuffer, off: number, n: number, vol?: (sec: number) => number): AudioBuffer {
+  const sr = src.sampleRate;
+  const out = new AudioBuffer({ length: n, numberOfChannels: src.numberOfChannels, sampleRate: sr });
+  for (let c = 0; c < src.numberOfChannels; c++) {
+    const a = src.getChannelData(c), d = out.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = a[off + i] * (vol ? vol(i / sr) : 1);
+  }
+  return out;
+}
+
+/**
+ * The timeline's hand-made audio as one bed: music items through buildBed's music path (looped, ducked, musicVol),
+ * sfx/audio items through its user path (sfxVol). 'gen' assets render with renderLoop / renderSfx; others come from decode.
+ */
+export async function timelineBed(edit: Edit, tl: Timeline, s: SoundSettings, o: {
+  sr: number; decode: (item: Item) => Promise<AudioBuffer | null>;
+  loop?: (id: string, sr: number) => Promise<{ buf: AudioBuffer; loop: number }>;
+  sfx?: (id: SfxId, sr: number) => Promise<{ buf: AudioBuffer; anchor: number; level: number }>;
+}): Promise<AudioBuffer | null> {
+  const { sr } = o;
+  const loopOf = o.loop ?? ((id: string, r: number) => renderLoop(trackById(id), r));
+  const sfxOf = o.sfx ?? renderSfx;
+  const music: BedMusic[] = [], user: { t: number; buf: AudioBuffer; gain: number }[] = [];
+  for (const b of bedInputs(tl)) {
+    const len = Math.round((b.end - b.t) * sr);
+    if (len <= 0) continue;
+    const vol = b.volume ? (sec: number) => sampleKey(b.volume, sec, 1) : undefined;
+    if (b.kind === 'music') {
+      // shortcut: music starts from the top of its loop/file (srcIn ignored), upgrade when music items get trimmed in the UI.
+      if (b.asset.kind === 'gen') { const L = await loopOf(b.asset.id, sr); music.push({ t: b.t, len, buf: L.buf, loop: L.loop, vol }); continue; }
+      const src = await o.decode(b.item);
+      if (!src) continue;
+      normalize(src, src.length, -20); // the same level the uploaded-music path uses
+      music.push({ t: b.t, len, buf: src, loop: src.length / sr, xfade: src.length >= len ? 0 : Math.min(Math.round(sr * 1.5), Math.floor(src.length / 4)), vol });
+      continue;
+    }
+    if (b.asset.kind === 'gen') {
+      const fx = await sfxOf(b.asset.id as SfxId, sr);
+      user.push({ t: b.t - fx.anchor, buf: vol ? baked(fx.buf, 0, fx.buf.length, vol) : fx.buf, gain: fx.level });
+      continue;
+    }
+    const src = await o.decode(b.item);
+    const off = Math.round((b.item.srcIn ?? 0) * sr), n = src ? Math.min(src.length - off, len) : 0;
+    if (!src || n <= 0) continue;
+    let pk = 0;
+    for (let c = 0; c < src.numberOfChannels; c++) { const d = src.getChannelData(c); for (let i = off; i < off + n; i++) pk = Math.max(pk, Math.abs(d[i])); }
+    // gain from the clip's own peak, so the volume curve baked in is not normalised away
+    user.push({ t: b.t, buf: baked(src, off, n, vol), gain: 0.5 / (pk || 1) });
+  }
+  if (!music.length && !user.length) return null;
+  return (await buildBed(edit, { ...s, music: 'off', sfx: [] }, { sr, group: '', user, music }))?.buf ?? null;
 }
 
 export interface OverlayCtx { frame: (asset: NonNullable<Item['asset']>, localT: number) => FrameSrc | null; pack: Pack; text?: TextOverrides; capStyle: CaptionStyleId }
@@ -63,15 +128,16 @@ const kv = (it: Item, k: KeyProp, lt: number, d: number) => sampleKey(it.keys?.[
 const xf = (it: Item, lt: number, x0: number, y0: number) =>
   ({ x: kv(it, 'x', lt, x0), y: kv(it, 'y', lt, y0), p: { scale: kv(it, 'scale', lt, 1) * 100, rotation: kv(it, 'rotation', lt, 0), opacity: kv(it, 'opacity', lt, 1) * 100 } });
 
-function drawMedia(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item, t: number, o: OverlayCtx) {
+function drawMedia(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item, t: number, start: number, o: OverlayCtx) {
   const a = it.asset;
   if (!a) return;
-  const fr = a.kind === 'drive' ? driveFrame?.(a, localT(it, t)) ?? null : o.frame(a, localT(it, t));
+  const lt = localT(it, t, start);
+  const fr = a.kind === 'drive' ? driveFrame?.(a, lt) ?? null : o.frame(a, lt);
   if (!fr) return;
   const pip = it.props.mode === 'pip';
   const s = pip ? (0.4 * W) / fr.w : Math.max(W / fr.w, H / fr.h);
   const w = fr.w * s, h = fr.h * s;
-  const { x, y, p } = xf(it, t - it.start, pip ? 0.72 : 0.5, pip ? 0.28 : 0.5);
+  const { x, y, p } = xf(it, t - start, pip ? 0.72 : 0.5, pip ? 0.28 : 0.5);
   placed(ctx, x * W, y * H, p, { x: -w / 2, y: -h / 2, w, h }, 'headline', undefined, () => ctx.drawImage(fr.img, -w / 2, -h / 2, w, h));
 }
 
@@ -83,8 +149,8 @@ function itemText(it: Item): string {
   return typeof it.props.behind === 'string' ? it.props.behind : '';
 }
 
-function drawText(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item, t: number, o: OverlayCtx) {
-  const lt = t - it.start;
+function drawText(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item, t: number, start: number, o: OverlayCtx) {
+  const lt = t - start;
   const custom = textStyles.get(String(it.props.style ?? ''));
   if (custom) return custom(ctx, it, lt, W, H, o);
   const tp = resolveText('headline', o.pack, W, H, o.capStyle, o.text);
@@ -105,9 +171,9 @@ function drawText(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item,
 
 /** Draws the hand-made broll/media/text items playing at t. Never touches ctx when there is nothing to draw. */
 export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, tl: Timeline, t: number, o: OverlayCtx): void {
-  for (const { track, item } of itemsAt(tl, t, ['broll', 'media', 'text'])) {
+  for (const { track, item, start } of itemsAt(tl, t, ['broll', 'media', 'text'])) {
     if (item.props.auto === true) continue;
-    if (track.kind === 'text') drawText(ctx, W, H, item, t, o);
-    else drawMedia(ctx, W, H, item, t, o);
+    if (track.kind === 'text') drawText(ctx, W, H, item, t, start, o);
+    else drawMedia(ctx, W, H, item, t, start, o);
   }
 }

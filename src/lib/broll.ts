@@ -122,10 +122,10 @@ export async function brollExporter(assets: BrollAsset[], edit: Edit, fps: numbe
       const out = new Map<string, FrameSrc>();
       if (!tl) return out;
       const t = frameIdx / fps;
-      for (const { item: it } of itemsAt(tl, t, ['broll', 'media'])) {
+      for (const { item: it, start, end } of itemsAt(tl, t, ['broll', 'media'])) {
         const a = it.props.auto !== true && it.asset?.kind === 'local' ? byId.get(it.asset.id) : undefined;
         if (!a) continue;
-        const key = `${a.id}@${localT(it, t)}`;
+        const key = `${a.id}@${localT(it, t, start)}`;
         const img = images.get(a.id);
         if (img) { out.set(key, { img, w: img.width, h: img.height }); continue; }
         const sk = sinks.get(a.id);
@@ -133,7 +133,7 @@ export async function brollExporter(assets: BrollAsset[], edit: Edit, fps: numbe
         let gen = itemGens.get(it.id);
         if (!gen) {
           const times: number[] = [];
-          for (let i = frameIdx; i < n; i++) { const ti = i / fps; if (ti >= it.end) break; times.push(Math.min(Math.max(0, localT(it, ti)), Math.max(0, a.dur - 0.05))); }
+          for (let i = frameIdx; i < n; i++) { const ti = i / fps; if (ti >= end) break; times.push(Math.min(Math.max(0, localT(it, ti, start)), Math.max(0, a.dur - 0.05))); }
           gen = sk.sink.canvasesAtTimestamps(times) as unknown as AsyncGenerator<{ canvas: unknown } | null>;
           itemGens.set(it.id, gen);
         }

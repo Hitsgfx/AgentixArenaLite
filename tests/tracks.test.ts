@@ -179,3 +179,18 @@ test('detach: a text item on the hook shot and on a behind shot sets mg: null; t
     assert.equal(s.behind, undefined, `${key} behind`);
   }
 });
+
+test('R7 detach: the auto music item and built-in SFX events become gen assets', async () => {
+  const { resolveTrack, soundOf } = await import('../src/lib/sound.ts');
+  const e = old();
+  const p = { ...proj(), sound: { music: 'auto', sfx: ['whoosh', 'click'] } };
+  const tl = defaultTimeline(e, p);
+  const mu = tl.tracks.find((t) => t.kind === 'music')!.items[0];
+  const rm = detach(tl, mu.id, p, 'tech');
+  const m2 = rm.tl.tracks.find((t) => t.kind === 'music')!.items[0];
+  assert.deepEqual(m2.asset, { kind: 'gen', id: resolveTrack(soundOf(p.sound), 'tech')!.id });
+  assert.equal(m2.props.music, 'auto');
+  const click = tl.tracks.find((t) => t.kind === 'sfx')!.items.find((i) => i.props.sfx === 'click')!;
+  const rs = detach(tl, click.id, p);
+  for (const i of rs.tl.tracks.find((t) => t.kind === 'sfx')!.items.filter((i) => i.props.sfx === 'click')) assert.deepEqual(i.asset, { kind: 'gen', id: 'click' });
+});

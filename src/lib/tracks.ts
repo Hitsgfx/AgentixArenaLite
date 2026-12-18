@@ -4,7 +4,7 @@
 // renderFrame/buildBed already do that. Editing an auto item calls detach() first.
 // drawOverlays never draws caption or video tracks, auto or not: hand captions reach the screen via capsFromTimeline replacing edit.caps.
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word } from './style.ts';
-import { sfxEvents, soundOf } from './sound.ts';
+import { sfxEvents, soundOf, resolveTrack } from './sound.ts';
 import type { Project } from './db.ts';
 import type { LayoutKind } from './packs.ts';
 
@@ -139,8 +139,12 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
   return caps;
 }
 
-/** Turn an auto item into a real one and switch its automatic source off. Pure: returns new copies. */
-export function detach(tl: Timeline, itemId: string, p: Project): { tl: Timeline; p: Project } {
+/**
+ * Turn an auto item into a real one and switch its automatic source off. Pure: returns new copies.
+ * Built-in music and SFX become 'gen' assets (track id / SfxId) so the timeline bed can render them;
+ * `group` is the edit's style group, which picks the Auto music track.
+ */
+export function detach(tl: Timeline, itemId: string, p: Project, group = p.group && p.group !== 'auto' ? p.group : ''): { tl: Timeline; p: Project } {
   const t2 = structuredClone(tl);
   const tr = t2.tracks.find((t) => t.items.some((i) => i.id === itemId));
   const it = tr?.items.find((i) => i.id === itemId);
@@ -152,7 +156,13 @@ export function detach(tl: Timeline, itemId: string, p: Project): { tl: Timeline
     case 'broll': real(it); t2.shotEdits[key] = { ...t2.shotEdits[key], broll: null }; break;
     case 'text': real(it); t2.shotEdits[key] = { ...t2.shotEdits[key], mg: null }; break;
     case 'caption': tr.items.forEach((i) => real(i, { hand: true })); break;
-    case 'music': real(it); p2.sound = { ...p.sound, music: 'off' }; break;
+    case 'music': {
+      const mt = resolveTrack(soundOf(p.sound), group);
+      it.asset = mt ? { kind: 'gen', id: mt.id } : { kind: 'local', id: 'music' };
+      real(it, mt ? {} : { blob: p.music?.blob ?? undefined }); // uploaded music keeps its Blob, like a userSfx
+      p2.sound = { ...p.sound, music: 'off' };
+      break;
+    }
     case 'sfx':
       if (it.props.userSfx) {
         const u = p.userSfx?.find((x) => x.id === it.props.userSfx);
@@ -160,7 +170,7 @@ export function detach(tl: Timeline, itemId: string, p: Project): { tl: Timeline
         p2.userSfx = (p.userSfx ?? []).filter((x) => x.id !== it.props.userSfx);
       } else {
         // Removing the SfxId stops every event of that kind, so all of them become real items.
-        tr.items.forEach((i) => { if (i.props.auto === true && i.props.sfx === it.props.sfx) real(i); });
+        tr.items.forEach((i) => { if (i.props.auto === true && i.props.sfx === it.props.sfx) { real(i); i.asset = { kind: 'gen', id: it.props.sfx as string }; } });
         p2.sound = { ...p.sound, sfx: soundOf(p.sound).sfx.filter((x) => x !== it.props.sfx) };
       }
       break;

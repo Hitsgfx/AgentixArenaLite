@@ -12,9 +12,9 @@ import { loadSegmenter, resetMaskHistory } from './segment';
 import { load3D } from './three3d';
 import { brollExporter, type BrollAsset } from './broll';
 import { fontStr, loadFonts, type TextOverrides } from './text';
-import { mixDown, buildBed, decodeMusic, soundOf } from './sound';
-import type { Timeline } from './tracks';
-import { drawOverlays, bedInputs, sampleKey } from './overlay';
+import { mixDown, decodeMusic, soundOf, type SoundSettings } from './sound';
+import type { Timeline, Item } from './tracks';
+import { drawOverlays, timelineBed } from './overlay';
 
 const FPS = 30;
 
@@ -66,30 +66,15 @@ export interface ExportOpts {
   cleanup?: () => void;
   /** Runs on the cut voice before buildAudio's normalise step. */
   audioFilter?: (b: AudioBuffer) => AudioBuffer;
+  /** Project sound settings: the levels timeline music/sfx items mix at (unset = SOUND_DEFAULT). */
+  sound?: Partial<SoundSettings>;
 }
 
-/** The timeline's hand-made music/sfx/audio items as one bed (buildBed's user path), volume keys baked in. */
-async function timelineBed(o: ExportOpts, sr: number): Promise<AudioBuffer | null> {
-  const user: { t: number; buf: AudioBuffer; peak: number }[] = [];
-  for (const b of bedInputs(o.timeline!)) {
-    // shortcut: only local assets resolve (a detached userSfx's own Blob, or a project B-roll file); drive/gen audio waits for Lane 3.
-    const blob = b.item.props.blob instanceof Blob ? b.item.props.blob : b.asset.kind === 'local' ? o.brolls?.find((x) => x.id === b.asset.id)?.blob : null;
-    if (!blob) continue;
-    let src: AudioBuffer;
-    try { src = await decodeMusic(blob, sr); } catch { continue; }
-    const off = Math.round((b.item.srcIn ?? 0) * sr);
-    const len = Math.min(src.length - off, Math.round((b.item.end - b.item.start) * sr));
-    if (len <= 0) continue;
-    const buf = new AudioBuffer({ length: len, numberOfChannels: src.numberOfChannels, sampleRate: sr });
-    let peak = 0;
-    for (let c = 0; c < src.numberOfChannels; c++) {
-      const a = src.getChannelData(c), d = buf.getChannelData(c);
-      for (let i = 0; i < len; i++) { peak = Math.max(peak, Math.abs(a[off + i])); d[i] = a[off + i] * sampleKey(b.volume, i / sr, 1); }
-    }
-    user.push({ t: b.t, buf, peak });
-  }
-  if (!user.length) return null;
-  return (await buildBed(o.edit, soundOf({ music: 'off', sfx: [] }), { sr, group: o.pack.group, user }))?.buf ?? null;
+/** Blob for a timeline audio item: a detached userSfx/upload keeps its own, else a project B-roll file with the asset id. */
+async function itemAudio(o: ExportOpts, it: Item, sr: number): Promise<AudioBuffer | null> {
+  const blob = it.props.blob instanceof Blob ? it.props.blob : it.asset?.kind === 'local' ? o.brolls?.find((x) => x.id === it.asset!.id)?.blob : null;
+  if (!blob) return null;
+  try { return await decodeMusic(blob, sr); } catch { return null; }
 }
 
 /** a + b sample by sample (stereo, the longer length). */
@@ -143,7 +128,8 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const vsrc = new CanvasSource(canvas, { codec: vcodec, quality: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: FPS });
-  const tlBed = o.timeline ? await timelineBed(o, o.audio?.sampleRate ?? o.bed?.sampleRate ?? 48000) : null;
+  const tsr = o.audio?.sampleRate ?? o.bed?.sampleRate ?? 48000;
+  const tlBed = o.timeline ? await timelineBed(o.edit, o.timeline, soundOf(o.sound), { sr: tsr, decode: (it) => itemAudio(o, it, tsr) }) : null;
   const bed = tlBed ? (o.bed ? sumBeds(o.bed, tlBed) : tlBed) : o.bed;
   let asrc: AudioBufferSource | null = null;
   if (o.audio || bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }

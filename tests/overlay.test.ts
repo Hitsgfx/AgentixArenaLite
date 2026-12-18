@@ -111,3 +111,53 @@ test('detached hook, stat and behind text items still draw their words', async (
     assert.ok(drawn[0].trim(), `${key} has words`);
   }
 });
+
+// Web Audio is not in Node: a minimal AudioBuffer, enough for buildBed.
+class FakeAB {
+  length: number; numberOfChannels: number; sampleRate: number; ch: Float32Array[];
+  constructor(o: { length: number; numberOfChannels: number; sampleRate: number }) { this.length = o.length; this.numberOfChannels = o.numberOfChannels; this.sampleRate = o.sampleRate; this.ch = Array.from({ length: o.numberOfChannels }, () => new Float32Array(o.length)); }
+  getChannelData(c: number) { return this.ch[c]; }
+  copyToChannel(s: Float32Array, c: number) { this.ch[c].set(s); }
+}
+const tone = (sr: number, secs: number, v = 0.3) => { const b = new FakeAB({ length: sr * secs, numberOfChannels: 2, sampleRate: sr }); b.ch.forEach((d) => d.fill(v)); return b as unknown as AudioBuffer; };
+
+test('R7/R8: detached auto music is a gen asset in bedInputs, renders non-silent, and ducks under speech at musicVol', async () => {
+  (globalThis as any).AudioBuffer = FakeAB;
+  const { detach } = await import('../src/lib/tracks.ts');
+  const { timelineBed } = await import('../src/lib/overlay.ts');
+  const { soundOf } = await import('../src/lib/sound.ts');
+  const edit = buildEdit(words, 10, pack, 1, { edits: proj.shotEdits });
+  const tl0 = defaultTimeline(edit, proj);
+  const mu = tl0.tracks.find((t) => t.kind === 'music')!.items[0];
+  const { tl } = detach(tl0, mu.id, proj, pack.group);
+  const ins = bedInputs(tl);
+  assert.equal(ins.length, 1);
+  assert.equal(ins[0].asset.kind, 'gen');
+  const sr = 800;
+  const loop = async () => ({ buf: tone(sr, 2), loop: 2 });
+  const at = async (s: any, t: number) => {
+    const b = (await timelineBed(edit, tl, soundOf(s), { sr, decode: async () => null, loop }))!;
+    return Math.abs(b.getChannelData(0)[Math.round(t * sr)]);
+  };
+  assert.ok((await at({}, 3)) > 0.01, 'non-silent');
+  assert.ok((await at({ duck: true }, 3)) < (await at({ duck: false }, 3)), 'ducked under speech');
+  assert.ok((await at({ musicVol: 1 }, 3)) > (await at({ musicVol: 0.5 }, 3)), 'musicVol');
+});
+
+test('R9 itemSpan: an anchored item follows a cut, an unanchored one does not, a cut-out one is skipped', async () => {
+  const { itemSpan } = await import('../src/lib/overlay.ts');
+  const tl = fresh();
+  tl.tracks[0].items = [{ id: 'a', start: 0, end: 2, srcIn: 0, srcOut: 2, props: {} }, { id: 'b', start: 2, end: 9, srcIn: 3, srcOut: 10, props: {} }];
+  const anch = { id: 'x', start: 5, end: 6, anchor: { srcS: 5, srcE: 6 }, props: {} };
+  const point = { id: 'p', start: 5, end: 5.5, anchor: { srcS: 5, srcE: 5 }, props: {} };
+  const free = { id: 'y', start: 5, end: 6, props: {} };
+  const gone = { id: 'z', start: 2, end: 3, anchor: { srcS: 2.2, srcE: 2.8 }, props: {} };
+  assert.deepEqual(itemSpan(tl, anch), { start: 4, end: 5 });
+  assert.deepEqual(itemSpan(tl, point), { start: 4, end: 4.5 });
+  assert.deepEqual(itemSpan(tl, free), { start: 5, end: 6 });
+  assert.equal(itemSpan(tl, gone), null);
+  const tr = tl.tracks.find((t) => t.kind === 'text')!;
+  tr.items = [{ ...anch, props: { text: 'a' } }, { ...gone, props: { text: 'g' } }];
+  assert.deepEqual(itemsAt(tl, 4.5, ['text']).map((x) => x.item.id), ['x']);
+  assert.deepEqual(itemsAt(tl, 2.5, ['text']).map((x) => x.item.id), []);
+});
