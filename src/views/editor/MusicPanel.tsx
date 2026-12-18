@@ -48,7 +48,8 @@ function Wave({ k, get }: { k: string; get: () => Promise<AudioBuffer> }) {
   return <canvas ref={ref} width={128} height={24} style={{ width: 64, height: 24, flex: 'none', color: 'var(--mute)' }} aria-hidden="true" />;
 }
 
-const driveBuf = async (r: LibRow, sr: number) => decodeMusic(await fetchAsset(r.id), sr);
+// The waveform path passes cache false: its peaks are cached, the file need not be (playback keeps the library cache).
+const driveBuf = async (r: LibRow, sr: number, cache?: false) => decodeMusic(await fetchAsset(r.id, { cache }), sr);
 
 /** Music + SFX library: generated tracks and effects, plus Drive rows when Drive is connected. "+" puts a real item on the timeline. */
 export default function MusicPanel({ onAddMusic, onAddSfx, toast }: Props) {
@@ -109,7 +110,7 @@ export default function MusicPanel({ onAddMusic, onAddSfx, toast }: Props) {
   };
   const waveOf = (r: Row) => (r.gen
     ? <Wave k={`gen:${r.gen.id}@48000`} get={() => renderLoop(r.gen!, 48000).then((l) => l.buf)} />
-    : r.drive && !tooBig(r.drive.size) && tab === 'music' ? <Wave k={`${r.drive.id}:${r.drive.size ?? ''}`} get={() => driveBuf(r.drive!, 8000)} /> : null);
+    : r.drive && r.drive.size != null && !tooBig(r.drive.size) && tab === 'music' ? <Wave k={`${r.drive.id}:${r.drive.size}`} get={() => driveBuf(r.drive!, 8000, false)} /> : null); // unknown size: no download just for peaks
 
   return (
     <div className="card">
@@ -137,7 +138,7 @@ export default function MusicPanel({ onAddMusic, onAddSfx, toast }: Props) {
           </div>
         ))}
       </div>
-      <div className="hint">{tab === 'music' ? '+ puts the track under the whole video and switches the automatic music off.' : '+ drops the effect at the playhead.'}</div>
+      <div className="hint">{tab === 'music' ? '+ puts the track under the whole video, in place of the automatic music and any earlier + track.' : '+ drops the effect at the playhead.'}</div>
     </div>
   );
 }

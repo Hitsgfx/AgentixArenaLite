@@ -27,11 +27,11 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto, liveSound, type Item } from '../lib/tracks';
+import { syncAuto, defaultTimeline, liveSound, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto } from '../lib/automatch';
 import { fetchAsset, fileSize } from '../lib/drive';
-import { addMusic, addSfx, tooBig } from '../lib/musicadd';
+import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
 import { fetchForExport, clearExportCache, clearPreviewPool, driveIds, driveSizes, driveFrames, driveAudio, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
 
@@ -423,9 +423,11 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
   /** Music panel "+": a real music item under the whole edit (auto music detached and dropped), one undo step. */
   const addMusicItem = (asset: NonNullable<Item['asset']>, name: string, size?: number) => {
-    if (!edit) return;
+    if (!edit || !project) return;
+    // R35: what "+" replaces, read from the same synced timeline withTimeline hands addMusic
+    const gone = musicReplaced(syncAuto(project.timeline ?? defaultTimeline(edit, project), edit, project), project, pack.group);
     upd((p) => withTimeline(p, edit, (tl) => addMusic(tl, p, pack.group, asset, edit.duration, { name, ...(size != null && { size }) })));
-    toast(`${name} is now the music`);
+    toast(gone.length ? `${name} is now the music. Replaced: ${gone.join(', ')}` : `${name} is now the music`);
   };
   /** Music panel "+" on an effect: a real sfx item at the playhead. */
   const addSfxItem = (asset: NonNullable<Item['asset']>, name: string, len: number, size?: number) => {
