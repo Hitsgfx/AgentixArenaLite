@@ -52,12 +52,16 @@ test('placeAuto: skips shots with B-roll (auto or real) and overlaps with real i
   assert.deepEqual(base, before);
 });
 
-test('placeAuto: a second run adds nothing; unknown rows and no broll track are skipped', () => {
+test('placeAuto: a second run adds nothing; unknown rows are skipped; no live broll track makes one (liveTrack)', () => {
   const once = placeAuto(tl(), [P('s1', 1, 3)], rows);
   assert.equal(placeAuto(once, [P('s1', 1, 3)], rows).tracks[1].items.length, 1);
   assert.equal(placeAuto(tl(), [P('s1', 1, 3, 'gone')], rows).tracks[1].items.length, 0);
   const none: Timeline = { ...tl(), tracks: tl().tracks.filter((t) => t.kind !== 'broll') };
-  assert.equal(placeAuto(none, [P('s1', 1, 3)], rows), none);
+  const made = placeAuto(none, [P('s1', 1, 3)], rows).tracks.filter((t) => t.kind === 'broll');
+  assert.equal(made.length, 1);
+  assert.equal(made[0].items.length, 1);
+  const hidden: Timeline = { ...tl(), tracks: tl().tracks.map((t, i) => (i === 1 ? { ...t, hidden: true } : t)) };
+  assert.equal(placeAuto(hidden, [P('s1', 1, 3)], rows).tracks[2].items.length, 1, 'a hidden first broll track is skipped');
 });
 
 test('driveIds: hand drive assets on live tracks, once each', () => {

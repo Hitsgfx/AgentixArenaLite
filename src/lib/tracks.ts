@@ -125,6 +125,17 @@ export function liveSound<S extends { music: string; sfx: readonly unknown[] }, 
   return { sound: { ...s, ...(!live.music && { music: 'off' }), ...(!live.sfx && { sfx: [] }) }, userSfx: live.sfx ? userSfx : [] };
 }
 
+const TRACK_NAMES: Record<TrackKind, string> = { video: 'Main Video', broll: 'B-roll', text: 'Text', caption: 'Captions', media: 'Media', audio: 'Audio', music: 'Music', sfx: 'Sound effects' };
+/** Items onto the first `kind` track that is neither hidden, muted nor locked (they'd be unseen, unheard or uneditable); none = a new track after the last one of that kind. */
+export function liveTrack(tl: Timeline, kind: TrackKind, items: Item[], name = TRACK_NAMES[kind]): Timeline {
+  const live = tl.tracks.find((t) => t.kind === kind && !t.hidden && !t.muted && !t.locked);
+  if (live) return { ...tl, tracks: tl.tracks.map((t) => (t === live ? { ...t, items: [...t.items, ...items] } : t)) };
+  const last = tl.tracks.map((t) => t.kind).lastIndexOf(kind);
+  const tracks = [...tl.tracks];
+  tracks.splice(last < 0 ? tracks.length : last + 1, 0, track(kind, name, items));
+  return { ...tl, tracks };
+}
+
 export function mainTrack(tl: Timeline): Track {
   return tl.tracks.find((t) => t.kind === 'video')!;
 }

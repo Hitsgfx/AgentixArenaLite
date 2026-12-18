@@ -1,6 +1,6 @@
 // Subtitle files: parse SRT/VTT, build SRT-compatible VTT and TXT. No imports from export.ts (it doesn't load under node --test).
 import { outToSrc, type Edit, type Seg, type Word } from './style.ts';
-import { anchoredTime, timelineSegs, MIN_ITEM, type Item, type Timeline } from './tracks.ts';
+import { anchoredTime, timelineSegs, liveTrack, MIN_ITEM, type Item, type Timeline } from './tracks.ts';
 
 export interface Cue { start: number; end: number; text: string }
 
@@ -68,16 +68,12 @@ const isCap = (tl: Timeline, id: string) => tl.tracks.some((t) => t.kind === 'ca
 const mapItems = (tl: Timeline, f: (items: Item[]) => Item[]): Timeline =>
   ({ ...tl, tracks: tl.tracks.map((t) => (t.kind === 'caption' ? { ...t, items: f(t.items) } : t)) });
 
-/** A 1.5 s caption at output time t on the first live caption track (a new "Captions" track when none is live). */
+/** A 1.5 s caption at output time t on the first live caption track (liveTrack: a new "Captions" track when none is). */
 export function addCaptionAt(tl: Timeline, t: number, text: string, segs: Seg[]): Timeline {
   const dur = durOf(segs), start = Math.max(0, Math.min(t, dur - MIN_ITEM)), end = Math.min(start + 1.5, dur);
   if (!text.trim() || end - start < MIN_ITEM) return tl;
   const it = cueItem({ start, end, text }, segs);
-  const h = handMade(tl);
-  const live = h.tracks.find((x) => x.kind === 'caption' && !x.hidden && !x.muted);
-  return live
-    ? { ...h, tracks: h.tracks.map((x) => (x === live ? { ...x, items: [...x.items, it] } : x)) }
-    : { ...h, tracks: [...h.tracks, { id: crypto.randomUUID(), kind: 'caption', name: 'Captions', items: [it], muted: false, hidden: false, locked: false }] };
+  return liveTrack(handMade(tl), 'caption', [it]);
 }
 
 /**

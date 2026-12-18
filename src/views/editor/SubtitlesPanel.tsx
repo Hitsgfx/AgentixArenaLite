@@ -5,7 +5,7 @@ import { outToSrc, type Edit, type Word } from '../../lib/style';
 import { anchoredTime, type Timeline } from '../../lib/tracks';
 import { buildSrt, download } from '../../lib/export';
 import { parseSubs, buildVtt, buildTxt, addCaptionAt, importCues, splitCaption, mergeCaptions, setCaption } from '../../lib/subs';
-import { creativeItems, withCreative, CREATIVE } from '../../lib/creative';
+import { creativeItems, withCreative, hasCreative } from '../../lib/creative';
 
 interface Props {
   /** The render edit: its caps are what's on screen (hand captions included), so exports use it. */
@@ -70,7 +70,7 @@ export default function SubtitlesPanel({ edit, tl, pack, capStyle, now, name, se
     setSelId(null);
     toast(`Imported ${cues.length} captions. Your other caption tracks are hidden: turn them back on below.`);
   };
-  const creativeOn = tl.tracks.some((t) => t.kind === 'text' && t.name === CREATIVE);
+  const creativeOn = hasCreative(tl);
   const setCreative = (on: boolean) => {
     if (!on) { onOp((t) => withCreative(t, null)); return; }
     const items = creativeItems(edit, seed, face);

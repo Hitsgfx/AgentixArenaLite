@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { outToSrc, type Edit, type Shot, type Word } from '../src/lib/style.ts';
 import { defaultTimeline } from '../src/lib/tracks.ts';
 import { itemsAt } from '../src/lib/overlay.ts';
-import { creativeItems, withCreative, faceBox, slotBox, pickSlot, SLOTS, CREATIVE } from '../src/lib/creative.ts';
+import { creativeItems, withCreative, hasCreative, faceBox, slotBox, pickSlot, SLOTS, CREATIVE } from '../src/lib/creative.ts';
 
 // Output timeline: a word every 0.5 s for 12 s; the source has a 1 s pause cut out at 6 s (after it, source = output + 1).
 const ws: Word[] = [];
@@ -92,4 +92,15 @@ test('withCreative adds one "Creative" text track after the others, is idempoten
   // drawn by the overlay pass at the phrase's time
   const it = ct[0].items[0];
   assert.ok(itemsAt(on, it.start + 0.1, ['text']).some((x) => x.item.id === it.id));
+});
+
+test('the Creative track is found by its id, not its name: rename + toggle never makes a second one', () => {
+  const tl0 = defaultTimeline(E(), { srcDur: 13, words: ws, shotEdits: {}, brolls: [], userSfx: [], sound: {} } as any);
+  const on = withCreative(tl0, creativeItems(E(), 1));
+  const renamed = { ...on, tracks: on.tracks.map((t) => (t.id === 'creative' ? { ...t, name: 'My phrases' } : t)) };
+  assert.equal(withCreative(renamed, creativeItems(E(), 1)), renamed, 'still on: same tl');
+  assert.equal(hasCreative(renamed), true);
+  const off = withCreative(renamed, null);
+  assert.equal(off.tracks.some((t) => t.id === 'creative'), false);
+  assert.equal(hasCreative(off), false);
 });

@@ -2,7 +2,7 @@
 import type { LibRow } from './libindex.ts';
 import type { NameFields } from './brollname.ts';
 import { outToSrc, type Edit, type Seg } from './style.ts';
-import { anchoredTime, timelineSegs, type Timeline, type Item } from './tracks.ts';
+import { anchoredTime, timelineSegs, liveTrack, type Timeline, type Item } from './tracks.ts';
 
 export interface Placement { shotKey: string; start: number; end: number; rowId: string; score: number }
 type Row = LibRow & { fields: NameFields };
@@ -74,12 +74,10 @@ function endToSrc(segs: Seg[], t: number): number {
 }
 
 /**
- * Placements -> real (hand-made) drive B-roll items on the first broll track, anchored to each shot's source range so
+ * Placements -> real (hand-made) drive B-roll items on the first live broll track (liveTrack), anchored to each shot's source range so
  * they follow cuts. Skips a shot that already has a B-roll item (auto or real, by shotKey) or overlaps a real one. Pure.
  */
 export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[]): Timeline {
-  const ti = tl.tracks.findIndex((t) => t.kind === 'broll');
-  if (ti < 0) return tl;
   const segs = timelineSegs(tl);
   const all = tl.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items);
   const spans = all.filter((i) => i.props.auto !== true).map((i) => (i.anchor ? anchoredTime(tl, i.anchor, segs) : { start: i.start, end: i.end })).filter((r) => !!r);
@@ -97,5 +95,5 @@ export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[])
     spans.push({ start: p.start, end: p.end });
   }
   if (!added.length) return tl;
-  return { ...tl, tracks: tl.tracks.map((t, i) => (i === ti ? { ...t, items: [...t.items, ...added] } : t)) };
+  return liveTrack(tl, 'broll', added);
 }

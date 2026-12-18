@@ -55,13 +55,17 @@ export function creativeItems(edit: Edit, seed: number, face: Pt = { x: 0.5, y: 
   return out;
 }
 
+// The Creative track is known by its id (the user may rename it); only withCreative makes it.
+const CREATIVE_ID = 'creative';
+const mine = (t: Timeline['tracks'][number]) => t.id === CREATIVE_ID;
+export const hasCreative = (tl: Timeline | undefined): boolean => !!tl?.tracks.some(mine);
+
 /** Add the "Creative" text track (after every other track, so the first text track stays the auto MG one) or remove it (null). Same tl when nothing changes. */
 export function withCreative(tl: Timeline, items: Item[] | null): Timeline {
-  const mine = (t: Timeline['tracks'][number]) => t.kind === 'text' && t.name === CREATIVE;
-  const has = tl.tracks.some(mine);
+  const has = hasCreative(tl);
   if (items ? has : !has) return tl;
   if (!items) return { ...tl, tracks: tl.tracks.filter((t) => !mine(t)) };
-  return { ...tl, tracks: [...tl.tracks, { id: 'creative', kind: 'text', name: CREATIVE, items, muted: false, hidden: false, locked: false }] };
+  return { ...tl, tracks: [...tl.tracks, { id: CREATIVE_ID, kind: 'text', name: CREATIVE, items, muted: false, hidden: false, locked: false }] };
 }
 
 registerTextStyle('kinetic', (ctx, it, lt, W, H, o) => {

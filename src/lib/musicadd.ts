@@ -1,5 +1,5 @@
 // "+" in the music panel: real music / SFX items on the timeline. Pure; Create runs these inside withTimeline.
-import { detach, MIN_ITEM, type Timeline, type Track, type Item, type TrackKind } from './tracks.ts';
+import { detach, liveTrack, MIN_ITEM, type Timeline, type Item } from './tracks.ts';
 import { resolveTrack, soundOf } from './sound.ts';
 import type { Project } from './db.ts';
 
@@ -8,15 +8,6 @@ export const MAX_AUDIO = 50e6;
 export const tooBig = (size: number | null | undefined) => typeof size === 'number' && size > MAX_AUDIO;
 
 type Asset = NonNullable<Item['asset']>;
-const NAMES: Partial<Record<TrackKind, string>> = { music: 'Music', sfx: 'Sound effects' };
-
-/** The item goes on the first track of `kind` that is neither muted nor locked (a muted one would play nothing); none = a new track. */
-function onLiveTrack(tl: Timeline, kind: TrackKind, item: Item): Timeline {
-  const i = tl.tracks.findIndex((t) => t.kind === kind && !t.muted && !t.locked);
-  if (i >= 0) return { ...tl, tracks: tl.tracks.map((t, k) => (k === i ? { ...t, items: [...t.items, item] } : t)) };
-  const t: Track = { id: crypto.randomUUID(), kind, name: NAMES[kind] ?? kind, items: [item], muted: false, hidden: false, locked: false };
-  return { ...tl, tracks: [...tl.tracks, t] };
-}
 
 /** Auto music lives on the first music track (found by flag: a detach cycle renames its id to ~auto). */
 const autoMusic = (tl: Timeline) => tl.tracks.find((t) => t.kind === 'music')?.items.find((i) => i.props.auto === true);
@@ -38,11 +29,11 @@ export function addMusic(tl: Timeline, p: Project, group: string, asset: Asset, 
   const r = auto ? detach(tl, auto.id, p, group) : { tl, p };
   const kept = { ...r.tl, tracks: r.tl.tracks.map((t) => (t.kind === 'music' ? { ...t, items: t.items.filter((i) => i.id !== auto?.id && !isBed(i)) } : t)) };
   const item: Item = { id: crypto.randomUUID(), start: 0, end, asset, props: { auto: false, bed: true, ...props } };
-  return { tl: onLiveTrack(kept, 'music', item), p: r.p };
+  return { tl: liveTrack(kept, 'music', [item]), p: r.p };
 }
 
 /** An SFX item at `start` lasting `len` (cut at the end of the video), on the first live SFX track. */
 export function addSfx(tl: Timeline, asset: Asset, start: number, len: number, duration: number, props: Record<string, unknown>): Timeline {
   const item: Item = { id: crypto.randomUUID(), start, end: Math.max(start + MIN_ITEM, Math.min(duration, start + len)), asset, props: { auto: false, ...props } };
-  return onLiveTrack(tl, 'sfx', item);
+  return liveTrack(tl, 'sfx', [item]);
 }

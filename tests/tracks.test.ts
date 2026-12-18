@@ -347,3 +347,18 @@ test('R19 syncAuto: three detach cycles give unique ids; the newest auto music a
   assert.deepEqual(tl.tracks.find((t) => t.kind === 'music')!.items.map((i) => i.id), ['auto:music', 'auto:music~auto', 'auto:music~auto2', 'auto:music~auto3']);
   assert.equal(detach(tl, autoIn(tl, 'music').id, p, pack.group).p.sound!.music, 'off', 'the newest auto music is detachable');
 });
+
+test('liveTrack: items go on the first caption/music/... track that is not hidden, muted or locked; none = a new track after the last of that kind', async () => {
+  const { liveTrack } = await import('../src/lib/tracks.ts');
+  const tr = (id: string, kind: any, f = {}) => ({ id, kind, name: id, items: [] as any[], muted: false, hidden: false, locked: false, ...f });
+  const it = { id: 'n', start: 0, end: 1, props: {} };
+  const base = { version: 1 as const, shotEdits: {}, tracks: [tr('v', 'video'), tr('m1', 'music', { hidden: true }), tr('m2', 'music', { muted: true }), tr('m3', 'music', { locked: true }), tr('m4', 'music'), tr('s', 'sfx')] };
+  const a = liveTrack(base, 'music', [it]);
+  assert.deepEqual(a.tracks.map((t) => t.items.length), [0, 0, 0, 0, 1, 0], 'm4: the first live one');
+  const b = liveTrack({ ...base, tracks: base.tracks.filter((t) => t.id !== 'm4') }, 'music', [it]);
+  assert.deepEqual(b.tracks.map((t) => t.kind), ['video', 'music', 'music', 'music', 'music', 'sfx'], 'new track right after the last music track');
+  assert.equal(b.tracks[4].name, 'Music');
+  assert.deepEqual(b.tracks[4].items, [it]);
+  assert.equal(liveTrack(base, 'caption', [it]).tracks.at(-1)!.name, 'Captions', 'no track of the kind: appended');
+  assert.equal(base.tracks[4].items.length, 0, 'input untouched');
+});

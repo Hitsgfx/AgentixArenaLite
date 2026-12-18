@@ -2,10 +2,10 @@
 import { buildEdit, cutPauses, hasWeights, type Seg } from './style.ts';
 import { packById, type Aspect } from './packs.ts';
 import { SOUND_DEFAULT, soundOf } from './sound.ts';
-import { defaultTimeline } from './tracks.ts';
+import { defaultTimeline, liveTrack, type Timeline } from './tracks.ts';
 import { commitTimeline } from './undo.ts';
 import { cutRetakes } from './retakes.ts';
-import { creativeItems, withCreative } from './creative.ts';
+import { creativeItems, withCreative, hasCreative } from './creative.ts';
 import { autoBroll, placeAuto } from './automatch.ts';
 import type { NameFields } from './brollname.ts';
 import type { LibRow } from './libindex.ts';
@@ -38,13 +38,28 @@ export function runAiEdit(p: Project, c: AiChoices, rows: (LibRow & { fields: Na
   let tl = defaultTimeline(edit, q);
   if (c.broll) tl = placeAuto(tl, autoBroll(edit, rows, { aspect: c.aspect }).placements, rows);
   if (c.creative) tl = withCreative(tl, creativeItems(edit, q.seed, c.face));
-  return commitTimeline(q, tl);
+  return commitTimeline(q, carryAudio(p.timeline, tl, soundOf(q.sound).sfx, edit.duration));
+}
+
+/**
+ * I3: the old timeline's hand music / SFX / audio items (Music "+" beds, detached effects, library audio) onto the new
+ * timeline: live tracks onto its first live track of the kind, a muted track as a muted copy (it stays silent).
+ * A "+" bed spans the new edit; a built-in effect the new auto SFX list plays again is dropped (it would double).
+ */
+function carryAudio(old: Timeline | undefined, tl: Timeline, sfx: readonly string[], dur: number): Timeline {
+  for (const t of old?.tracks ?? []) {
+    if (t.kind !== 'music' && t.kind !== 'sfx' && t.kind !== 'audio') continue;
+    const hand = t.items.filter((i) => i.props.auto !== true && !(t.kind === 'sfx' && i.asset?.kind === 'gen' && sfx.includes(i.asset.id)))
+      .map((i) => (i.props.bed === true ? { ...i, end: dur } : i));
+    if (hand.length) tl = t.muted ? { ...tl, tracks: [...tl.tracks, { ...t, items: hand }] } : liveTrack(tl, t.kind, hand);
+  }
+  return tl;
 }
 
 /** What the setup screen starts with: a fresh project gives AI_DEFAULTS; a template's no-zoom or an earlier run's choices show as they are. */
 export function aiChoicesOf(p: Project): AiChoices {
   return {
     cuts: true, broll: true, cleanup: p.cleanup ?? true, effects: !p.noZoom && soundOf(p.sound).sfx.length > 0, subtitles: p.captions,
-    creative: !!p.timeline?.tracks.some((t) => t.kind === 'text' && t.name === 'Creative'), aspect: p.aspect, face: p.face,
+    creative: hasCreative(p.timeline), aspect: p.aspect, face: p.face,
   };
 }
