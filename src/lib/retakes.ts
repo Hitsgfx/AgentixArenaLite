@@ -1,7 +1,15 @@
 // Simple retakes: the speaker says the same 3+ words again within a few seconds; the first take goes.
 import { clean, type Seg, type Word } from './style.ts';
 
-/** Source ranges [a, b] to drop, from the end of the word before a first take to the end of its last word before the second take. */
+const FILLER = new Set(['um', 'uh', 'er', 'erm', 'ah', 'like']);
+/** At most two filler words ("um", "uh", "like", "you know") may sit between a first take and its retake. */
+const fillerGap = (g: string[]) => g.length <= 2 && (g.every((w) => FILLER.has(w)) || g.join(' ') === 'you know');
+
+/**
+ * Source ranges [a, b] to drop, from the end of the word before a first take to the end of its last word before the second take.
+ * A retake repeats the WHOLE first take right after it (only fillers between), so "one of the best and one of the worst" stays;
+ * one word said over and over ("no no no no no no") is emphasis, not a retake.
+ */
 function retakeRanges(words: Word[], minWords: number, withinS: number): [number, number][] {
   const key = words.map((w) => clean(w.w).toLowerCase());
   const out: [number, number][] = [];
@@ -10,7 +18,7 @@ function retakeRanges(words: Word[], minWords: number, withinS: number): [number
     for (let j = i + minWords; j < words.length && words[j].s - words[i].s <= withinS; j++) {
       let n = 0;
       while (j + n < words.length && i + n < j && key[i + n] && key[i + n] === key[j + n]) n++;
-      if (n < minWords) continue;
+      if (n < minWords || !fillerGap(key.slice(i + n, j)) || new Set(key.slice(i, i + n)).size < 2) continue;
       out.push([i > 0 ? words[i - 1].e : 0, words[j - 1].e]);
       i = j - 1; // the second take may itself be retaken
       break;

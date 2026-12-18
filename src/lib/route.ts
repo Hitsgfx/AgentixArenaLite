@@ -26,5 +26,8 @@ export const readyNotice = (prev: string, next: string, tab: Tab): boolean => pr
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';
+/** R38: "+ New video" or opening another project from the AI edit setup drops what is on it (a new video is not saved yet), so ask first. */
+export const leaveNeedsConfirm = (stage: string): boolean => stage === 'setup';
+export const LEAVE_SETUP_CONFIRM = 'Leave the AI edit setup? A new video is not saved until you press "Edit with AI".';
 /** Signing out mid-job (or on the AI edit setup, before the project is saved) would lose it, so ask first. */
 export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || stage === 'setup' || exporting;

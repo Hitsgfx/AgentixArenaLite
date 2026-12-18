@@ -20,6 +20,27 @@ test('two repeats more than 4 s apart are both kept', () => {
   assert.deepEqual(cutRetakes(words, pauses), pauses);
 });
 
+test('a repeated 3-word opening with new words after it is not a retake', () => {
+  for (const text of ['it is one of the best and one of the worst', 'I want to thank my mom and I want to thank my dad', 'no no no no no no', 'very very very good']) {
+    const words = say(text);
+    const pauses = cutPauses(words, 6);
+    assert.deepEqual(cutRetakes(words, pauses), pauses, text);
+  }
+});
+
+test('up to two fillers between the takes still count as a retake', () => {
+  for (const text of ['so the thing is um so the thing is we grew', 'so the thing is you know so the thing is we grew']) {
+    const words = say(text);
+    const segs = cutRetakes(words, cutPauses(words, 6));
+    const second = words.findIndex((w, k) => k > 0 && w.w === 'so');
+    for (const w of words.slice(0, second)) assert.equal(srcToOut(segs, (w.s + w.e) / 2), null, `${text}: ${w.w}`);
+    for (const w of words.slice(second)) assert.notEqual(srcToOut(segs, (w.s + w.e) / 2), null, `${text}: ${w.w}`);
+  }
+  const three = say('so the thing is um uh like so the thing is we grew');
+  const pauses = cutPauses(three, 6);
+  assert.deepEqual(cutRetakes(three, pauses), pauses, 'three fillers: kept');
+});
+
 test('two identical words are not a retake', () => {
   const words = say('we grew we grew fast');
   const pauses = cutPauses(words, 3);

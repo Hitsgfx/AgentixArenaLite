@@ -74,7 +74,8 @@ test('applySnap restores every look field, including ones that were unset', () =
 
 test('changedKeys: look keys, timeline and shotEdits by reference; other fields ignored', () => {
   const p = old();
-  assert.deepEqual(changedKeys(p, { ...p, name: 'n', face: { x: 0, y: 0 } }), []);
+  assert.deepEqual(changedKeys(p, { ...p, name: 'n', exported: 1 }), []);
+  assert.deepEqual(changedKeys(p, { ...p, face: { x: 0, y: 0 }, captions: false }), ['captions', 'face']); // R36: undoable now
   assert.deepEqual(changedKeys(p, { ...p, packId: 'other', sound: {} }), ['packId', 'sound']);
   assert.deepEqual(changedKeys(p, { ...p, packId: p.packId }), []);
   assert.deepEqual(changedKeys(p, commitTimeline(p, defaultTimeline(renderEdit(p, pack), p))), ['timeline', 'shotEdits']);

@@ -5,7 +5,7 @@ import Library from './views/Library';
 import StartDialog, { type StartPick } from './views/start/StartDialog';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 import type { LibTab } from './lib/libindex';
@@ -59,6 +59,7 @@ export default function App() {
   };
   const newVideo = () => {
     if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
+    if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return;
     setStarting(true);
   };
   const start = (s: StartPick) => { setStartSignal((x) => ({ ...s, n: (x?.n ?? 0) + 1 })); go('projects'); };
@@ -126,7 +127,7 @@ export default function App() {
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal} onBusy={setExporting}
                 useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} />}
+            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>

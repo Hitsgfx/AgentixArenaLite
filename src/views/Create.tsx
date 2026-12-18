@@ -531,9 +531,17 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     const rows = c.broll ? await brollRows() : [];
     const p = runAiEdit(setup.p, c, rows);
     const placed = p.timeline!.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items).filter((i) => i.props.auto !== true).length;
-    setSetup(null);
-    if (setup.rerun) { upd((cur) => runAiEdit(cur, c, rows)); setStage('editor'); } // one undo step, on the live project
-    else { await save(p); openProject(p); }
+    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit(cur, c, rows)); setStage('editor'); } // one undo step, on the live project
+    else {
+      // R38: the setup (and the transcription behind it) stays until the project is really saved
+      try {
+        const { freed } = await saveProject(p);
+        if (freed.length) toast(`Browser storage was full — removed the saved video from: ${freed.join(', ')}. Their edits are kept.`);
+      } catch { toast('Could not save this video in the browser. Free some space and press "Edit with AI" again.'); return; }
+      setSetup(null);
+      onSaved();
+      openProject(p);
+    }
     if (c.broll && !placed) toast(rows.length ? 'No B-roll clip matched this script.' : 'No B-roll index yet. Say "refresh library", or connect Drive.');
   };
   const leaveSetup = () => {

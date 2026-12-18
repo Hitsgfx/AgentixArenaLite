@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { PACKS } from '../src/lib/packs.ts';
 import { soundOf } from '../src/lib/sound.ts';
 import { mainTrack } from '../src/lib/tracks.ts';
+import { snapOf, applySnap } from '../src/lib/undo.ts';
 import { runAiEdit, AI_DEFAULTS, aiSegs, aiChoicesOf, type AiChoices } from '../src/lib/aiedit.ts';
 
 const T = 'Most people waste money. Save ten percent monthly. Then invest it wisely. Growth takes patience. Follow for more.'.split(' ');
@@ -72,4 +73,11 @@ test('the setup starts at AI_DEFAULTS for a fresh project, and from the project 
   assert.equal(aiChoicesOf({ ...proj(), noZoom: true }).effects, false); // a no-zoom template shows Effects off
   const ran = runAiEdit(proj(), pick({ effects: false, subtitles: false, cleanup: false, creative: true }), []);
   assert.deepEqual(aiChoicesOf(ran), pick({ effects: false, subtitles: false, cleanup: false, creative: true }));
+});
+
+test('R36: undoing a re-run restores the timeline and everything the run set', () => {
+  const p0 = { ...runAiEdit(proj(), pick(), []), layoutMix: { split: 1 } };
+  const p1 = runAiEdit(p0, pick({ cuts: false, effects: false, subtitles: false, cleanup: false, aspect: '16:9', face: { x: 0.2, y: 0.6 } }), []);
+  const back = applySnap(p1, snapOf(p0));
+  for (const k of ['timeline', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'aspect', 'sound'] as const) assert.deepEqual(back[k], p0[k], k);
 });
