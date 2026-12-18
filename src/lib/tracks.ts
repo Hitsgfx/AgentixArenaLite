@@ -3,6 +3,10 @@
 // They are shown in the timeline UI but never drawn by drawOverlays or mixed into the bed:
 // renderFrame/buildBed already do that. Editing an auto item calls detach() first.
 // drawOverlays never draws caption or video tracks, auto or not: hand captions reach the screen via capsFromTimeline replacing edit.caps.
+// Auto items have stable ids auto:<kind>:<key> and are rebuilt from the current edit by syncAuto (withTimeline runs it first).
+// Main Video is ALWAYS packed (no gaps): timelineSegs lays its items end to end from 0, so a plain Delete on Main Video
+// ripples the speech; Lane 1 must not leave gaps (item start/end on that track are not where it plays).
+// Track flags switch auto content too (autoLive / liveSound, R15): hidden Text / B-roll, muted Music / SFX, all captions hidden or muted.
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word, type MG } from './style.ts';
 import { CARD_LAYOUTS } from './layouts.ts';
 import { sfxEvents, soundOf, resolveTrack } from './sound.ts';
@@ -93,6 +97,25 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
   };
 }
 
+/**
+ * R15: which automatic content the track flags let through (no timeline = all of it). Auto items live on the first
+ * track of their kind, so that track's flag decides; a missing track means none. Captions: off when every caption track is hidden or muted.
+ */
+export function autoLive(tl?: Timeline): { captions: boolean; text: boolean; broll: boolean; music: boolean; sfx: boolean } {
+  if (!tl) return { captions: true, text: true, broll: true, music: true, sfx: true };
+  const first = (k: TrackKind) => tl.tracks.find((t) => t.kind === k);
+  const shown = (k: TrackKind) => { const t = first(k); return !!t && !t.hidden; };
+  const heard = (k: TrackKind) => { const t = first(k); return !!t && !t.muted; };
+  return { captions: tl.tracks.some((t) => t.kind === 'caption' && !t.hidden && !t.muted), text: shown('text'), broll: shown('broll'), music: heard('music'), sfx: heard('sfx') };
+}
+
+/** R15: the bed's sound settings and library effects with what a muted Music / SFX track switches off (same objects when nothing is). */
+export function liveSound<S extends { music: string; sfx: readonly unknown[] }, U>(tl: Timeline | undefined, s: S, userSfx: U[]): { sound: S; userSfx: U[] } {
+  const live = autoLive(tl);
+  if (live.music && live.sfx) return { sound: s, userSfx };
+  return { sound: { ...s, ...(!live.music && { music: 'off' }), ...(!live.sfx && { sfx: [] }) }, userSfx: live.sfx ? userSfx : [] };
+}
+
 export function mainTrack(tl: Timeline): Track {
   return tl.tracks.find((t) => t.kind === 'video')!;
 }
@@ -141,7 +164,7 @@ export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }, se
  */
 export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null {
   const segs = timelineSegs(tl);
-  const hand = tl.tracks.filter((t) => t.kind === 'caption').flatMap((t) => t.items).filter((it) => it.props.hand === true);
+  const hand = tl.tracks.filter((t) => t.kind === 'caption' && !t.hidden).flatMap((t) => t.items).filter((it) => it.props.hand === true);
   if (!hand.length) return null;
   const caps: CapGroup[] = [];
   for (const it of hand) {

@@ -8,7 +8,7 @@ import { hashStr, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
-import { exportMp4, buildSrt, download } from '../lib/export';
+import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
@@ -26,7 +26,8 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto } from '../lib/tracks';
+import { syncAuto, liveSound, type Item } from '../lib/tracks';
+import { bedInputs, timelineBed, itemBlob } from '../lib/overlay';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -281,27 +282,42 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (!b) { b = await decodeMusic(u.blob, sr); musicCache.current.set(k, b); }
     return b;
   };
-  const userBufs = (sr: number) => Promise.all(liveSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
+  // R15: a muted Music / SFX track switches the automatic music / effects off
+  const bedSnd = useMemo(() => liveSound(project?.timeline, sound, liveSfx), [project?.timeline, sound, liveSfx]);
+  const userBufs = (sr: number) => Promise.all(bedSnd.userSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
+  /** A hand timeline audio item, decoded once per sample rate (drive items stay silent until a drive audio source exists). */
+  const tlDecode = (sr: number) => async (it: Item) => {
+    const blob = await itemBlob(it, project?.brolls);
+    if (!blob) return null;
+    const k = `tl:${it.id}:${blob.size}@${sr}`;
+    let b = musicCache.current.get(k);
+    if (!b) { b = await decodeMusic(blob, sr); musicCache.current.set(k, b); }
+    return b;
+  };
   // Warm the auto track while the user looks around, so the first play is instant.
   useEffect(() => { if (project && sound.music !== 'off') renderLoop(autoTrack(pack.group), 48000).catch(() => {}); }, [pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!project || !edit) return;
-    if (!soundOn(sound, liveSfx.length)) { setBed(null); setSoundNote(''); return; }
+    const autoOn = soundOn(bedSnd.sound, bedSnd.userSfx.length);
+    const tlOn = !!timeline && bedInputs(timeline).length > 0; // R17: the timeline's own audio plays in the preview too
+    if (!autoOn && !tlOn) { setBed(null); setSoundNote(''); return; }
     let dead = false;
     const id = window.setTimeout(async () => {
       try {
         setSoundNote('Mixing music and effects…');
         const upload = await uploadBuf(48000);
-        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload, user: await userBufs(48000) });
+        const res = autoOn ? await buildBed(edit, bedSnd.sound, { sr: 48000, group: pack.group, upload, user: await userBufs(48000) }) : null;
+        const tb = tlOn ? await timelineBed(edit, timeline!, sound, { sr: 48000, decode: tlDecode(48000) }) : null;
+        const buf = res && tb ? sumBeds(res.buf, tb) : res?.buf ?? tb;
         let gain = 1;
         try { const src = await getAudio(); if (src) gain = 1 / voiceGain(src, edit); } catch { /* no voice track */ }
-        if (!dead) { setBed(res ? { buf: res.buf, gain } : null); setSoundNote(''); }
+        if (!dead) { setBed(buf ? { buf, gain } : null); setSoundNote(''); }
       } catch {
         if (!dead) { setBed(null); setSoundNote('Could not mix the sound in this browser. Try Chrome or Edge.'); }
       }
     }, 350);
     return () => { dead = true; clearTimeout(id); };
-  }, [edit, sound, pack.group, project?.music, liveSfx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [edit, sound, pack.group, project?.music, bedSnd, timeline]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSound = (p: Partial<SoundSettings>) => upd((pr) => ({ sound: { ...soundOf(pr.sound), ...p } }));
   const pickMusic = async (f: File, say = toast) => {
     try {
@@ -409,7 +425,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       await loadFonts();
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
-      const bedRes = soundOn(sound, liveSfx.length) ? await buildBed(edit, sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
+      const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
       const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, timeline, sound: project.sound, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
