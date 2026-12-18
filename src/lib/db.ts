@@ -9,6 +9,7 @@ import type { SoundSettings } from './sound';
 import type { GroupId, HookStyle, MotifId } from './looks';
 import type { BaseBg } from './basebg';
 import type { UserSfx } from './libuse';
+import type { Timeline } from './tracks';
 import { clearLibraryCache } from './drive';
 
 export interface Project {
@@ -57,15 +58,17 @@ export interface Project {
   motion?: import('./motion').MotionQuality;
   /** Text layer: 'normal' (default), 'graphics', 'typo' or 'auto' (per scene). */
   textLayer?: import('./motion').TextLayer;
+  /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
+  timeline?: Timeline;
 }
 
-export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx'> & { hasVideo: boolean };
+export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline'> & { hasVideo: boolean };
 
 const isQuota = (e: unknown) => e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22);
 
 async function writeRaw(p: Project) {
   await set('p:' + p.id, p);
-  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, userSfx: _u, ...meta } = p;
+  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, userSfx: _u, timeline: _t, ...meta } = p;
   await set('m:' + p.id, { ...meta, hasVideo: !!file } as ProjectMeta);
 }
 

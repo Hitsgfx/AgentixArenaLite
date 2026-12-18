@@ -1,9 +1,9 @@
 // Style engine: transcript words -> pause cuts -> beats -> shots + motion graphics + caption groups.
 // Every shot has a stable key (its first word) so the Shots panel can override it.
 import type { LayoutKind, Pack } from './packs';
-import { iconForText } from './icons';
-import { groupById, type HookStyle } from './looks';
-import { lockupFromWords } from './kinetic';
+import { iconForText } from './icons.ts';
+import { groupById, type HookStyle } from './looks.ts';
+import { lockupFromWords } from './kinetic.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -31,8 +31,10 @@ export interface Shot {
 }
 export interface CapGroup { outS: number; outE: number; words: Word[] }
 
-export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null }
-export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle }
+/** mg: null = no automatic MG on this shot (its text was detached to a timeline item). */
+export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null; mg?: null }
+/** segs: the timeline's Main Video cuts, used in place of cutPauses. */
+export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle; segs?: Seg[] }
 
 export interface Edit {
   duration: number;
@@ -212,7 +214,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const mix: Partial<Record<LayoutKind, number>> = { ...G.layouts };
   if (!opts.cutout) for (const [k, to] of Object.entries(NEEDS_CUT) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   const panelPick = (Object.keys(mix) as LayoutKind[]).filter((l) => PANEL_LAYOUTS.has(l) && l !== 'split' && l !== 'circle');
-  const segs = cutPauses(srcWords, srcDur);
+  const segs = opts.segs ?? cutPauses(srcWords, srcDur);
   const words: Word[] = [];
   srcWords.forEach((w, i) => {
     const s = srcToOut(segs, w.s);
@@ -348,6 +350,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       else if (m?.kind === 'list') m.title = t;
       else if (m?.kind === 'stat') m.label = t;
     }
+    if (e.mg === null) { s.mg = undefined; s.behind = undefined; }
   });
   const first = shots[0];
   if (first.mg?.kind === 'hook' && ed[first.key]?.layout === 'behind') first.mg.behind = first.behind;

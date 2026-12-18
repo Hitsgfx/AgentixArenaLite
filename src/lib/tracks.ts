@@ -1,0 +1,164 @@
+// The saved multi-track timeline: Main Video cuts (source time), hand overrides and overlay items.
+// Looks stay derived by buildEdit; items made from the automatic edit carry props.auto === true.
+// They are shown in the timeline UI but never drawn by drawOverlays or mixed into the bed:
+// renderFrame/buildBed already do that. Editing an auto item calls detach() first.
+import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word } from './style.ts';
+import { sfxEvents, soundOf } from './sound.ts';
+import type { Project } from './db.ts';
+import type { LayoutKind } from './packs.ts';
+
+export type TrackKind = 'video' | 'broll' | 'text' | 'caption' | 'media' | 'audio' | 'music' | 'sfx';
+export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'hold';
+export interface Keyframe { t: number; v: number; ease: Ease } // t relative to item start (s)
+export type KeyProp = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume';
+export interface Item {
+  id: string; start: number; end: number; // timeline (output) seconds
+  srcIn?: number; srcOut?: number; // Main Video / media source seconds
+  anchor?: { srcS: number; srcE: number }; // linked to speech (source seconds)
+  asset?: { kind: 'local'; id: string } | { kind: 'drive'; id: string; previewUrl?: string } | { kind: 'gen'; id: string };
+  props: Record<string, unknown>; // per-kind; layout?: LayoutKind on video items
+  keys?: Partial<Record<KeyProp, Keyframe[]>>;
+}
+export interface Track { id: string; kind: TrackKind; name: string; items: Item[]; muted: boolean; hidden: boolean; locked: boolean }
+export interface Timeline { version: 1; tracks: Track[]; shotEdits: Record<string, ShotEdit> }
+
+export const MIN_ITEM = 1 / 30;
+// shortcut: SFX items get a fixed 0.5 s length on the timeline, upgrade when the bed reports real clip lengths.
+const SFX_LEN = 0.5;
+
+const uid = () => crypto.randomUUID();
+const track = (kind: TrackKind, name: string, items: Item[]): Track => ({ id: uid(), kind, name, items, muted: false, hidden: false, locked: false });
+
+/** Output time -> source time; an end time on a seg boundary stays in the seg it ends. */
+function endToSrc(segs: Seg[], t: number): number {
+  for (const g of segs) if (t > g.outS && t <= g.outE + 1e-9) return g.srcS + (Math.min(t, g.outE) - g.outS);
+  return outToSrc(segs, t);
+}
+const shotSrc = (segs: Seg[], outS: number, outE: number) => ({ srcS: outToSrc(segs, outS), srcE: endToSrc(segs, outE) });
+
+export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' | 'shotEdits' | 'brolls' | 'userSfx' | 'sound'>): Timeline {
+  const auto = (props: Record<string, unknown> = {}) => ({ auto: true, ...props });
+  const src = (w: Word) => p.words[w.i!] ?? w;
+  const snd = soundOf(p.sound);
+  const video = edit.segs.map((g) => ({ id: uid(), start: g.outS, end: g.outE, srcIn: g.srcS, srcOut: g.srcE, props: auto() }));
+  const caption = edit.caps.map((c) => {
+    const ws = c.words.map((w) => ({ ...src(w), i: w.i }));
+    return { id: uid(), start: c.outS, end: c.outE, anchor: { srcS: ws[0].s, srcE: ws[ws.length - 1].e }, props: auto({ words: ws }) };
+  });
+  const text = edit.shots.filter((s) => s.mg).map((s) => ({ id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg }) }));
+  const broll = edit.shots.filter((s) => s.broll).map((s) => ({
+    id: uid(), start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE),
+    asset: { kind: 'local' as const, id: s.broll!.id }, props: auto({ shotKey: s.key, mode: s.broll!.mode }),
+  }));
+  const music = snd.music !== 'off' ? [{ id: uid(), start: 0, end: edit.duration, props: auto({ music: snd.music }) }] : [];
+  const sfx: Item[] = [
+    ...sfxEvents(edit, snd.sfx).map((ev) => {
+      const at = outToSrc(edit.segs, ev.t);
+      return { id: uid(), start: ev.t, end: ev.t + SFX_LEN, anchor: { srcS: at, srcE: at }, props: auto({ sfx: ev.id }) };
+    }),
+    ...(p.userSfx ?? []).map((u) => ({ id: uid(), start: u.t, end: u.t + SFX_LEN, asset: { kind: 'local' as const, id: u.id }, props: auto({ userSfx: u.id, name: u.name }) })),
+  ];
+  return {
+    version: 1,
+    tracks: [
+      track('video', 'Main Video', video), track('caption', 'Captions', caption), track('text', 'Text', text),
+      track('broll', 'B-roll', broll), track('music', 'Music', music), track('sfx', 'Sound effects', sfx),
+    ],
+    shotEdits: structuredClone(p.shotEdits ?? {}),
+  };
+}
+
+export function mainTrack(tl: Timeline): Track {
+  return tl.tracks.find((t) => t.kind === 'video')!;
+}
+
+/** Main Video items -> segs, sorted by start, out times contiguous from 0. */
+export function timelineSegs(tl: Timeline): Seg[] {
+  let out = 0;
+  return [...mainTrack(tl).items].sort((a, b) => a.start - b.start).map((it) => {
+    const g = { srcS: it.srcIn!, srcE: it.srcOut!, outS: out, outE: out + (it.srcOut! - it.srcIn!) };
+    out += it.srcOut! - it.srcIn!;
+    return g;
+  });
+}
+
+/** tl.shotEdits, then each video item's layout on every shot whose first word's source time is inside that item. */
+export function shotEditsOf(tl: Timeline, edit: Edit): Record<string, ShotEdit> {
+  const out = structuredClone(tl.shotEdits);
+  const vids = mainTrack(tl).items.filter((it) => it.props.layout);
+  if (!vids.length) return out;
+  for (const s of edit.shots) {
+    const w = edit.words.find((x) => `w${x.i}` === s.key);
+    if (!w) continue;
+    const t = outToSrc(edit.segs, w.s);
+    const v = vids.find((it) => t >= it.srcIn! - 1e-9 && t < it.srcOut! - 1e-9);
+    if (v) out[s.key] = { ...out[s.key], layout: v.props.layout as LayoutKind };
+  }
+  return out;
+}
+
+/** Where a source range plays on the timeline now; null when it was cut out completely. */
+export function anchoredTime(tl: Timeline, a: { srcS: number; srcE: number }): { start: number; end: number } | null {
+  let start = Infinity, end = -Infinity;
+  const point = a.srcE - a.srcS < 1e-9;
+  for (const g of timelineSegs(tl)) {
+    const lo = Math.max(a.srcS, g.srcS), hi = Math.min(a.srcE, g.srcE);
+    if (point ? lo > hi + 1e-9 : hi - lo <= 1e-9) continue;
+    start = Math.min(start, g.outS + (lo - g.srcS));
+    end = Math.max(end, g.outS + (hi - g.srcS));
+  }
+  return start === Infinity ? null : { start, end };
+}
+
+/** Hand-made caption items -> caption groups; null while captions are still automatic. */
+export function capsFromTimeline(tl: Timeline, segs: Seg[]): CapGroup[] | null {
+  const hand = tl.tracks.filter((t) => t.kind === 'caption').flatMap((t) => t.items).filter((it) => it.props.hand === true);
+  if (!hand.length) return null;
+  const caps: CapGroup[] = [];
+  for (const it of hand) {
+    const r = it.anchor ? anchoredTime(tl, it.anchor) : { start: it.start, end: it.end };
+    if (!r) continue;
+    const words: Word[] = [];
+    for (const w of (it.props.words as Word[] | undefined) ?? []) {
+      const s = srcToOut(segs, w.s);
+      if (s == null) continue;
+      words.push({ w: w.w, s, e: srcToOut(segs, w.e) ?? s + (w.e - w.s), i: w.i });
+    }
+    caps.push({ outS: r.start, outE: r.end, words });
+  }
+  caps.sort((a, b) => a.outS - b.outS);
+  // The same 0.5 s hold buildEdit gives each group, stopping at the next one.
+  const dur = segs.length ? segs[segs.length - 1].outE : Infinity;
+  caps.forEach((c, i) => { c.outE = Math.min(caps[i + 1]?.outS ?? dur, c.outE + 0.5); });
+  return caps;
+}
+
+/** Turn an auto item into a real one and switch its automatic source off. Pure: returns new copies. */
+export function detach(tl: Timeline, itemId: string, p: Project): { tl: Timeline; p: Project } {
+  const t2 = structuredClone(tl);
+  const tr = t2.tracks.find((t) => t.items.some((i) => i.id === itemId));
+  const it = tr?.items.find((i) => i.id === itemId);
+  if (!tr || !it || it.props.auto !== true) return { tl, p };
+  const real = (i: Item, extra: Record<string, unknown> = {}) => { i.props = { ...i.props, auto: false, ...extra }; };
+  const key = it.props.shotKey as string;
+  const p2: Project = { ...p };
+  switch (tr.kind) {
+    case 'broll': real(it); t2.shotEdits[key] = { ...t2.shotEdits[key], broll: null }; break;
+    case 'text': real(it); t2.shotEdits[key] = { ...t2.shotEdits[key], mg: null }; break;
+    case 'caption': tr.items.forEach((i) => real(i, { hand: true })); break;
+    case 'music': real(it); p2.sound = { ...p.sound, music: 'off' }; break;
+    case 'sfx':
+      if (it.props.userSfx) {
+        const u = p.userSfx?.find((x) => x.id === it.props.userSfx);
+        real(it, { blob: u?.blob }); // the clip leaves p.userSfx, so the item keeps its sound
+        p2.userSfx = (p.userSfx ?? []).filter((x) => x.id !== it.props.userSfx);
+      } else {
+        // Removing the SfxId stops every event of that kind, so all of them become real items.
+        tr.items.forEach((i) => { if (i.props.auto === true && i.props.sfx === it.props.sfx) real(i); });
+        p2.sound = { ...p.sound, sfx: soundOf(p.sound).sfx.filter((x) => x !== it.props.sfx) };
+      }
+      break;
+    default: real(it);
+  }
+  return { tl: t2, p: p2 };
+}

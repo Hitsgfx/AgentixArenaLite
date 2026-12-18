@@ -1,9 +1,9 @@
 // Shared motion-graphics building blocks: typography reveals, icon badges, panel graphics.
 import type { Pack } from './packs';
 import type { MG } from './style';
-import { drawIcon } from './icons';
-import { caseText, setText, resetTracking, type TextProps } from './text';
-import { clamp01, outExpo, popIn } from './ease';
+import { drawIcon } from './icons.ts';
+import { caseText, setText, resetTracking, type TextProps } from './text.ts';
+import { clamp01, outExpo, popIn } from './ease.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export interface Typo { pack: Pack; head: TextProps; body: TextProps; u: number; W: number; H: number }
