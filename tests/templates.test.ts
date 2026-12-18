@@ -87,8 +87,13 @@ test('applyTemplate restyles in place: look fields change, words and timeline ar
   assert.equal(q.group, 'auto');
   assert.equal(q.motif, 'auto');
   assert.equal(q.hookStyle, 'auto');
-  assert.equal(q.capStyle, 'auto');
+  assert.equal(q.capStyle, 'pop', 'no capStyle in the look keeps the project caption (R34)');
   assert.equal(p.packId, 'auto', 'the input is not mutated');
+});
+
+test('applyTemplate uses the look capStyle when it has one (R34)', () => {
+  const t: Template = { ...byName('Fast Cuts'), id: 'x', look: { packId: 'pulse', capStyle: 'karaoke' } };
+  assert.equal(applyTemplate(proj({ capStyle: 'pop' }), t).capStyle, 'karaoke');
 });
 
 test('applyTemplate writes layoutMix from the look, and clears it when the look has none', () => {

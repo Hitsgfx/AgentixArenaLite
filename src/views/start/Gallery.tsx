@@ -30,7 +30,7 @@ export default function Gallery({ aspect, picked, onPick }: { aspect: Aspect | '
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((x) => (x === t.id ? '' : x))}>
                   <div className="tprev" style={{ aspectRatio: `${w} / ${h}` }}>
                     {prev ? <img src={prev.still} alt="" loading="lazy" />
-                      : t.look ? <canvas ref={reg('t-' + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle })} width={Math.round(240 * w / Math.max(w, h))} height={Math.round(240 * h / Math.max(w, h))} />
+                      : t.look ? <canvas key={shape} ref={reg('t-' + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle })} width={Math.round(240 * w / Math.max(w, h))} height={Math.round(240 * h / Math.max(w, h))} />
                       : null}
                     {prev?.motion && hover === t.id && <video src={prev.motion} muted loop playsInline autoPlay preload="none" />}
                     <span className="pbadge">{t.aspects.join(' · ')}</span>

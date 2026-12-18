@@ -69,12 +69,13 @@ export async function allTemplates(): Promise<Template[]> {
   return [...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES, ...old.map(fromOld), ...pin];
 }
 
-/** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused. */
+/** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.
+ * A look with no capStyle keeps the project's own (the user's default caption, R34). */
 export function applyTemplate(p: Project, t: Template): Project {
   const l = t.look;
   if (!l) return p;
   return {
-    ...p, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? 'auto', hookStyle: l.hook ?? 'auto',
+    ...p, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
     layoutMix: l.layouts, noZoom: l.noZoom || undefined, ...(l.motion && { motion: l.motion }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }
