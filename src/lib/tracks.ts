@@ -78,6 +78,7 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
  * R13: every auto item rebuilt from the current edit (ids auto:<kind>:<key>, as defaultTimeline makes them) on the
  * first track of its kind; hand items, the Main Video track, track flags and tl.shotEdits stay as they are.
  * A kind with no track gets no auto items; no auto captions while any caption item is hand-made (they are edit.caps then).
+ * Hidden Text / B-roll tracks and switched-off captions (R15) keep their auto items as they were.
  */
 export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | 'words' | 'shotEdits' | 'brolls' | 'userSfx' | 'sound'>): Timeline {
   const d = defaultTimeline(edit, p);
@@ -85,10 +86,13 @@ export function syncAuto(tl: Timeline, edit: Edit, p: Pick<Project, 'srcDur' | '
   const handCaps = tl.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.props.hand === true));
   const taken = new Set(all.filter((i) => i.props.auto !== true).map((i) => i.id)); // a detached item keeps its auto: id
   const seen = new Set<TrackKind>();
+  // A track R15 switched off keeps the auto items it had: the edit has none for it, and hiding must not empty the track.
+  const live = autoLive(tl);
+  const off = (k: TrackKind) => (k === 'text' && !live.text) || (k === 'broll' && !live.broll) || (k === 'caption' && !live.captions);
   return {
     ...tl,
     tracks: tl.tracks.map((t) => {
-      if (t.kind === 'video') return t;
+      if (t.kind === 'video' || off(t.kind)) return t;
       const first = !seen.has(t.kind);
       seen.add(t.kind);
       const fresh = first && !(t.kind === 'caption' && handCaps) ? d.tracks.find((x) => x.kind === t.kind)?.items ?? [] : [];

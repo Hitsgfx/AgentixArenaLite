@@ -232,3 +232,19 @@ test('R15 liveSound: a muted Music track turns auto music off; a muted SFX track
   assert.deepEqual(liveSound(tl, s, u).sound.sfx, []);
   assert.deepEqual(liveSound(tl, s, u).userSfx, []);
 });
+
+test('R13 + R15: syncAuto with the flag-filtered edit keeps the auto items of a hidden Text / B-roll / caption track', async () => {
+  const { syncAuto } = await import('../src/lib/tracks.ts');
+  const p0 = { ...old(), shotEdits: { ...old().shotEdits, w12: { layout: 'broll', broll: { id: 'b1', mode: 'full' } } } };
+  for (const kind of ['text', 'broll', 'caption'] as const) {
+    const tl = defaultTimeline(renderEdit(p0, pack), p0);
+    const tr = tl.tracks.find((t) => t.kind === kind)!;
+    const before = tr.items.map((i) => i.id);
+    assert.ok(before.length, kind);
+    tr.hidden = true;
+    const p = commitTimeline(p0, tl);
+    const s = syncAuto(tl, renderEdit(p, pack), p);
+    assert.deepEqual(s.tracks.find((t) => t.kind === kind)!.items.map((i) => i.id), before, kind);
+    assert.deepEqual(withTimeline(p, renderEdit(p, pack), (x) => x).timeline!.tracks.find((t) => t.kind === kind)!.items.map((i) => i.id), before, `${kind} via withTimeline`);
+  }
+});

@@ -279,8 +279,8 @@ test('R13 syncAuto: after a pack change the auto items equal defaultTimeline for
   const text = tl.tracks.find((t) => t.kind === 'text')!;
   const hand = { id: 'mine', start: 1, end: 2, props: { text: 'hi' } };
   text.items.push(hand);
-  Object.assign(text, { name: 'Titles', hidden: true, locked: true });
-  tl.tracks.find((t) => t.kind === 'music')!.muted = true;
+  Object.assign(text, { name: 'Titles', muted: true, locked: true }); // hidden is R15's (kept items), see undo.test.ts
+  Object.assign(tl.tracks.find((t) => t.kind === 'music')!, { muted: true, hidden: true });
   const eB = buildEdit(words, 10, other, 1, { edits: shotEdits });
   const s1 = syncAuto(tl, eB, p);
   assert.deepEqual(autoOf(s1), autoOf(defaultTimeline(eB, p)));
