@@ -249,6 +249,16 @@ export function duplicateItem(tl: Timeline, itemId: string): Result {
   return done(withItems(tl, new Map([[track.id, items]])));
 }
 
+/** A new hand item on a track (the caller makes it, so it knows the id). Main Video clips come only from the speech. */
+export function addItem(tl: Timeline, trackId: string, item: Item): Result {
+  const track = tl.tracks.find((t) => t.id === trackId);
+  if (!track) return fail('That track is gone.');
+  if (track.locked) return fail(LOCKED);
+  if (track === mainTrack(tl)) return fail('Main Video clips come from the speech.');
+  if (item.end - item.start < MIN_ITEM - EPS) return fail(SHORT);
+  return done(withItems(tl, new Map([[track.id, [...track.items, item]]])));
+}
+
 /** A new empty track after the last one of its kind (else at the end). An extra video track never renders, so 'video' makes 'media'. */
 export function addTrack(tl: Timeline, kind: TrackKind, name?: string): Timeline {
   const k = kind === 'video' ? 'media' : kind;

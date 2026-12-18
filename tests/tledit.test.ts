@@ -6,7 +6,7 @@ import { defaultTimeline, mainTrack, timelineSegs, MIN_ITEM, type Timeline, type
 import { itemSpan } from '../src/lib/overlay.ts';
 import {
   moveItem, trimItem, blade, removeItems, duplicateItem, addTrack, setTrack, moveTrack, deleteTrack,
-  snapTime, snapTargets, setKey, linkToSpeech, type Result,
+  snapTime, snapTargets, setKey, linkToSpeech, addItem, type Result,
 } from '../src/lib/tledit.ts';
 
 const it = (id: string, start: number, end: number, extra: Partial<Item> = {}): Item => ({ id, start, end, props: {}, ...extra });
@@ -243,4 +243,14 @@ test('an anchored item that moves is re-anchored to its new place', () => {
   assert.deepEqual([b.start, b.end, b.anchor], [1, 2, { srcS: 11, srcE: 12 }]);
   const end = find(ok(moveItem(t0, 'b1', 4)), 'b1');
   assert.deepEqual(end.anchor, { srcS: 14, srcE: 15 }, 'an end on the cut stays in the seg it ends');
+});
+
+test('addItem puts a new item on a track; refused on Main Video, locked tracks and under one frame', () => {
+  const tl = ok(addItem(fixture(), 'b2', it('n1', 2, 4, { props: { text: 'Hi' } })));
+  assert.deepEqual(items(tl, 'b2').map((i) => [i.id, i.start, i.end]), [['n1', 2, 4]]);
+  assert.equal(addItem(fixture(), 'v', it('n2', 0, 1)).ok, false);
+  assert.equal(addItem(fixture(), 'L', it('n3', 0, 1)).ok, false);
+  assert.equal(addItem(fixture(), 'b2', it('n4', 1, 1 + MIN_ITEM / 2)).ok, false);
+  assert.equal(addItem(fixture(), 'nope', it('n5', 0, 1)).ok, false);
+  pure((t) => addItem(t, 'b2', it('n6', 0, 1)));
 });
