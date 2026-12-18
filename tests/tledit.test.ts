@@ -157,14 +157,29 @@ test('trimItem: Main Video start trim moves srcIn and repacks; media start trim 
   pure((t) => trimItem(t, 'v1', 'start', 1));
 });
 
-test('duplicateItem places a copy right after; Main Video copy repacks', () => {
+test('duplicateItem places a copy right after; refused on Main Video (R27)', () => {
   const tl = ok(duplicateItem(fixture(), 'b1'));
   const bs = items(tl, 'b');
   assert.deepEqual(bs.map((i) => [i.start, i.end]), [[6, 7], [7, 8]]);
   assert.notEqual(bs[1].id, 'b1');
-  const v = items(ok(duplicateItem(fixture(), 'v1')), 'v');
-  assert.deepEqual(v.map((i) => [i.start, i.end, i.srcIn]), [[0, 5, 10], [5, 10, 10], [10, 13, 20]]);
-  pure((t) => duplicateItem(t, 'v1'));
+  assert.deepEqual(duplicateItem(fixture(), 'v1'), { ok: false, reason: "Duplicate isn't available on the main video." });
+  pure((t) => duplicateItem(t, 'b1'));
+});
+
+test('R27: an item whose speech was cut out is skipped by blade and refused by move/trim/duplicate/ripple delete', () => {
+  // Main Video plays source 10–15 at 0–5 only; t1 is anchored to source 30–32 with a stale 1–3 stored
+  const cutTl = (): Timeline => ({ version: 1, shotEdits: {}, tracks: [
+    tr('v', 'video', [it('v1', 0, 5, { srcIn: 10, srcOut: 15 })]),
+    tr('t', 'text', [it('t1', 1, 3, { anchor: { srcS: 30, srcE: 32 } })]),
+  ] as any });
+  const t0 = cutTl();
+  assert.equal(itemSpan(t0, find(t0, 't1')), null);
+  const bl = ok(blade(t0, 2));
+  assert.deepEqual(items(bl, 't'), items(t0, 't'), 'blade leaves the cut-out item untouched');
+  assert.equal(items(bl, 'v').length, 2);
+  for (const r of [moveItem(t0, 't1', 0), trimItem(t0, 't1', 'end', 4), duplicateItem(t0, 't1'), removeItems(t0, ['t1'], true)]) assert.deepEqual(r, { ok: false, reason: 'Its speech was cut out.' });
+  assert.deepEqual(items(ok(removeItems(t0, ['t1'], false)), 't'), [], 'a plain delete still removes it');
+  assert.equal(linkToSpeech(t0, 't1', timelineSegs(t0)), t0);
 });
 
 test('tracks: addTrack video makes media, setTrack, moveTrack, deleteTrack rules', () => {

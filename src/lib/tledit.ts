@@ -60,6 +60,9 @@ function place(it: Item, start: number, end: number, segs: Seg[]): Item {
   return r;
 }
 const spanOf = (tl: Timeline, it: Item, segs: Seg[]): Span => itemSpan(tl, it, segs) ?? { start: it.start, end: it.end };
+/** R27: an anchored item whose speech was cut out doesn't play; its stored start/end are stale, so edits mustn't read them. */
+const CUT_OUT = 'Its speech was cut out.';
+const cutOut = (tl: Timeline, it: Item, segs: Seg[]) => !!it.anchor && !itemSpan(tl, it, segs);
 
 const shiftKeys = (keys: Keys | undefined, d: number): Keys | undefined =>
   keys && Object.fromEntries(Object.entries(keys).map(([p, ks]) => [p, ks!.map((k) => ({ ...k, t: k.t - d }))]));
@@ -98,6 +101,7 @@ export function moveItem(tl: Timeline, itemId: string, toStart: number, toTrackI
     return done(withItems(tl, new Map([[main.id, lay(rest)]])));
   }
   const segs = timelineSegs(tl);
+  if (cutOut(tl, item, segs)) return fail(CUT_OUT);
   const sp = spanOf(tl, item, segs);
   const s = Math.max(0, toStart);
   const moved = place(item, s, s + sp.end - sp.start, segs);
@@ -126,6 +130,7 @@ export function trimItem(tl: Timeline, itemId: string, edge: 'start' | 'end', to
     return done(withItems(tl, new Map([[track.id, lay(seq)]])));
   }
   const segs = timelineSegs(tl);
+  if (cutOut(tl, item, segs)) return fail(CUT_OUT);
   const sp = spanOf(tl, item, segs);
   const start = edge === 'start' ? Math.max(0, to) : sp.start;
   const end = edge === 'end' ? to : sp.end;
@@ -161,7 +166,7 @@ export function blade(tl: Timeline, t: number, trackIds?: string[]): Result {
     }
     let hit = false;
     const items = track.items.flatMap((it) => {
-      if (it.props.auto === true) return [it];
+      if (it.props.auto === true || cutOut(tl, it, segs)) return [it];
       const sp = spanOf(tl, it, segs);
       if (!fits(sp.start, sp.end)) return [it];
       hit = true;
@@ -199,6 +204,7 @@ export function removeItems(tl: Timeline, ids: string[], ripple: boolean): Resul
   const segs = timelineSegs(tl);
   const ranges = new Map<string | null, Span[]>(); // null = Main Video ranges, which ripple every track
   for (const { track, item } of locs as { track: Track; item: Item }[]) {
+    if (ripple && cutOut(tl, item, segs)) return fail(CUT_OUT); // a plain delete still removes it
     const key = track === main ? null : track.id;
     ranges.set(key, [...(ranges.get(key) ?? []), track === main ? seq.find((i) => i.id === item.id)! : spanOf(tl, item, segs)]);
   }
@@ -226,19 +232,16 @@ function merge(rs: Span[]): Span[] {
   return out;
 }
 
-/** A copy right after the item on the same track (Main Video: the next clip, repacked). */
+/** A copy right after the item on the same track. Refused on Main Video (R27). */
 export function duplicateItem(tl: Timeline, itemId: string): Result {
   const loc = locate(tl, itemId);
   const why = blocked(tl, loc);
   if (why) return fail(why);
   const { track, item } = loc!;
-  if (track === mainTrack(tl)) {
-    const seq = packed(tl);
-    const k = seq.findIndex((i) => i.id === itemId);
-    seq.splice(k + 1, 0, { ...seq[k], id: uid(), props: { ...seq[k].props } });
-    return done(withItems(tl, new Map([[track.id, lay(seq)]])));
-  }
+  // a repeated source range breaks anchoredTime (anchored items would span both copies)
+  if (track === mainTrack(tl)) return fail("Duplicate isn't available on the main video.");
   const segs = timelineSegs(tl);
+  if (cutOut(tl, item, segs)) return fail(CUT_OUT);
   const sp = spanOf(tl, item, segs);
   const copy = place({ ...item, id: uid(), props: { ...item.props } }, sp.end, 2 * sp.end - sp.start, segs);
   const items = [...track.items];
@@ -315,11 +318,12 @@ export function setKey(tl: Timeline, itemId: string, prop: KeyProp, t: number, v
   return withItems(tl, swap(track, item, { ...item, keys: { ...item.keys, [prop]: next } }));
 }
 
-/** Anchor the item to the speech playing under it now (SFX: a point at its start). Main Video, auto, locked or missing: unchanged. */
+/** Anchor the item to the speech playing under it now (SFX: a point at its start). Main Video, auto, locked, missing or cut out: unchanged. */
 export function linkToSpeech(tl: Timeline, itemId: string, segs: Seg[]): Timeline {
   const loc = locate(tl, itemId);
   if (blocked(tl, loc) || loc!.track === mainTrack(tl)) return tl;
   const { track, item } = loc!;
+  if (cutOut(tl, item, segs)) return tl;
   const sp = spanOf(tl, item, segs);
   return withItems(tl, swap(track, item, { ...item, ...sp, anchor: anchorAt(segs, sp.start, sp.end, track.kind === 'sfx') }));
 }
