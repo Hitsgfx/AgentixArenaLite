@@ -11,6 +11,7 @@ import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
+import { applyTemplate, type Template } from '../lib/templates';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
 import Icon from '../components/Icon';
@@ -60,7 +61,7 @@ const STEPS: { key: StepKey; label: string }[] = [
   { key: 'design', label: 'Cutting pauses and designing the edit' },
 ];
 
-const MAX_SEC = 300;
+export const MAX_SEC = 300;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 const mb = (b: number) => (b / 1048576).toFixed(0);
 const baseName = (n: string) => n.replace(/\.[^.]+$/, '');
@@ -74,8 +75,8 @@ interface Props {
   defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
   /** Called whenever the stage changes, so the shell can show upload under Projects and the rest under Editor. */
   onStage?: (s: Stage) => void;
-  /** Bump to go back to an empty upload (the shell's "+ New video"). */
-  newSignal?: number;
+  /** Bump `n` to start a new video from the start dialog (the shell's "+ New video"). */
+  startSignal?: { n: number; file: File; template: Template | null; aspect?: Aspect };
   /** Called whenever an export starts or stops, so the shell can confirm before signing out. */
   onBusy?: (exporting: boolean) => void;
   /** Bump `n` to route a library asset into this project (Library → Use). */
@@ -86,7 +87,7 @@ interface Props {
   onPickShot?: (shotKey: string) => void;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy, useSignal, onUsed, onPickShot }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, onBusy, useSignal, onUsed, onPickShot }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -186,7 +187,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     onSaved();
   };
 
-  const processFile = async (file: File) => {
+  const processFile = async (file: File, template?: Template | null, aspectPick?: Aspect) => {
     setError('');
     setSteps(Object.fromEntries(STEPS.map((s) => [s.key, { status: 'wait', p: 0, note: '' }])) as Record<StepKey, StepState>);
     if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { setError('That file is not a video. Upload an MP4, MOV or WebM.'); return; }
@@ -226,12 +227,13 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       await loadFonts();
       if (!words.length) throw new Error('No speech was detected. Lite works with talking-head videos where someone speaks.');
       const auto = detectTheme(text).packId;
-      const p: Project = {
+      const made: Project = {
         id, name: baseName(file.name), created: Date.now(), updated: Date.now(), fileName: file.name, fileSize: file.size, file, thumb,
         srcDur: info.duration, srcW: info.width, srcH: info.height, words, packId: packChoice, autoPackId: auto,
-        capStyle: capChoice as CaptionStyleId | 'auto', aspect, seed: hashStr(file.name + file.size), face, captions: true,
+        capStyle: capChoice as CaptionStyleId | 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
+      const p = template ? applyTemplate(made, template) : made; // before the first save, so the first edit already uses it
       await save(p);
       step('design', { status: 'done', p: 1 });
       openProject(p);
@@ -502,7 +504,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const reset = () => { abortRef.current?.abort(); undoRef.current = createUndo(100); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (startSignal) { reset(); processFile(startSignal.file, startSignal.template, startSignal.aspect); } }, [startSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo; a text field keeps its own undo.
   const projRef = useRef(project);

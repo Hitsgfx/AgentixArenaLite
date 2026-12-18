@@ -14,7 +14,7 @@ const ago = (ts: number) => {
   return new Date(ts).toLocaleDateString();
 };
 
-export default function Projects({ onOpen, onChange }: { onOpen: (id: string) => void; onChange: () => void }) {
+export default function Projects({ onOpen, onChange, onNew }: { onOpen: (id: string) => void; onChange: () => void; onNew: () => void }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [store, setStore] = useState<{ used: number; quota: number } | null>(null);
@@ -45,7 +45,7 @@ export default function Projects({ onOpen, onChange }: { onOpen: (id: string) =>
         </div>
       )}
       {list === null ? null : list.length === 0 ? (
-        <div className="empty"><h3>No projects yet</h3>Upload a video and it will show up here.</div>
+        <div className="empty"><h3>No projects yet</h3>Upload a video and it will show up here.<div style={{ marginTop: 16 }}><button className="btn btn-o" onClick={onNew}>New video</button></div></div>
       ) : (
         <div className="pgrid">
           {list.map((p) => {

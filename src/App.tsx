@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Create, { type Stage } from './views/Create';
 import Projects from './views/Projects';
 import Library from './views/Library';
+import StartDialog, { type StartPick } from './views/start/StartDialog';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
@@ -30,7 +31,8 @@ export default function App() {
   const [defaultCap, setDefaultCapState] = useState<string>(() => { try { return localStorage.getItem('aal.cap') || 'auto'; } catch { return 'auto'; } });
   const [openId, setOpenId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>('drop');
-  const [newSignal, setNewSignal] = useState(0);
+  const [starting, setStarting] = useState(false);
+  const [startSignal, setStartSignal] = useState<(StartPick & { n: number }) | undefined>();
   const [exporting, setExporting] = useState(false);
   const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
   const [pick, setPick] = useState<{ shot: string } | null>(null);
@@ -57,8 +59,9 @@ export default function App() {
   };
   const newVideo = () => {
     if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
-    setNewSignal((n) => n + 1); go('projects');
+    setStarting(true);
   };
+  const start = (s: StartPick) => { setStartSignal((x) => ({ ...s, n: (x?.n ?? 0) + 1 })); go('projects'); };
 
   useEffect(() => {
     refresh();
@@ -120,10 +123,10 @@ export default function App() {
         ) : (
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
-              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting}
+              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal} onBusy={setExporting}
                 useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} />}
+            {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>
@@ -136,6 +139,7 @@ export default function App() {
           </>
         )}
       </main>
+      {starting && <StartDialog onConfirm={start} onClose={() => setStarting(false)} />}
       {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>

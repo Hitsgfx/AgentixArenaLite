@@ -13,7 +13,7 @@ import type { LibRowLike } from '../lib/libuse';
 type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean };
 
 /** Animates only the canvases on screen, at ~24 fps, to keep the page light. */
-function useDemoLoop() {
+export function useDemoLoop() {
   const demos = useRef(new Map<string, Demo>());
   const visible = useRef(new Set<string>());
   const io = useRef<IntersectionObserver | null>(null);
