@@ -96,3 +96,12 @@ test('a smart plan is laid out in the look\'s own layouts, live, and never loses
   for (const L of ['arch', 'card', 'page', 'float', 'polaroid']) { const s = of({ [L]: 1 }); assert.equal(s[0].scene?.on, 'face'); assert.ok(s.at(-1)!.scene?.comment);
     for (const x of s) if (x.mg) { const m = x.mg as any, t = (m.kind === 'keyword' ? m.text : m.order === 'big-small' ? `${m.big} ${m.small}` : `${m.small} ${m.big}`).trim().toLowerCase(); const title = p.plan.scenes[+x.key.slice(4)].title.lines.map((l: any) => l.text).join(' ').toLowerCase(); assert.equal(t, title); } }
 });
+test('what the AI #659 video taught: half phrases, orders to imagine, lead-ins and near-miss clips', () => {
+  const g = (x: string) => plan(OPEN + x).scenes.map((s) => JSON.stringify(s.graphic ?? s.title ?? '')).join(' ');
+  assert.match(g('And the results are hard to ignore.'), /hard to ignore|HARD TO IGNORE/i);
+  assert.ok(!g("Picture a giant rubik's cube inside a warehouse.").includes('"image"')); assert.match(g("Picture a giant rubik's cube inside a warehouse."), /"cube"/);
+  assert.deepEqual(has('Next on the list, strawberries and mushrooms.', 'tiles').items.map((x: any) => x.text), ['Strawberries', 'Mushrooms']);
+  assert.match(g('The crops grow pesticide -free.'), /pesticide-free/i);
+  const row = (name: string) => ({ id: name, name, folder_path: '', tab: 'broll' }) as any, rows = ['camera-inspecting-metal-component-1080p.mp4', 'ecommerce-online-shopping-adding-to-cart-on-phone-clip-d.mp4'].map(row);
+  for (const x of ['Cameras and AI inspect the plants as they grow', 'a company whose machines usually fetch online shopping orders']) assert.equal(exactClip(x.split(' '), rows, new Set()), null);
+});

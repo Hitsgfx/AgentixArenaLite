@@ -9,7 +9,7 @@ import {
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
   CaseSensitive, CaseUpper, CaseLower, Italic, Layers, Move, ImagePlus, Shuffle, ListVideo, Blend, Box, ALargeSmall, LetterText, PanelsTopLeft,
   Music, Pause, Play, AudioLines, Check, Trophy, Gamepad2, Car, Bitcoin, Newspaper, Landmark, FlaskConical, Mountain, Aperture, Laugh, PawPrint,
-  Scissors, Baby, Sparkles, Leaf, ListChecks, Scale, Gem, Moon, Handshake,
+  Bot, Droplet, Sun, Truck, Scissors, Baby, Sparkles, Leaf, ListChecks, Scale, Gem, Moon, Handshake,
 } from 'lucide';
 
 type Node = [string, Record<string, string | number>][];
@@ -55,11 +55,16 @@ const SRC: Record<string, unknown> = {
   shuffle: Shuffle, shots: ListVideo, blend: Blend, box: Box, size: ALargeSmall, letter: LetterText, panels: PanelsTopLeft,
   music: Music, pause: Pause, playTri: Play, wave: AudioLines, checkMark: Check, trophy: Trophy, gamepad: Gamepad2, car: Car, bitcoin: Bitcoin,
   newspaper: Newspaper, landmark: Landmark, flask: FlaskConical, mountain: Mountain, aperture: Aperture, laugh: Laugh, paw: PawPrint,
-  scissors: Scissors, baby: Baby, sparkles: Sparkles, leaf: Leaf, listChecks: ListChecks, scale: Scale, gem: Gem, moon: Moon, handshake: Handshake,
+  bot: Bot, droplet: Droplet, sun: Sun, truck: Truck, scissors: Scissors, baby: Baby, sparkles: Sparkles, leaf: Leaf, listChecks: ListChecks, scale: Scale, gem: Gem, moon: Moon, handshake: Handshake,
 };
 export const ICONS: Record<string, string> = Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, toPath(v as Node)]));
 
 const KEYMAP: [RegExp, string][] = [
+  [/^(robots?|robotic|automation|automated|automatically|machines?|bots?)$/, 'bot'],
+  [/^(plants?|crops?|farms?|farming|farmers?|greens|lettuce|harvests?|gardens?|trees?|nature|organic|vegetables?|fruits?|strawberries|mushrooms|grass|leaves)$/, 'leaf'],
+  [/^(water|rain|drink|hydrated?|liquid|oceans?)$/, 'droplet'],
+  [/^(light|sun|sunlight|sunny|morning|weather|heat)$/, 'sun'],
+  [/^(delivery|deliver|delivered|shipping|truck|trucks|transport|logistics)$/, 'truck'],
   [/^(money|dollars?|rupees?|price|prices|cost|costs|revenue|profit|profits|income|paid|cash|salary|earn|earning|budget)$/, 'dollar'],
   [/^(grow|growth|growing|increase|increased|scale|scaling|double|doubled|boost|gain|gains)$/, 'up'],
   [/^(drop|dropped|decrease|lose|losing|loss|fall|fell|crash|decline)$/, 'down'],
@@ -79,7 +84,7 @@ const KEYMAP: [RegExp, string][] = [
   [/^(data|results|numbers|chart|stats|statistics|percent|analytics|metrics)$/, 'chart'],
   [/^(video|videos|watch|youtube|reel|reels|content|film|shorts)$/, 'play'],
   [/^(phone|app|apps|mobile|iphone|android)$/, 'phone'],
-  [/^(ai|chip|chips|computer|gpu|nvidia|model|models|software|tech|technology|robot|robots|openai|claude|gemini|gpt)$/, 'cpu'],
+  [/^(ai|chip|chips|computer|gpu|nvidia|model|models|software|tech|technology|openai|claude|gemini|gpt)$/, 'cpu'],
   [/^(code|coding|developer|developers|program|programming|api|build|built)$/, 'code'],
   [/^(business|company|companies|work|job|jobs|office|career|startup|brand|agency)$/, 'briefcase'],
   [/^(fire|hot|viral|passion|crazy|insane|burn)$/, 'flame'],
