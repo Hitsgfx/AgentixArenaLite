@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoTemplate, templateOf, type Ratings } from '../src/lib/taste.ts';
-import { applyTemplate, groupTemplates, rebootTemplates, type Template } from '../src/lib/templates.ts';
+import { applyTemplate, groupTemplates, presetTemplates, type Template } from '../src/lib/templates.ts';
 
 const t = (id: string, packId: string | null, over: Partial<Template> = {}): Template =>
   ({ id, name: id, group: 'g', family: 'pinterest', aspects: ['9:16'], look: packId ? { packId } : null, previews: {}, ...over });
 const GYM = 'gym workout muscle strength cardio', pick = (all: Template[], r: Ratings = {}, text = GYM, aspect: any = '9:16', seed = 0) => autoTemplate(text, all, r, aspect, seed)?.id ?? null;
-const gym = rebootTemplates().find((x) => x.look && autoTemplate(GYM, [x], {}, '9:16', 0))!.look!.packId; // the pack GYM is about
+const gym = presetTemplates().find((x) => x.look && autoTemplate(GYM, [x], {}, '9:16', 0))!.look!.packId; // the pack GYM is about
 const other = gym === 'ledger' ? 'mint' : 'ledger';
 
 test('Auto picks the look whose subject fits the script', () => assert.equal(pick([t('a', other), t('b', gym)]), 'b'));

@@ -18,7 +18,7 @@ export async function loadPinterest(): Promise<Template[]> {
     const res = await fetch('/local/pinterest/pinterest.json');
     if (!res.ok) return [];
     const data: unknown = await res.json();
-    return Array.isArray(data) ? data.filter(ok) : [];
+    return Array.isArray(data) ? data.filter(ok).map((t) => ({ ...t, group: t.group.replace(/^Pinterest · /, '') })) : [];
   } catch {
     return [];
   }

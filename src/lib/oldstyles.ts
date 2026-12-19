@@ -15,8 +15,8 @@ export interface OldStyle {
 }
 
 export const FAMILY_GROUPS: Record<OldStyle['family'], string> = {
-  ac: 'Arena · Avatar comps', r2: 'Arena · Text styles', r3: 'Arena · Brand themes',
-  st: 'Arena · Studio', tr: 'Arena · Transitions', tpl: 'Arena · Saved templates',
+  ac: 'Speaker layouts', r2: 'Text styles', r3: 'Brand themes',
+  st: 'Studio', tr: 'Transitions', tpl: 'Full edits',
 };
 
 /** 'r3-blueprint' → 'Blueprint', 'st-team-blue-split' → 'Team Blue Split', 'ac-soft-split2' → 'Soft Split 2'. */

@@ -67,7 +67,7 @@ export function templateOf(p: Project, name: string, id: string): Template {
 }
 
 /** Auto's own choices; a look from another source joins once the user keeps it. */
-const AUTO = new Set<Template['family']>(['reboot', 'pinterest', 'mine']);
+const AUTO = new Set<Template['family']>(['preset', 'pinterest', 'mine']);
 /** A look of poster scenes only takes the speaker off screen for the whole video: never a surprise, only once kept. */
 const hidesSpeaker = (t: Template) => { const on = Object.entries(t.look?.layouts ?? {}).filter(([, w]) => (w ?? 0) > 0); return on.length > 0 && on.every(([l]) => l === 'poster'); };
 const FAVOUR: Record<Verdict, number> = { keep: 0.5, maybe: -0.25, drop: 0 };

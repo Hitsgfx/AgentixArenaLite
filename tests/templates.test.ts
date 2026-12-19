@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLONE_LAYOUT_TEMPLATES, rebootTemplates, allTemplates, applyTemplate, groupTemplates, demoLayout, type Template } from '../src/lib/templates.ts';
+import { CLONE_LAYOUT_TEMPLATES, presetTemplates, allTemplates, applyTemplate, groupTemplates, categoryOf, demoLayout, type Template } from '../src/lib/templates.ts';
 import { PACKS, packById } from '../src/lib/packs.ts';
 import { renderEdit } from '../src/lib/undo.ts';
 import { defaultTimeline } from '../src/lib/tracks.ts';
@@ -24,7 +24,7 @@ test('15 Clone Studio layout templates, each on a real pack with one shape', () 
   assert.equal(CLONE_LAYOUT_TEMPLATES.length, 15);
   for (const t of CLONE_LAYOUT_TEMPLATES) {
     assert.equal(t.family, 'clone');
-    assert.equal(t.group, 'Clone Studio layouts');
+    assert.ok(presetTemplates().some((p) => p.group === t.group), `${t.name} sits with the presets of its theme`);
     assert.equal(t.aspects.length, 1, t.name);
     assert.ok(PACKS.some((p) => p.id === t.look!.packId), t.name);
     assert.ok(t.look!.layouts && Object.keys(t.look!.layouts).length, t.name);
@@ -33,31 +33,31 @@ test('15 Clone Studio layout templates, each on a real pack with one shape', () 
   assert.deepEqual(byName('Fast Cuts').look!.layouts, { punch: 2, full: 1 });
 });
 
-test('one reboot template per preset, grouped by style group', () => {
-  const r = rebootTemplates();
+test('one template per preset, grouped by theme', () => {
+  const r = presetTemplates();
   assert.equal(r.length, PACKS.length);
-  assert.ok(r.every((t) => t.family === 'reboot' && t.aspects.length === 4));
+  assert.ok(r.every((t) => t.family === 'preset' && t.aspects.length === 4));
   assert.equal(new Set(r.map((t) => t.group)).size, new Set(PACKS.map((p) => p.group)).size);
 });
 
 test('template ids are unique', () => {
-  const ids = [...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES].map((t) => t.id);
+  const ids = [...presetTemplates(), ...CLONE_LAYOUT_TEMPLATES].map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test('allTemplates without the private files = reboot + clone', () => withFetch(async () => new Response('', { status: 404 }), async () => {
+test('allTemplates without the private files = presets + layouts', () => withFetch(async () => new Response('', { status: 404 }), async () => {
   const all = await allTemplates();
   assert.equal(all.length, PACKS.length + 15);
 }));
 
-test('allTemplates maps old styles into the Arena groups', () => withFetch(async () => Response.json([
+test('allTemplates maps old styles into the Classic themes', () => withFetch(async () => Response.json([
   { id: 'r3-blueprint', family: 'r3', name: 'Blueprint', group: 'x', look: { packId: 'blueprint' }, previews: { '4:5': { still: '/a.jpg', motion: '/a.mp4' } }, note: 'close' },
   { id: 'TPL_CS003', family: 'tpl', name: 'Doc', group: 'x', look: null, previews: {}, note: 'bespoke' },
 ]), async () => {
   const all = await allTemplates();
   const bp = all.find((t) => t.id === 'r3-blueprint')!;
   assert.equal(bp.family, 'arena');
-  assert.equal(bp.group, 'Arena · Brand themes');
+  assert.deepEqual([categoryOf(bp), bp.group], ['Classic', 'Brand themes']);
   assert.deepEqual(bp.aspects, ['4:5']);
   assert.equal(bp.note, 'close');
   const doc = all.find((t) => t.id === 'TPL_CS003')!;
@@ -66,7 +66,7 @@ test('allTemplates maps old styles into the Arena groups', () => withFetch(async
 }));
 
 test('groupTemplates keeps only the chosen shape, in groups', () => {
-  const all: Template[] = [...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES];
+  const all: Template[] = [...presetTemplates(), ...CLONE_LAYOUT_TEMPLATES];
   const g = groupTemplates(all, '4:5');
   const items = g.flatMap((x) => x.items);
   assert.ok(items.length > 0);
@@ -99,7 +99,7 @@ test('applyTemplate uses the look capStyle when it has one (R34)', () => {
 test('applyTemplate writes layoutMix from the look, and clears it when the look has none', () => {
   const p = applyTemplate(proj(), byName('Floating Card'));
   assert.deepEqual(p.layoutMix, { float: 1 });
-  const q = applyTemplate(p, rebootTemplates()[0]);
+  const q = applyTemplate(p, presetTemplates()[0]);
   assert.equal(q.layoutMix, undefined);
 });
 
@@ -112,7 +112,7 @@ test('applyTemplate sets noZoom only when the look says so', () => {
 
 test('applyTemplate sets the aspect only for a one-shape template', () => {
   assert.equal(applyTemplate(proj(), byName('Kinetic Type')).aspect, '16:9');
-  assert.equal(applyTemplate(proj({ aspect: '1:1' }), rebootTemplates()[0]).aspect, '1:1');
+  assert.equal(applyTemplate(proj({ aspect: '1:1' }), presetTemplates()[0]).aspect, '1:1');
 });
 
 test('applyTemplate refuses a look: null template (project unchanged)', () => {
@@ -137,7 +137,7 @@ test('R32 demoLayout: the three card templates demo their own layout; the rest k
   assert.equal(demoLayout(by('Gallery Cards')), 'gallery');
   assert.equal(demoLayout(by('Stacked Cards')), 'stacked');
   assert.equal(CLONE_LAYOUT_TEMPLATES.filter((t) => demoLayout(t)).length, 3);
-  assert.equal(demoLayout(rebootTemplates()[0]), undefined);
+  assert.equal(demoLayout(presetTemplates()[0]), undefined);
 });
 
 test('I4: applyTemplate on a project with a timeline keeps the timeline, sets templateId; undo brings the old template back', async () => {
@@ -155,4 +155,13 @@ test('I4: layoutWords says the mix in words, heaviest first; none = the preset\'
   assert.equal(layoutWords({ punch: 2, full: 1 }), 'Punch-in, Talking head');
   assert.equal(layoutWords(undefined), "The preset's own layouts");
   assert.equal(layoutWords({ split: 0 }), "The preset's own layouts");
+});
+
+test('categories: layouts and presets of one theme share a Social Media group; the same theme name in two categories stays apart', () => {
+  const social = groupTemplates([...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()], 'all');
+  assert.equal(new Set(social.map((g) => g.category)).size, 1);
+  assert.equal(social[0].category, 'Social Media');
+  assert.deepEqual(new Set(social.find((g) => g.group === 'Tech')!.items.map((t) => t.family)), new Set(['clone', 'preset']));
+  const pin = { ...CLONE_LAYOUT_TEMPLATES[0], id: 'p', family: 'pinterest' as const }; // same theme name, other category
+  assert.deepEqual(groupTemplates([pin, CLONE_LAYOUT_TEMPLATES[0]], 'all').map((g) => g.category), ["Editor's Choice", 'Social Media']);
 });

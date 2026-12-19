@@ -1,4 +1,4 @@
-// Templates (Step 3, Part 4): one shape for every look in the start dialog's gallery: the Reboot presets,
+// Templates (Step 3, Part 4): one shape for every look in the start dialog's gallery: our presets,
 // the 15 Clone Studio layouts rebuilt in our engine, the old Arena styles (private, Task 4.1) and Pinterest (Task 5.2).
 import type { GroupId, HookStyle, MotifId } from './looks';
 import type { Aspect, CaptionStyleId, LayoutKind } from './packs';
@@ -23,7 +23,7 @@ export interface Template {
   id: string;
   name: string;
   group: string;
-  family: 'reboot' | 'arena' | 'clone' | 'pinterest' | 'mine';
+  family: 'preset' | 'arena' | 'clone' | 'pinterest' | 'mine';
   aspects: Aspect[];
   /** null = the engine can't draw it yet: shown greyed out, "Not available yet". */
   look: TemplateLook | null;
@@ -34,6 +34,14 @@ export interface Template {
   topic?: string;
 }
 
+/** The gallery's categories, in order, and where each template comes from. */
+export const CATEGORIES: { name: string; from: Template['family'][] }[] = [
+  { name: "Editor's Choice", from: ['pinterest'] }, { name: 'Classic', from: ['arena'] }, { name: 'Social Media', from: ['clone', 'preset'] }, { name: 'My templates', from: ['mine'] },
+];
+export const categoryOf = (t: Template): string => CATEGORIES.find((c) => c.from.includes(t.family))!.name;
+/** A preset's style theme: layouts and presets of one theme share a group. */
+const themeOf = (packId: string) => { const g = PACKS.find((p) => p.id === packId)?.group; return GROUPS.find((x) => x.id === g)?.name ?? 'Other'; };
+
 const ALL_ASPECTS: Aspect[] = ['9:16', '4:5', '16:9', '1:1'];
 
 /** R32: the special layout a template's rendered demo shows (a card, page or poster layout, heaviest first); undefined = the pack's own. */
@@ -43,7 +51,7 @@ export const demoLayout = (t: Template): LayoutKind | undefined => ([...STUDY_LA
 // Packs picked from the closest PACKS entry; the reason for each is in .agentix/template-notes.md.
 const clone = (name: string, packId: string, layouts: Partial<Record<LayoutKind, number>>, aspect: Aspect): Template => ({
   id: 'clone-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, ''),
-  name, group: 'Clone Studio layouts', family: 'clone', aspects: [aspect], look: { packId, layouts }, previews: {},
+  name, group: themeOf(packId), family: 'clone', aspects: [aspect], look: { packId, layouts }, previews: {},
 });
 export const CLONE_LAYOUT_TEMPLATES: Template[] = [
   clone('Fast Cuts', 'pulse', { punch: 2, full: 1 }, '9:16'),
@@ -63,11 +71,11 @@ export const CLONE_LAYOUT_TEMPLATES: Template[] = [
   clone('Documentary', 'archive', { broll: 1, full: 1 }, '16:9'),
 ];
 
-/** One per preset, in its style group ("Reboot · Bold"). */
-export function rebootTemplates(): Template[] {
+/** One per preset. Ids keep their old prefix: saved ratings and projects point at them. */
+export function presetTemplates(): Template[] {
   return PACKS.map((p) => ({
-    id: 'reboot-' + p.id, name: `${p.subject} — ${p.name}`, group: `Reboot · ${GROUPS.find((g) => g.id === p.group)?.name ?? p.group}`,
-    family: 'reboot', aspects: ALL_ASPECTS, look: { packId: p.id }, previews: {},
+    id: 'reboot-' + p.id, name: `${p.subject} — ${p.name}`, group: themeOf(p.id),
+    family: 'preset', aspects: ALL_ASPECTS, look: { packId: p.id }, previews: {},
   }));
 }
 
@@ -79,7 +87,7 @@ function fromOld(o: OldStyle): Template {
 
 export async function allTemplates(): Promise<Template[]> {
   const [mine, old, pin] = await Promise.all([loadMine(), loadOldStyles(), loadPinterest()]);
-  return [...mine, ...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...rebootTemplates()];
+  return [...mine, ...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()];
 }
 
 /** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.
@@ -100,10 +108,11 @@ export function layoutWords(mix: Partial<Record<LayoutKind, number>> | undefined
   return ks.length ? ks.join(', ') : "The preset's own layouts";
 }
 
-/** Templates showing in one shape tab, in first-seen group order; ones that work come first, in a group and between groups. */
-export function groupTemplates(ts: Template[], aspect: Aspect | 'all'): { group: string; items: Template[] }[] {
+export interface TemplateGroup { key: string; category: string; group: string; items: Template[] }
+/** Templates showing in one shape tab, by category and theme, in first-seen order; ones that work come first, in a group and between groups. */
+export function groupTemplates(ts: Template[], aspect: Aspect | 'all'): TemplateGroup[] {
   const out = new Map<string, Template[]>();
-  for (const t of ts) if (aspect === 'all' || t.aspects.includes(aspect)) out.set(t.group, [...(out.get(t.group) ?? []), t]);
+  for (const t of ts) if (aspect === 'all' || t.aspects.includes(aspect)) { const k = `${categoryOf(t)}|${t.group}`; out.set(k, [...(out.get(k) ?? []), t]); }
   const works = (t: Template) => (t.look ? 0 : 1);
-  return [...out].map(([group, items]) => ({ group, items: items.sort((a, b) => works(a) - works(b)) })).sort((a, b) => works(a.items[0]) - works(b.items[0]));
+  return [...out].map(([key, items]) => ({ key, category: categoryOf(items[0]), group: items[0].group, items: items.sort((a, b) => works(a) - works(b)) })).sort((a, b) => works(a.items[0]) - works(b.items[0]));
 }

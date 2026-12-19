@@ -8,9 +8,9 @@ test('readableName drops the family and title-cases', () => {
   assert.equal(readableName('ac-soft-split2'), 'Soft Split 2');
 });
 
-test('every family has an Arena group', () => {
+test('every family has a theme name', () => {
   assert.deepEqual(Object.keys(FAMILY_GROUPS).sort(), ['ac', 'r2', 'r3', 'st', 'tpl', 'tr']);
-  assert.equal(FAMILY_GROUPS.r3, 'Arena · Brand themes');
+  assert.equal(FAMILY_GROUPS.r3, 'Brand themes');
 });
 
 const withFetch = async (f: typeof fetch, run: () => Promise<void>) => {
@@ -31,7 +31,7 @@ test('loadOldStyles gives [] when fetch throws', () => withFetch(async () => { t
   assert.deepEqual(await loadOldStyles(), []);
 }));
 
-test('loadOldStyles returns the harvested list', () => withFetch(async () => Response.json([{ id: 'r3-signal', family: 'r3', name: 'Signal', group: 'Arena · Brand themes', look: { packId: 'signal' }, previews: {} }]), async () => {
+test('loadOldStyles returns the harvested list', () => withFetch(async () => Response.json([{ id: 'r3-signal', family: 'r3', name: 'Signal', group: 'Brand themes', look: { packId: 'signal' }, previews: {} }]), async () => {
   const s = await loadOldStyles();
   assert.equal(s.length, 1);
   assert.equal(s[0].look?.packId, 'signal');

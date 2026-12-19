@@ -27,7 +27,7 @@ test('loadPinterest keeps valid pins, including look: null ones', () => withFetc
 }));
 
 test('loadPinterest drops malformed entries', () => withFetch(async () => Response.json([
-  pin('ok'), pin('bad-family', { family: 'reboot' }), pin('bad-aspect', { aspects: ['2:3'] }), pin('no-aspects', { aspects: [] }),
+  pin('ok'), pin('bad-family', { family: 'preset' }), pin('bad-aspect', { aspects: ['2:3'] }), pin('no-aspects', { aspects: [] }),
   pin('bad-pack', { look: { packId: 'nope' } }), { id: 'no-name' }, null, 'x',
 ]), async () => {
   assert.deepEqual((await loadPinterest()).map((t) => t.id), ['ok']);
