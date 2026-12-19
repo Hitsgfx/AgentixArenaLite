@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoBroll, scoreRow, stem, BETTER_PICKS_ENABLED } from '../src/lib/automatch.ts';
+import { autoBroll, placeAuto, NO_BROLL_INDEX, scoreRow, stem, BETTER_PICKS_ENABLED } from '../src/lib/automatch.ts';
 import { parseClipName } from '../src/lib/brollname.ts';
 import type { LibRow } from '../src/lib/libindex.ts';
 import type { Edit, Shot } from '../src/lib/style.ts';
@@ -46,7 +46,7 @@ test('hook shot and short shots are skipped', () => {
 });
 
 test('no index gives a reason, never throws', () => {
-  assert.deepEqual(autoBroll(edit([shot('s1', 3, 6, 'client')]), []), { placements: [], reason: 'No B-roll index yet. Say "refresh library", or connect Drive.' });
+  assert.deepEqual(autoBroll(edit([shot('s1', 3, 6, 'client')]), []), { placements: [], reason: NO_BROLL_INDEX });
 });
 
 test('zero score is never placed', () => {
@@ -77,4 +77,24 @@ test('R46: a shot carrying an MG (stat/list/word lockup) gets no auto B-roll; a 
   const mgShot = { ...shot('m', 4, 8, 'client handshake'), mg: { kind: 'stat', text: '10%' } } as unknown as Shot;
   const r = autoBroll(edit([mgShot, shot('p', 9, 12, 'client handshake')]), rows);
   assert.deepEqual(r.placements.map((p) => p.shotKey), ['p']);
+});
+
+test('a B-roll spot with no matching words takes a clip on the video\'s subject; other shots stay on the speaker', () => {
+  const lib = [{ ...row('tech', 'hands-on-screen-01.mp4'), folder_path: 'P2_AI-SaaS-Technology [52]' }, { ...row('food', 'chef-plating-01.mp4'), folder_path: 'Food [138]' }];
+  const spot = { ...shot('p', 3, 6, 'so this saves hours'), hint: { query: '', prompt: '', pick: true } } as unknown as Shot;
+  const e = edit([shot('h', 0, 3, 'chatgpt prompts', true), spot, shot('n', 6, 9, 'and that is all')]);
+  assert.deepEqual(autoBroll(e, lib).placements.map((p) => [p.shotKey, p.rowId]), [['p', 'tech']]);
+});
+
+test('a clip over a big-word shot drops that word (captions wait while it is up); inside a phone it keeps the title', () => {
+  const tl = { version: 1 as const, tracks: [{ id: 'v', kind: 'video' as const, name: '', items: [{ id: 'm', start: 0, end: 30, srcIn: 0, srcOut: 30, props: {} }], muted: false, hidden: false, locked: false }], shotEdits: {} };
+  const lib = [row('b', 'business_meeting_handshake-with-client_01.mp4')];
+  const word = { ...shot('w', 3, 6, 'client handshake'), mg: { kind: 'word', small: '', big: 'client', order: 'sb' }, hint: { query: '', prompt: '', pick: true } } as unknown as Shot;
+  const phone = { ...shot('f', 3, 6, 'client handshake'), layout: 'phone', mg: { kind: 'keyword', text: 'client', icon: 'x' } } as unknown as Shot;
+  const a = placeAuto(tl, autoBroll(edit([word]), lib).placements, lib), b = placeAuto(tl, autoBroll(edit([phone]), lib).placements, lib);
+  assert.deepEqual(a.shotEdits, { w: { mg: null } });
+  assert.deepEqual(b.shotEdits, {});
+  const clip = b.tracks.find((t) => t.kind === 'broll')!.items[0];
+  assert.equal(clip.props.win, 'phone');
+  assert.ok(clip.start > 3);
 });

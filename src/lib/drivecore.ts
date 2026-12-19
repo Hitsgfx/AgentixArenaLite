@@ -15,7 +15,7 @@ export function stateFromStatus(status: number, sheetFound: boolean, reason?: st
 export const DRIVE_COPY: Record<DriveState, string> = {
   outsider: "Your Google account can't see the team library.",
   expired: 'Drive connection expired — Reconnect Drive',
-  disconnected: 'Connect Google Drive to see the team library.',
+  disconnected: 'Connect your library: paste a Google Drive folder link.',
   error: "Couldn't reach Google Drive. Try again.",
   ok: '',
 };

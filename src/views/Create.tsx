@@ -15,7 +15,7 @@ import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
 import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
-import { autoTemplate, loadRatings, saveMine, templateOf } from '../lib/taste';
+import { autoTemplate, getDefault, loadRatings, saveMine, templateOf } from '../lib/taste';
 import Rate from '../components/Rate';
 import EffectsCard from './editor/EffectsCard';
 import Gallery from './start/Gallery';
@@ -118,7 +118,7 @@ async function brollRows(): Promise<(LibRow & { fields: NameFields })[]> {
   return rows.filter((r) => r.tab === 'broll').map((r) => ({ ...r, fields: parseClipName(r.name, r.folder_path) }));
 }
 interface Props {
-  defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
+  openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
   /** Called whenever the stage changes, so the shell can show upload under Projects and the rest under Editor. */
   onStage?: (s: Stage) => void;
   /** Bump `n` to start a new video from the start dialog (the shell's "+ New video"). */
@@ -137,14 +137,12 @@ interface Props {
   active?: boolean;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef, active = true }: Props) {
+export default function Create({ openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef, active = true }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
   const [lang, setLang] = useState('en');
   const [acc, setAcc] = useState<'fast' | 'accurate'>('accurate');
-  const [packChoice, setPackChoice] = useState(defaultPack);
-  const [capChoice, setCapChoice] = useState(defaultCap);
   const [steps, setSteps] = useState<Record<StepKey, StepState>>(() => Object.fromEntries(STEPS.map((s) => [s.key, { status: 'wait', p: 0, note: '' }])) as Record<StepKey, StepState>);
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ name: string; meta: string; thumb: string } | null>(null);
@@ -179,8 +177,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [tplOpen, setTplOpen] = useState(false);
   const [tplName, setTplName] = useState<string | null>(null);
 
-  useEffect(() => { setPackChoice(defaultPack); }, [defaultPack]);
-  useEffect(() => { setCapChoice(defaultCap); }, [defaultCap]);
   useEffect(() => { loadFonts(); askPersist(); }, []);
 
   useEffect(() => {
@@ -287,17 +283,18 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       const auto = detectTheme(text).packId;
       const made: Project = {
         id, name: baseName(file.name), created: Date.now(), updated: Date.now(), fileName: file.name, fileSize: file.size, file, thumb,
-        srcDur: info.duration, srcW: info.width, srcH: info.height, words, packId: packChoice, autoPackId: auto,
-        capStyle: capChoice as CaptionStyleId | 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
+        srcDur: info.duration, srcW: info.width, srcH: info.height, words, packId: 'auto', autoPackId: auto,
+        capStyle: 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
-      // Auto: a look that fits the script, weighed by what the user kept and dropped
-      const found = !template && packChoice === 'auto' ? autoTemplate(text, await allTemplates(), await loadRatings(), made.aspect, made.seed) : null;
-      const use = template ?? found;
+      // No template picked: the default look, else Auto: one that fits the script, weighed by what the user kept and dropped
+      const all = template ? [] : await allTemplates();
+      const own = all.find((t) => t.look && t.id === getDefault()); // the look the user made the default
+      const found = template || own ? null : autoTemplate(text, all, await loadRatings(), made.aspect, made.seed);
+      const use = template ?? own ?? found;
       const p = use ? applyTemplate(made, use) : made; // before the setup, so the first edit already uses it
-      if (found && capChoice !== 'auto') p.capStyle = made.capStyle; // the user's own default captions beat Auto's
       step('design', { status: 'done', p: 1 });
-      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}${found ? ` · Auto picked: ${found.name}` : ''}` }); // saved only on "Edit with AI"
+      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}${found ? ` · Auto picked: ${found.name}` : own ? ` · Default look: ${own.name}` : ''}` }); // saved only on "Edit with AI"
       setStage('setup');
     } catch (e: any) {
       setError(e?.message ?? String(e));
@@ -801,24 +798,6 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           <div className="opt">
             <div className="opt-l">Format</div>
             <div className="seg">{(['9:16', '4:5', '1:1', '16:9'] as Aspect[]).map((a) => <button key={a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>)}</div>
-          </div>
-          <div className="opt">
-            <div className="opt-l">Preset</div>
-            <select className="sel" value={packChoice} onChange={(e) => setPackChoice(e.target.value)}>
-              <option value="auto">Auto — match my script</option>
-              {GROUPS.map((g) => (
-                <optgroup key={g.id} label={g.name}>
-                  {PACKS.filter((p) => p.group === g.id).map((p) => <option key={p.id} value={p.id}>{p.subject} — {p.name}</option>)}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-          <div className="opt">
-            <div className="opt-l">Caption template</div>
-            <select className="sel" value={capChoice} onChange={(e) => setCapChoice(e.target.value)}>
-              <option value="auto">Preset's own captions</option>
-              {CAPTION_STYLES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
           </div>
           <div className="opt">
             <div className="opt-l">Spoken language</div>

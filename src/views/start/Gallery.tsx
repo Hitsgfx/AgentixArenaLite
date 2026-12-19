@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { allTemplates, groupTemplates, demoLayout, type Template } from '../../lib/templates';
-import { removeMine, VERDICTS, type Verdict } from '../../lib/taste';
+import { getDefault, removeMine, setDefault, VERDICTS, type Verdict } from '../../lib/taste';
 import { ASPECTS, type Aspect } from '../../lib/packs';
 import { MorphGroup } from '../../components/Morph';
 import Rate, { useRatings } from '../../components/Rate';
 import { useDemoLoop } from '../Library';
 
 const SOURCES: { id: Template['family'] | 'any'; name: string }[] = [
-  { id: 'any', name: 'All sources' }, { id: 'mine', name: 'My templates' }, { id: 'pinterest', name: 'Pinterest' }, { id: 'arena', name: 'Old Arena' }, { id: 'clone', name: 'Clone Studio layouts' }, { id: 'reboot', name: 'Presets' },
+  { id: 'any', name: 'All sources' }, { id: 'pinterest', name: 'Pinterest' }, { id: 'arena', name: 'Old Arena' }, { id: 'clone', name: 'Clone Studio layouts' }, { id: 'reboot', name: 'Presets' }, { id: 'mine', name: 'My templates' },
 ];
 type Show = 'all' | 'works' | Verdict | 'off';
 interface Props {
@@ -22,6 +22,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const [hover, setHover] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [src, setSrc] = useState<string>('any');
+  const [def, setDef] = useState(getDefault);
   const rated = useRatings();
   const reg = useDemoLoop();
   useEffect(() => { allTemplates().then(setAll).catch(() => setAll([])); }, []);
@@ -30,6 +31,11 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const from = all.filter((t) => src === 'any' || t.family === src);
   const groups = groupTemplates(from.filter((t) => fits(t, show)), aspect);
   const filters: { id: Show; name: string }[] = [{ id: 'all', name: 'All' }, { id: 'works', name: 'Ready to use' }, ...VERDICTS, { id: 'off', name: 'Not available yet' }];
+  const makeDefault = (t: Template | null) => {
+    try { setDefault(t?.id ?? null); } catch { toast("Couldn't save that in this browser."); return; }
+    setDef(t?.id ?? null);
+    toast(t ? `New videos now start with "${t.name}".` : 'No default: Auto picks a look from each script.');
+  };
   const del = async (t: Template) => {
     if (!window.confirm(`Delete your template "${t.name}"? Videos made with it keep their look.`)) return;
     try { await removeMine(t.id); setAll((l) => l && l.filter((x) => x.id !== t.id)); } catch { toast("Couldn't delete it in this browser. Try again."); }
@@ -68,6 +74,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
                   {off && <div className="tnote"><b>Not available yet</b></div>}
                   {t.note && <div className="tnote" title={t.note}>{t.note}</div>}
                   {!off && <Rate id={t.id} name={t.name} onError={toast} />}
+                  {library && !off && <button type="button" className={'btn btn-sm tdel ' + (def === t.id ? 'btn-o' : 'btn-g')} aria-pressed={def === t.id} onClick={() => makeDefault(def === t.id ? null : t)}>{def === t.id ? 'Default look' : 'Make default'}</button>}
                   {library && t.family === 'mine' && <button type="button" className="btn btn-g btn-sm tdel" onClick={() => void del(t)}>Delete</button>}
                 </div>
               );

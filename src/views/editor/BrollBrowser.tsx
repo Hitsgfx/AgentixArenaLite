@@ -40,14 +40,14 @@ export default function BrollBrowser({ stage, exporting, onAuto, onUseAsset }: P
   return (
     <div style={{ marginTop: 16 }}>
       <div className="card-h" style={{ marginBottom: 8 }}>
-        <div className="card-t">Team Drive B-roll {idx.state === 'ok' && <span className="card-n">· {rows.length}</span>}</div>
+        <div className="card-t">B-roll library {idx.state === 'ok' && <span className="card-n">· {rows.length}</span>}</div>
         <div className="row" style={{ gap: 6 }}>
           <button className="btn btn-o btn-sm" disabled={idx.loading && !rows.length} onClick={() => onAuto(rows)}><Icon name="wand" size={14} /> Add B-roll automatically</button>
           <button className="btn btn-g btn-sm" onClick={() => setOpen((o) => !o)}>{open ? 'Close' : 'Browse'}</button>
         </div>
       </div>
       {open && (idx.state !== 'ok'
-        ? <DriveTab tab="broll" state={idx.state} rows={[]} loading={idx.loading} stage={stage} exporting={exporting} onUseAsset={onUseAsset} onLost={lost} />
+        ? <DriveTab tab="broll" state={idx.state} rows={[]} loading={idx.loading} stage={stage} exporting={exporting} onUseAsset={onUseAsset} onLost={lost} onRows={(rows) => setIdx({ state: 'ok', rows, loading: false })} />
         : (
           <div>
             <input className="input" style={{ width: '100%', marginBottom: 8 }} placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />

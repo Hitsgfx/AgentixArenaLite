@@ -167,8 +167,12 @@ type Slot = { v?: HTMLVideoElement; url?: string; fail?: number; lt: number; at:
 const pool = new Map<string, Slot>();
 const POOL_MAX = 12;
 
+/** A clip from a folder link is its own preview; a bigger original is left out of the preview (the export still has it). */
+const PREVIEW_MAX = 80e6;
+
 async function load(id: string, a: Asset, e: Slot) {
   try {
+    if (id === a.id && ((await driveSize(id)) ?? 0) > PREVIEW_MAX) return;
     const blob = await (await import('./drive.ts')).fetchAsset(id, { cache: false });
     if (pool.get(a.id) !== e) return;
     e.url = URL.createObjectURL(blob);

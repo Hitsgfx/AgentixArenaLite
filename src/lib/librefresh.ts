@@ -26,6 +26,28 @@ export function libraryPath(segs: string[]): string {
   return '';
 }
 
+const KIND: [RegExp, string, readonly LibTab[]][] = [
+  [/\.(mp4|m4v|mov|webm)$/i, 'video/mp4', ['broll', 'lower']], [/\.(mp3|wav|m4a|aac)$/i, 'audio/mpeg', ['music', 'sfx']], [/\.(png|jpe?g|webp)$/i, 'image/png', ['backgrounds']],
+];
+/**
+ * A file found through a folder link as a library row. The library's own folder names pick the tab; elsewhere a video is B-roll, a sound
+ * is music and a picture is left out. null = not for the library. Size and length are unknown, and the file is its own preview.
+ */
+export function linkRow(f: { id: string; name: string }, folderPath: string): LibRow | null {
+  const k = isJunk(f.name) ? undefined : KIND.find(([re]) => re.test(f.name)), named = tabOf(folderPath);
+  const tab = k && (named ? k[2].find((t) => t === named) : k[2][0] !== 'backgrounds' && k[2][0]);
+  if (!k || !tab) return null;
+  const where = `${folderPath}/${f.name}`;
+  const shape = /(^|[^0-9])(9x16|16x9|1x1)([^0-9]|$)/i.exec(f.name)?.[2].toLowerCase();
+  return {
+    id: f.id, name: f.name, tab, folder_path: folderPath, mime: k[1], size: null, duration_s: null, width: null, height: null,
+    orientation: shape === '9x16' || (!shape && /\bvertical\b/i.test(where)) ? 'portrait' : shape === '16x9' || (!shape && /\bhorizontal\b/i.test(where)) ? 'landscape' : shape ? 'square' : '',
+    thumb_id: f.id, preview_id: tab === 'broll' || tab === 'lower' ? f.id : '', subject: bare(folderPath.split('/').pop() ?? '').replace(/^(P\d|OPT|BROLL)_/, '').replace(/[-_]+/g, ' '), mood: '', colour: '', bpm: null, people: null, license: '', updated: '',
+  };
+}
+/** Top folders a link never reads: editing projects and picture sets the editor has no use for. */
+export const skipFolder = (name: string) => [...EXCLUDED_FOLDERS, 'Video Templates'].includes(bare(name));
+
 export const isJunk = (name: string) => name.startsWith('._') || name.endsWith('.cfa') || name === '.DS_Store';
 
 export function orientationOf(w: number | null, h: number | null): LibRow['orientation'] {

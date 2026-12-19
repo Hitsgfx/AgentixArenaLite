@@ -43,7 +43,7 @@ export default function StartDialog({ initial, onConfirm, onClose, toast }: { in
         <Gallery aspect={tab} picked={picked} onPick={setPicked} toast={toast} />
       </section>
       <div className="start-foot">
-        <span className="note">{picked ? <>Template: <b>{picked.name}</b>{picked.aspects.length === 1 && <> · {picked.aspects[0]}</>}</> : 'No template: your default preset is used. If that is Auto, it picks a look from your script.'}</span>
+        <span className="note">{picked ? <>Template: <b>{picked.name}</b>{picked.aspects.length === 1 && <> · {picked.aspects[0]}</>}</> : 'No template: your default look is used. With no default, Auto picks one from your script.'}</span>
         <button className="btn btn-o" disabled={!file} onClick={() => { if (!file) return; onConfirm({ file, template: picked, aspect: tab === 'all' ? undefined : tab }); ref.current?.close(); }}>Confirm</button>
       </div>
     </dialog>

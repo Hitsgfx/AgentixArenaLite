@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterRows, facets, type LibRow, type LibTab } from '../../lib/libindex';
 import { DRIVE_COPY, type DriveState } from '../../lib/drivecore';
-import { thumb, fetchAsset, connectDrive, DriveError } from '../../lib/drive';
+import { thumb, fetchAsset, DriveError } from '../../lib/drive';
 import type { LibRowLike } from '../../lib/libuse';
 import { signOutNeedsConfirm } from '../../lib/route';
+import LibraryLink from './LibraryLink';
 import AssetDetail from './AssetDetail';
 import { useGrid, ROW_H, GAP } from './useGrid';
 
@@ -55,9 +56,9 @@ export function Cell({ row, on, onOpen, onLost }: { row: LibRow; on: boolean; on
   );
 }
 
-interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onLost: (s: DriveState) => void }
+interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onLost: (s: DriveState) => void; onRows: (rows: LibRow[]) => void }
 
-export default function DriveTab({ tab, state, rows, loading, stage, exporting, pick, onUseAsset, onLost }: Props) {
+export default function DriveTab({ tab, state, rows, loading, stage, exporting, pick, onUseAsset, onLost, onRows }: Props) {
   const [text, setText] = useState('');
   const [mood, setMood] = useState('');
   const [subject, setSubject] = useState('');
@@ -65,23 +66,19 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
   const [len, setLen] = useState<[string, string]>(['', '']);
   const [bpm, setBpm] = useState<[string, string]>(['', '']);
   const [sel, setSel] = useState<LibRow | null>(null);
-  const [msg, setMsg] = useState('');
+  const [swap, setSwap] = useState(false);
   const n = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const f = useMemo(() => facets(rows, tab), [rows, tab]);
   const list = useMemo(() => filterRows(rows, { tab, text, mood, subject, orientation, minS: n(len[0]), maxS: n(len[1]), minBpm: n(bpm[0]), maxBpm: n(bpm[1]) }), [rows, tab, text, mood, subject, orientation, len, bpm]);
 
   const { box, onScroll, cols, r } = useGrid(list.length, state);
 
+  const busy = signOutNeedsConfirm(stage, exporting);
   if (state !== 'ok') {
     return (
       <div className="note" style={{ padding: '12px 2px' }}>
         {loading && state === 'disconnected' ? 'Loading…' : DRIVE_COPY[state]}
-        {(!loading || state === 'expired') && (state === 'disconnected' || state === 'expired') && (
-          <div style={{ marginTop: 10 }}>
-            <button className="btn btn-o btn-sm" onClick={async () => setMsg((await connectDrive(signOutNeedsConfirm(stage, exporting))) ?? '')}>{state === 'expired' ? 'Reconnect' : 'Connect Drive'}</button>
-            {msg && <div style={{ marginTop: 6 }}>{msg}</div>}
-          </div>
-        )}
+        {(!loading || state === 'expired') && <LibraryLink busy={busy} onRows={onRows} />}
       </div>
     );
   }
@@ -97,6 +94,11 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
 
   return (
     <div>
+      <div className="row" style={{ gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+        <span className="note"><b>{rows.filter((x) => x.tab === tab).length.toLocaleString('en')}</b> in your connected library</span>
+        <button className="btn btn-g btn-sm" onClick={() => setSwap((x) => !x)}>{swap ? 'Cancel' : 'Use another folder'}</button>
+      </div>
+      {swap && <LibraryLink busy={busy} onRows={(r) => { setSwap(false); onRows(r); }} />}
       <input className="input" style={{ width: '100%', maxWidth: 360, marginBottom: 10 }} placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
       {chips('Mood', f.mood, mood, setMood)}
       {chips('Subject', f.subject, subject, setSubject)}

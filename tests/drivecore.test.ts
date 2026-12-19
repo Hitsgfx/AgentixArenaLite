@@ -14,7 +14,7 @@ test('stateFromStatus maps statuses', () => {
 test('copy', () => {
   assert.equal(DRIVE_COPY.outsider, "Your Google account can't see the team library.");
   assert.equal(DRIVE_COPY.expired, 'Drive connection expired — Reconnect Drive');
-  assert.equal(DRIVE_COPY.disconnected, 'Connect Google Drive to see the team library.');
+  assert.equal(DRIVE_COPY.disconnected, 'Connect your library: paste a Google Drive folder link.');
   assert.equal(DRIVE_COPY.error, "Couldn't reach Google Drive. Try again.");
 });
 

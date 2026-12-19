@@ -79,7 +79,7 @@ function fromOld(o: OldStyle): Template {
 
 export async function allTemplates(): Promise<Template[]> {
   const [mine, old, pin] = await Promise.all([loadMine(), loadOldStyles(), loadPinterest()]);
-  return [...mine, ...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES, ...old.map(fromOld), ...pin];
+  return [...mine, ...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...rebootTemplates()];
 }
 
 /** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.

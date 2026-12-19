@@ -45,6 +45,11 @@ export async function removeMine(id: string): Promise<void> {
   await rate(id, undefined);
 }
 
+/** The look every new video starts with when none is picked; none = Auto reads the script. */
+const DEFAULT = 'aal.template';
+export const getDefault = (): string | null => { try { return localStorage.getItem(DEFAULT); } catch { return null; } };
+export const setDefault = (id: string | null) => { if (id) localStorage.setItem(DEFAULT, id); else localStorage.removeItem(DEFAULT); };
+
 /** The look of an edit as a template: words, cuts and single-shot edits stay behind; so do its own photo and music file. */
 export function templateOf(p: Project, name: string, id: string): Template {
   const packId = p.packId === 'auto' ? p.autoPackId : p.packId;

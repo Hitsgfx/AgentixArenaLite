@@ -1,7 +1,11 @@
 import react from '@vitejs/plugin-react';
 import { rmSync } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
-import { handleLogin, type AdminEnv } from './src/lib/session.ts';
+import { handleLogin, signedIn, type AdminEnv } from './src/lib/session.ts';
+import { handleDrive } from './src/lib/drivefolder.ts';
 
 // Cross-origin isolation unlocks multi-threaded WebAssembly (faster captions).
 // "credentialless" keeps Google Fonts and the Hugging Face model CDN loading.
@@ -17,8 +21,8 @@ const dropLocal = (): Plugin => ({
   closeBundle() { rmSync(new URL('./dist/local', import.meta.url), { recursive: true, force: true }); },
 });
 
-// Vercel runs api/login.ts; on this Mac the dev and preview servers answer /api/login with the same code.
-const localLogin = (env: AdminEnv): Plugin => {
+// Vercel runs api/login.ts and api/drive.ts; on this Mac the dev and preview servers answer both with the same code.
+const localApi = (env: AdminEnv): Plugin => {
   const use = ({ middlewares }: { middlewares: Connect.Server }) => {
     middlewares.use('/api/login', async (req, res, next) => {
       try {
@@ -28,12 +32,21 @@ const localLogin = (env: AdminEnv): Plugin => {
         res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
       } catch (e) { next(e); }
     });
+    middlewares.use('/api/drive', async (req, res, next) => {
+      try {
+        const ok = await signedIn(new Request('http://localhost/', { headers: { cookie: req.headers.cookie ?? '' } }), env);
+        const r = ok ? await handleDrive(req.url ?? '/', env, req.headers.range) : new Response('{"error":"Sign in first"}', { status: 401 });
+        res.writeHead(r.status, Object.fromEntries(r.headers));
+        if (r.body) await pipeline(Readable.fromWeb(r.body as ReadableStream), res).catch(() => {}); // the page stopped reading
+        else res.end();
+      } catch (e) { next(e); }
+    });
   };
-  return { name: 'local-login', configureServer: use, configurePreviewServer: use };
+  return { name: 'local-api', configureServer: use, configurePreviewServer: use };
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), dropLocal(), localLogin(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_']))],
+  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_']))],
   worker: { format: 'es' },
   // Only the caption worker imports this, so Vite would find it at the first upload and reload the page, losing that video.
   optimizeDeps: { include: ['@huggingface/transformers'] },

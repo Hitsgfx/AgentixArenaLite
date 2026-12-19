@@ -5,6 +5,7 @@ import Library from './views/Library';
 import StartDialog, { type StartPick } from './views/start/StartDialog';
 import type { Template } from './lib/templates';
 import { listProjects } from './lib/db';
+import { loadIndex } from './lib/drive';
 import { currentUser, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
@@ -33,8 +34,6 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [user, setUser] = useState<ProUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [defaultPack, setDefaultPackState] = useState<string>(() => { try { return localStorage.getItem('aal.pack') || 'auto'; } catch { return 'auto'; } });
-  const [defaultCap, setDefaultCapState] = useState<string>(() => { try { return localStorage.getItem('aal.cap') || 'auto'; } catch { return 'auto'; } });
   const [openId, setOpenId] = useState<string | null>(null);
   const closeRef = useRef<((ids: string[]) => Promise<void>) | null>(null); // R42: Projects closes the editor's project before trashing/deleting it
   const [stage, setStage] = useState<Stage>('drop');
@@ -58,8 +57,6 @@ export default function App() {
     if (signOutNeedsConfirm(stage, exporting) && !window.confirm('A video is still processing. Sign out anyway?')) return;
     try { await signOut(); setUser(null); } catch { toast("Couldn't sign out. Try again."); }
   };
-  const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
-  const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
   const refresh = () => listProjects().then((l) => setCount(l.filter((m) => m.trashedAt == null).length)).catch(() => {});
   const onStage = (s: Stage) => {
     const prev = prevStage.current; prevStage.current = s; setStage(s);
@@ -108,6 +105,7 @@ export default function App() {
     addEventListener('beforeunload', h);
     return () => removeEventListener('beforeunload', h);
   }, [exporting]);
+  useEffect(() => { if (user) void loadIndex(); }, [user]); // read the library ahead, so the first edit has its B-roll
   useEffect(() => {
     currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
   }, []);
@@ -148,7 +146,7 @@ export default function App() {
         ) : (
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
-              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
+              <Create openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
                 useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => { setStartTpl(null); setStarting(true); }} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={() => newVideo()} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
@@ -158,7 +156,7 @@ export default function App() {
                 <button className="btn btn-o" onClick={() => go('projects')}>Go to Projects</button>
               </div>
             )}
-            {tab === 'library' && <Library key={user?.name ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} onUseTemplate={newVideo} toast={toast}
+            {tab === 'library' && <Library key={user?.name ?? ''} onUseTemplate={newVideo} toast={toast}
               stage={stage} exporting={exporting} pick={pick} onUseAsset={(row, blob, shot) => { setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row, blob, shot })); if (pick) go('editor'); }} />}
             {tab === 'renders' && <Renders />}
             {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}

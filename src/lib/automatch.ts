@@ -1,15 +1,20 @@
 // On-device auto B-roll: matches each beat's words to Drive clip names. No network; never Stock.
 import type { LibRow } from './libindex.ts';
 import type { NameFields } from './brollname.ts';
-import { outToSrc, type Edit, type Seg } from './style.ts';
+import { outToSrc, type Edit, type Seg, type Shot } from './style.ts';
+import { detectTheme, packById } from './packs.ts';
 import { anchoredTime, timelineSegs, liveTrack, type Timeline, type Item } from './tracks.ts';
 
-export interface Placement { shotKey: string; start: number; end: number; rowId: string; score: number }
+export interface Placement { shotKey: string; start: number; end: number; rowId: string; score: number;
+  /** 'phone': the clip plays inside the phone; unset = full frame. */
+  win?: 'phone';
+  /** The shot's big word the clip covers; placeAuto drops it. */
+  word?: true }
 type Row = LibRow & { fields: NameFields };
 
 export const BETTER_PICKS_ENABLED = false;
 /** autoBroll's reasons, also the toasts' copy (Create). */
-export const NO_BROLL_INDEX = 'No B-roll index yet. Say "refresh library", or connect Drive.';
+export const NO_BROLL_INDEX = 'No B-roll library yet. Open Library → B-roll and paste a Drive folder link.';
 export const NO_BROLL_MATCH = 'No B-roll matched this edit.';
 
 export function stem(w: string): string {
@@ -23,7 +28,7 @@ export const SYNONYMS: Record<string, string[]> = {
   laptop: ['computer', 'typing'], write: ['typing', 'writing'], book: ['reading', 'library'], grow: ['growth', 'plant'],
 };
 
-const STOP = new Set('the and for with that this you your are was were have has had not but can will just from they them our its into out all how what when who why get got his her she him there their then than too very about over really like know think going one now some more also here been would could because which where these those other only even well yeah okay make people time'.split(' '));
+const STOP = new Set('the and for with that this you your are was were have has had not but can will just from they them our its into out all how what when who why get got his her she him there their then than too very about over really like know think going one now some more also here been would could because which where these those other only even well yeah okay make people time turn turns turning key keys topic topics thing things part give gives make makes making start new tell say clean'.split(' '));
 
 export function scoreRow(beatWords: string[], row: Row): number {
   const hay = new Set(row.fields.words.map(stem));
@@ -39,26 +44,55 @@ export function scoreRow(beatWords: string[], row: Row): number {
 }
 
 const ORI = { '9:16': 'portrait', '4:5': 'portrait', '16:9': 'landscape', '1:1': 'square' } as const;
+const tokens = (t: string) => t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w));
 
+/** How well a clip's name and folder fit what the whole video is about: 0, or 1 to 2. */
+function topicScore(topic: Set<string>, row: Row): number {
+  const hits = new Set(tokens(`${row.name} ${row.folder_path}`).map(stem).filter((w) => topic.has(w))).size;
+  return hits ? Math.min(2, 0.75 + hits * 0.25) : 0;
+}
+/** The subject words of the script's theme; empty when the script has none. */
+function topicOf(edit: Edit): Set<string> {
+  const { packId, scores } = detectTheme(edit.shots.map((s) => s.text).join(' '));
+  const p = packById(packId);
+  return new Set(scores[packId] ? [...p.lex, ...tokens(p.subject)].map(stem) : []);
+}
+const hash = (t: string) => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+
+/** Phone layouts show their clip inside the phone, after the speaker has been seen in it. */
+const PHONE_IN = 0.7;
+/**
+ * Clips for an edit. A plain shot takes the clip whose name shares its spoken words. A B-roll spot (hint.pick) with no such clip, or a
+ * phone, takes one on the video's subject instead, so every template shows B-roll. Numbers, lists and cards keep their graphics (R46).
+ */
 export function autoBroll(
   edit: Edit, rows: Row[], o: { minShot?: number; aspect?: keyof typeof ORI } = {},
 ): { placements: Placement[]; reason?: string } {
   const pool = rows.filter((r) => r.tab === 'broll').sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pool.length) return { placements: [], reason: NO_BROLL_INDEX };
-  const minShot = o.minShot ?? 1.5, want = o.aspect && ORI[o.aspect];
+  const minShot = o.minShot ?? 1.5, want = o.aspect && ORI[o.aspect], topic = topicOf(edit);
+  const onTopic = new Map(pool.map((r) => [r.id, topic.size ? topicScore(topic, r) : 0]));
   const used = new Set<string>(), placements: Placement[] = [];
+  const phones = edit.shots.some((s) => s.layout === 'phone');
+  const spot = (sh: Shot) => {
+    if (sh.layout === 'phone' && sh.mg?.kind === 'keyword') return { start: sh.outS + PHONE_IN, loose: true, win: 'phone' as const };
+    if (phones) return null; // clips stay in the phones, so the full-frame shots keep the speaker
+    return !sh.mg || (sh.mg.kind === 'word' && sh.hint?.pick) ? { start: sh.outS, loose: !!sh.hint?.pick, ...(sh.mg && { word: true as const }) } : null;
+  };
   for (const sh of edit.shots) {
-    if (sh.mg || sh.outE - sh.outS < minShot) continue;
+    const at = spot(sh);
+    if (!at || sh.outE - at.start < minShot) continue;
     const words = `${sh.text} ${sh.kw}`.split(/[^A-Za-z0-9']+/).filter(Boolean);
-    let best: Row | undefined, bs = 0;
+    let best: Row | undefined, bs = 0, bt = 0;
     for (const r of pool) {
       if (used.has(r.id)) continue;
-      const s = scoreRow(words, r);
-      if (s < 1) continue;
-      const t = s + (want && r.orientation === want ? 0.01 : 0); // aspect only breaks ties
-      if (t > bs) { best = r; bs = t; }
+      const s = scoreRow(words, r), about = onTopic.get(r.id)!;
+      if (s < 1 && !(at.loose && about)) continue;
+      const t = s + about + (want && r.orientation === want ? 0.01 : 0); // aspect only breaks ties
+      const tie = s < 1 ? hash(sh.key + r.id + edit.duration) : 0; // subject-only clips vary from video to video
+      if (t > bs || (t === bs && tie > bt)) { best = r; bs = t; bt = tie; }
     }
-    if (best) { used.add(best.id); placements.push({ shotKey: sh.key, start: sh.outS, end: sh.outE, rowId: best.id, score: bs }); }
+    if (best) { used.add(best.id); placements.push({ shotKey: sh.key, start: at.start, end: sh.outE, rowId: best.id, score: bs, ...('win' in at && { win: at.win }), ...('word' in at && { word: at.word }) }); }
   }
   return placements.length ? { placements } : { placements, reason: NO_BROLL_MATCH };
 }
@@ -89,11 +123,13 @@ export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[])
     const previewUrl = previewUrlOf(r);
     added.push({
       id: crypto.randomUUID(), start: p.start, end: p.end, anchor: { srcS: outToSrc(segs, p.start), srcE: endToSrc(segs, p.end) },
-      asset: { kind: 'drive', id: r.id, ...(previewUrl && { previewUrl }) }, props: { mode: 'full', shotKey: p.shotKey, name: r.name, ...(r.size != null && { size: r.size }) }, // size: R31's export check
+      asset: { kind: 'drive', id: r.id, ...(previewUrl && { previewUrl }) }, props: { mode: 'full', ...(p.win && { win: p.win }), shotKey: p.shotKey, name: r.name, ...(r.size != null && { size: r.size }) }, // size: R31's export check
     });
     keys.add(p.shotKey);
     spans.push({ start: p.start, end: p.end });
   }
   if (!added.length) return tl;
-  return liveTrack(tl, 'broll', added);
+  // A full-frame clip covers the shot's big word, and captions wait while that word is up: drop the word so nothing goes unread.
+  const words = placements.filter((p) => p.word && added.some((i) => i.props.shotKey === p.shotKey)).map((p) => [p.shotKey, { ...tl.shotEdits[p.shotKey], mg: null }]);
+  return liveTrack(words.length ? { ...tl, shotEdits: { ...tl.shotEdits, ...Object.fromEntries(words) } } : tl, 'broll', added);
 }

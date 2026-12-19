@@ -1,8 +1,10 @@
-// Per-user Google Drive (read-only) client: Connect Drive redirect, cached index, asset + thumbnail blobs.
+// Google Drive (read-only) client: a pasted folder link or Connect Drive, cached index, asset + thumbnail blobs.
 // Never log tokens, file names or ids.
 import { get, set, keys, delMany, clear, createStore } from 'idb-keyval';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { rowsFromCsv, type LibRow } from './libindex';
+import { linkRow, skipFolder } from './librefresh';
+import { folderIdOf, type FolderList } from './drivefolder';
 import { stateFromStatus, cacheFresh, cachedFor, shouldCache, tokenValid, type DriveState } from './drivecore';
 
 export type { DriveState };
@@ -10,6 +12,8 @@ export type { DriveState };
 // Supabase only carries the Google consent for Drive. It never signs anyone into the app (that is src/lib/auth.ts).
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+/** Connect Drive needs Google sign-in keys on this site; a folder link works without them. */
+export const googleReady = !!(URL_ && KEY);
 let client: SupabaseClient | null = null;
 function sb(): SupabaseClient | null {
   if (!URL_ || !KEY) return null;
@@ -54,6 +58,7 @@ const noToken = (): DriveError => new DriveError(stored() ? 'expired' : 'disconn
 /** Signing out of the app: shared browser, so the next person must not see this library. */
 export async function disconnectDrive() {
   clearToken();
+  try { localStorage.removeItem(LINK_KEY); } catch { /* private mode */ }
   await clearLibraryCache();
   await sb()?.auth.signOut();
 }
@@ -115,18 +120,87 @@ async function call(url: string, token: string, init: RequestInit = {}): Promise
 
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
-type CachedIndex = { uid?: string; modifiedTime: string; rows: LibRow[] };
+// ---------- a folder link: "Anyone with the link" folders, no Google sign-in ----------
+const LINK_KEY = 'aal.library.folder'; // the folder pasted in this browser; none = the site's own (LIBRARY_FOLDER on the server)
+const pasted = () => { try { return localStorage.getItem(LINK_KEY); } catch { return null; } };
+type CachedFolder = { id: string; at: number; rows: LibRow[] };
+const DAY = 86_400_000;
 
-/** Cached rows with no network, only for the same user, once they have connected Drive this session. */
-export async function cachedIndex(): Promise<LibRow[] | null> {
-  if (!(await driveToken())) return null;
-  try { const c = await get<CachedIndex>('lib.index', lib); return c && cachedFor(c, uid) ? c.rows : null; } catch { return null; }
+async function listFolder(id: string | null): Promise<FolderList & { id: string | null }> {
+  for (let again = false; ; again = true) {
+    const r = await fetch('/api/drive' + (id ? `?folder=${encodeURIComponent(id)}` : ''), { cache: 'no-store' }).catch(() => null);
+    const j = await r?.json().catch(() => null) as (FolderList & { error?: string }) | null | undefined;
+    if (r?.ok && j) return j;
+    if (again || (r && r.status < 500)) throw new Error(j?.error ?? "Couldn't reach Google Drive. Try again.");
+  }
 }
 
+/** Every clip under a folder. fresh = read Drive even if this folder was read in the last day. null = this site has no library of its own. */
+async function readFolder(id: string | null, fresh = false): Promise<LibRow[] | null> {
+  const top = await listFolder(id);
+  if (!top.id) return null;
+  const old = await get<CachedFolder>('lib.folder', lib).catch(() => undefined);
+  if (!fresh && old?.id === top.id && Date.now() - old.at < DAY) return old.rows;
+  const rows: LibRow[] = [], seen = new Set([top.id]);
+  let level = [{ path: '', list: top as FolderList }];
+  // shortcut: at most 10 levels and 1,500 folders, so a whole company Drive can't be walked by mistake.
+  for (let depth = 0; level.length && depth < 10; depth++) {
+    for (const { path, list } of level) for (const f of list.files) { const r = linkRow(f, path); if (r) rows.push(r); }
+    const next = level.flatMap(({ path, list }) => list.folders.filter((f) => path || !skipFolder(f.name)).map((f) => ({ id: f.id, path: path ? `${path}/${f.name}` : f.name })))
+      .filter((f) => !seen.has(f.id) && seen.size < 1500 && seen.add(f.id));
+    level = await Promise.all(next.map((f) => slot(async () => ({ path: f.path, list: await listFolder(f.id) }))));
+  }
+  try { await set('lib.folder', { id: top.id, at: Date.now(), rows } satisfies CachedFolder, lib); } catch { /* storage full: read again next time */ }
+  return rows;
+}
+
+/** Use a pasted Drive folder link as this browser's library. Throws an Error whose message is for the user. */
+export async function connectLink(text: string): Promise<LibRow[]> {
+  const id = folderIdOf(text);
+  if (!id) throw new Error('That is not a Google Drive folder link. It looks like drive.google.com/drive/folders/…');
+  const rows = await readFolder(id, true) ?? [];
+  if (!rows.length) throw new Error('No video clips or sounds in that folder.');
+  try { localStorage.setItem(LINK_KEY, id); } catch { /* private mode: lasts until reload */ }
+  return rows;
+}
+
+let reading: ReturnType<typeof linkIndex> | null = null; // a big library takes half a minute: every screen waits for the same read
+export const hasLink = () => !!pasted();
+/** Back to the site's own library. */
+export async function forgetLink(): Promise<LibRow[]> {
+  localStorage.removeItem(LINK_KEY);
+  return (await loadIndex()).rows;
+}
+
+async function linkIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
+  try { const rows = await readFolder(pasted()); return rows ? { state: 'ok', rows } : { state: 'disconnected', rows: [] }; } catch { return { state: 'error', rows: [] }; }
+}
+
+/** A file anyone with the link can open, through our server. */
+async function openFile(id: string, init: RequestInit = {}): Promise<Response> {
+  let r: Response;
+  try { r = await fetch(`/api/drive?${q({ file: id })}`, init); }
+  catch (e) { if ((e as Error)?.name === 'AbortError') throw e; throw new DriveError('error'); }
+  if (!r.ok) throw googleReady ? noToken() : new DriveError('error');
+  return r;
+}
+
+type CachedIndex = { uid?: string; modifiedTime: string; rows: LibRow[] };
+
+/** Cached rows with no network: the connected folder's, or the signed-in Google user's own. */
+export async function cachedIndex(): Promise<LibRow[] | null> {
+  const token = pasted() ? null : await driveToken();
+  try {
+    if (token) { const c = await get<CachedIndex>('lib.index', lib); return c && cachedFor(c, uid) ? c.rows : null; }
+    const f = await get<CachedFolder>('lib.folder', lib);
+    return f && (pasted() ?? f.id) === f.id ? f.rows : null;
+  } catch { return null; }
+}
+
+/** The library: the folder pasted here, else the connected Google account's, else the site's own folder. */
 export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
-  if (!sb()) return { state: 'disconnected', rows: [] };
-  const token = await driveToken();
-  if (!token) return { state: noToken().state, rows: [] };
+  const token = pasted() ? null : await driveToken();
+  if (!token) return reading ??= linkIndex().finally(() => { reading = null; });
   if (!DRIVE_ID) return { state: 'error', rows: [] };
   try {
     const list = await call(`${API}/files?${q({
@@ -152,15 +226,12 @@ export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }
 export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgress?: (p: number) => void; range?: number; cache?: false } = {}): Promise<Blob> {
   const key = `lib.asset.${id}`;
   const token = await driveToken(); // checked before the cache, so a signed-out tab can't read it
-  if (!token) throw noToken();
-  const cached = o.range == null && o.cache !== false;
+  const cached = !!token && o.range == null && o.cache !== false;
   if (cached) {
     try { const hit = await get<Blob>(key, lib); if (hit) { o.onProgress?.(1); return hit; } } catch { /* ignore */ }
   }
-  const res = await call(`${API}/files/${id}?${q({ alt: 'media', supportsAllDrives: 'true' })}`, token, {
-    signal: o.signal,
-    headers: o.range != null ? { Range: `bytes=0-${o.range}` } : {},
-  });
+  const init = { signal: o.signal, headers: (o.range != null ? { Range: `bytes=0-${o.range}` } : {}) as Record<string, string> };
+  const res = token ? await call(`${API}/files/${id}?${q({ alt: 'media', supportsAllDrives: 'true' })}`, token, init) : await openFile(id, init);
   const type = res.headers.get('Content-Type') || '';
   const total = Number(res.headers.get('Content-Length')) || 0;
   let blob: Blob;
@@ -186,7 +257,7 @@ export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgre
 /** A Drive file's size in bytes from its metadata (no download); null when Drive doesn't report one. */
 export async function fileSize(id: string): Promise<number | null> {
   const token = await driveToken();
-  if (!token) throw noToken();
+  if (!token) return Number((await openFile(id, { headers: { Range: 'bytes=0-0' } })).headers.get('Content-Range')?.split('/')[1]) || null;
   const res = await call(`${API}/files/${id}?${q({ fields: 'size', supportsAllDrives: 'true' })}`, token);
   const n = Number(((await res.json()) as { size?: string }).size);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -204,7 +275,11 @@ export function thumb(id: string): Promise<string> {
   return slot(async () => {
     const key = `lib.thumb.${id}`;
     const token = await driveToken();
-    if (!token) throw noToken();
+    if (!token) {
+      const r = await fetch(`https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w320`, { credentials: 'omit' }).catch(() => null);
+      if (!r?.ok) throw new DriveError('error');
+      return URL.createObjectURL(await r.blob());
+    }
     try { const hit = await get<Blob>(key, lib); if (hit) return URL.createObjectURL(hit); } catch { /* ignore */ }
     const meta = await call(`${API}/files/${id}?${q({ fields: 'thumbnailLink', supportsAllDrives: 'true' })}`, token);
     const link = ((await meta.json()) as { thumbnailLink?: string }).thumbnailLink;
