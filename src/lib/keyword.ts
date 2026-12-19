@@ -6,7 +6,7 @@ const WEAK = new Set(('understand understood prefer turn turns turned turning gi
   + 'try tries tried trying work works working help helps helped helping change changes changed happen happens happened think thinking thought believe guess learn read reread reading rereading write '
   + 'good better best great amazing awesome simple easy hard different same colorful beautiful clean clear big bigger small huge little long short fast faster quick quickly new real true whole entire exact exactly '
   + 'something anything everything nothing someone anyone everyone somewhere always never often already still maybe probably basically literally honestly instead without within between through around '
-  + 'today tomorrow yesterday while though although because people person stuff kind sort side bit lot lots').split(' '));
+  + 'even today tomorrow yesterday while though although because people person stuff kind sort side bit lot lots').split(' '));
 
 /** Bigger = more worth showing. Names and numbers first, then plain nouns; a clause usually ends on its point. */
 export function wordWeight(word: string, at: { start?: boolean; end?: boolean } = {}): number {
@@ -27,4 +27,20 @@ export function labelNumber(prev: string | undefined, raw: string, prevStarts: b
   const n = raw.replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, '');
   if (!/^\d+$/.test(n)) return false; // $, %, k, decimals and separators are always figures
   return SERIES.test(prev ?? '') || (!!prev && !prevStarts && /^\p{Lu}/u.test(prev)) || /^(19|20)\d\d$/.test(n) || /[.?!]$/.test(raw.trim());
+}
+
+/** "say slash mind map" is a command and reads /mind map; "slash your costs" is a verb and stays. A command follows say / type / tell X…, or a pause after one. */
+const SAYS = /^(say|says|saying|type|typing|tell|ask|enter|write|use|run|try|command|prompt|called|forward)$/, AFTER_VERB = /^(your|the|our|my|their|his|her|its|a|an|this|that|these|those|all|any|it|them|through|and|or|in|by)$/;
+export function joinSlash<T extends { w: string; e: number }>(words: T[]): T[] {
+  const low = (w?: T) => (w?.w ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), out: T[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], next = words[i + 1], prev = words[i - 1];
+    const near = words.slice(Math.max(0, i - 4), i), cue = near.some((x, k) => SAYS.test(low(x)) && !near.slice(k).some((y) => /[.?!]["”’]?$/.test(y.w.trim())));
+    const told = /^(tell|ask)$/.test(low(words[i - 2])) && low(prev) !== 'to';
+    if (low(w) === 'slash' && !/[.?!]$/.test(w.w.trim()) && next && !AFTER_VERB.test(low(next)) && prev && (SAYS.test(low(prev)) || told || (cue && /[,:;]["”’]?$/.test(prev.w.trim())))) {
+      if (low(prev) === 'forward') out.pop();
+      out.push({ ...w, w: '/' + next.w.trim().replace(/^[^\p{L}\p{N}]+/u, ''), e: next.e }); i++;
+    } else out.push(w);
+  }
+  return out;
 }

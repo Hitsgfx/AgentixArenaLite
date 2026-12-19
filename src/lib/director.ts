@@ -29,6 +29,8 @@ export type Graphic =
   | { kind: 'trend'; up: boolean; text: string; at: number }
   | { kind: 'many'; text: string; icon: string; at: number }
   | { kind: 'mock'; what: MockId; text: string; at: number }
+  /** The line itself, set big, each word on its moment. tone: a problem or a result. */
+  | { kind: 'text'; words: { text: string; at: number; key?: true }[]; tone?: 'bad' | 'good' }
   | { kind: 'idea'; icon: string; text: string; at: number };
 
 export interface Scene {
@@ -88,6 +90,28 @@ export const covers = (s: Scene | undefined): boolean => !!s && s.on === 'page';
 export const scriptFile = (p: { name: string; srcDur: number; words: { w: string; s: number; e: number }[] }): string =>
   JSON.stringify({ name: p.name, seconds: +p.srcDur.toFixed(2), words: p.words.map((w) => [+w.s.toFixed(2), +w.e.toFixed(2), w.w.trim()]) });
 
+const bare = (t: string) => t.toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}'/ ]/gu, ' ').replace(/(^|\s)\//g, '$1').split(/\s+/).filter(Boolean);
+/** Every text a scene shows, with the moment it is there. Typing counts from when it is done. */
+function texts(s: Scene): { text: string; at: number }[] {
+  const g = s.graphic, t: { text: string; at: number }[] = [...(s.title?.lines ?? []), ...(s.tag ? [s.tag] : []), ...(s.notes ?? []), ...(s.phone?.type ?? []), ...(s.comment ? [{ text: s.comment.text.text, at: s.comment.text.at }, ...(s.comment.sub ? [s.comment.sub] : [])] : [])];
+  if (!g) return t;
+  if ('items' in g) return [...t, ...g.items, ...('head' in g && g.head ? [{ text: g.head, at: s.start }] : [])];
+  switch (g.kind) {
+    case 'search': return [...t, g.type];
+    case 'site': return [...t, g.url, { text: g.head, at: g.url.to }];
+    case 'count': return [...t, { text: `${g.value} ${g.post ?? ''} ${g.label}`, at: g.at }];
+    case 'flow': case 'versus': return [...t, g.a, ...(g.b ? [g.b] : [])];
+    case 'text': return [...t, ...g.words];
+    default: return [...t, g];
+  }
+}
+/** A caption that only repeats what the graphic already says. One word missing from the graphic, and the caption stays: nothing spoken is lost. */
+function repeated(c: CapGroup, shots: Shot[]): boolean {
+  const s = shots.find((x) => c.outS >= x.outS - 1e-6 && c.outS < x.outE)?.scene; if (!s) return false;
+  const seen = texts(s).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
+  return c.words.length > 0 && c.words.every((w) => bare(w.w).every((b) => seen.some((x) => x.w === b && x.at <= w.s + 0.45)));
+}
+
 /** The edit with the plan's scenes as its shots. Cuts, words and sound stay the edit's own. */
 export function planEdit(e: Edit, plan: Plan | undefined): Edit {
   if (!plan) return e;
@@ -106,7 +130,7 @@ export function planEdit(e: Edit, plan: Plan | undefined): Edit {
     for (const w of c.words) { const g = groups.at(-1); if (g && part(g.words[0].s) === part(w.s)) g.words.push(w); else groups.push({ outS: Math.max(w.s, part(w.s) ? cuts[part(w.s) - 1] : 0), outE: w.e, words: [w] }); }
     return groups.map((g, i) => ({ ...g, outE: Math.min(i + 1 < groups.length ? groups[i + 1].outS : c.outE, cuts[part(g.words[0].s)] ?? Infinity) }));
   });
-  return { ...e, shots, caps, hookEnd: 0 };
+  return { ...e, shots, caps: caps.map((c) => (repeated(c, shots) ? { ...c, shown: true as const } : c)), hookEnd: 0 };
 }
 
 /** The plan's library clips on the B-roll track, in place of whatever was there. */

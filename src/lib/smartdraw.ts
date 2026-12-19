@@ -178,10 +178,25 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       else pop(g, t, s.b.at - 0.05, CX, 1000, () => { card(g, T, -450, -180, 900, 360, 48, T.accent, T.accent); fit(g, T, s.b.text, 0, 0, 800, 300, 130, T.on); });
       break;
     }
+    case 'text': {
+      // the line as type: one size that fits, every word rising on its own moment, the key word on a block of the accent colour
+      const tone = s.tone === 'bad' ? RED : T.accent, on = s.tone === 'bad' ? '#ffffff' : T.on, ws = s.words.map((x) => (T.upper ? x.text.toUpperCase() : x.text)), top = s.tone ? 520 : 400;
+      let size = 190, lay = layWords(g, ws, 900); for (; size > 60; size *= 0.94) { big(g, T, size); lay = layWords(g, ws, 900); if (Math.max(...lay.lineW) <= 900 && lay.lines.length * size * 1.16 <= (s.tone ? 800 : 920)) break; }
+      if (s.tone) pop(g, t, start, CX, 330, () => { dot(g, 0, 0, 118, tone); if (s.tone === 'bad') { line(g, [[-42, -42], [42, 42]], 24, on); line(g, [[42, -42], [-42, 42]], 24, on); } else tick(g, 0, 0, 98, since(t, start + 0.1, 0.4), on, 24); });
+      const lh = size * 1.16, y0 = top + ((s.tone ? 800 : 920) - lay.lines.length * lh) / 2 + size * 0.86;
+      lay.lines.forEach((ln, i) => { let x = CX - lay.lineW[i] / 2; const y = y0 + i * lh; ln.forEach((k) => {
+        const w = lay.widths[k], q = s.words[k], p = outExpo(since(t, q.at, 0.4)), x0 = x; x += w + lay.space; if (p <= 0) return;
+        if (q.key) { const m = inOut(since(t, q.at + 0.05, 0.3)); box(g, x0 - size * 0.1, y - size * 0.86, (w + size * 0.2) * m, size * 1.1, size * 0.12, tone); }
+        g.save(); g.beginPath(); g.rect(x0 - size * 0.3, y - size * 1.02, w + size * 0.6, size * 1.36); g.clip(); g.globalAlpha *= clamp01(p * 3); big(g, T, size); g.fillStyle = q.key ? on : T.ink; g.fillText(ws[k], x0, y + (1 - p) * size * 0.9); g.restore();
+      }); });
+      resetTracking(g); break;
+    }
     case 'versus': {
+      if (s.b && s.a.text.length > 2) { // two named things: what it was, and what it becomes
+        [s.a, s.b].forEach((c, i) => pop(g, t, i ? c.at - 0.05 : Math.min(c.at, start + 0.2), CX, i ? 1060 : 510, () => { card(g, T, -450, -215, 900, 430, 48, i ? T.accent : T.card, i ? T.accent : T.line); fit(g, T, c.text, 0, 0, 800, 340, 130, i ? T.on : T.ink); })); pop(g, t, s.b.at, CX, 785, () => { dot(g, 0, 0, 84, T.bg); dot(g, 0, 0, 70, T.ink); fit(g, T, 'VS', 0, 0, 100, 70, 58, T.bg); }); break; }
       if (s.b) { [s.a, s.b].forEach((c, i) => pop(g, t, c.at - 0.05, i ? 785 : 295, 780, () => { card(g, T, -225, -400, 450, 800, 44, T.card, i ? T.accent : T.line); dot(g, 0, -270, 78, i ? T.accent : T.ink); fit(g, T, c.text, 0, -270, 130, 110, 84, i ? T.on : T.bg); for (let k = 0; k < 7; k++) box(g, -165, -130 + k * 66, 330 * [1, 0.85, 0.95, 0.6, 1, 0.8, 0.45][(k + i * 2) % 7] * since(t, c.at + 0.1 + k * 0.12, 0.35), 24, 12, i ? T.soft : T.faint); })); pop(g, t, s.b.at + 0.15, CX, 780, () => { dot(g, 0, 0, 92, T.bg); dot(g, 0, 0, 78, T.accent); fit(g, T, 'VS', 0, 0, 110, 80, 66, T.on); }); break; }
       const k = s.strike != null ? inOut(since(t, s.strike, 0.35)) : 0;
-      pop(g, t, Math.min(s.a.at, start + 0.2), CX, 760, () => { g.rotate(-0.03 * k); card(g, T, -450, -290, 900, 580, 52); g.globalAlpha *= 1 - 0.45 * k; fit(g, T, s.a.text, 0, 0, 780, 460, 150, T.ink); }); if (k > 0) { const W = 520; line(g, [[CX - W, 930], [lerp(CX - W, CX + W, Math.min(1, k * 2)), lerp(930, 590, Math.min(1, k * 2))]], 34, RED); if (k > 0.5) line(g, [[CX - W, 590], [lerp(CX - W, CX + W, k * 2 - 1), lerp(590, 930, k * 2 - 1)]], 34, RED); } break;
+      pop(g, t, Math.min(s.a.at, start + 0.2), CX, 760, () => { g.rotate(-0.03 * k); card(g, T, -450, -290, 900, 580, 52); g.globalAlpha *= 1 - 0.45 * k; fit(g, T, s.a.text, 0, 0, 780, 460, 260, T.ink); }); if (k > 0) { const W = 520; line(g, [[CX - W, 930], [lerp(CX - W, CX + W, Math.min(1, k * 2)), lerp(930, 590, Math.min(1, k * 2))]], 34, RED); if (k > 0.5) line(g, [[CX - W, 590], [lerp(CX - W, CX + W, k * 2 - 1), lerp(590, 930, k * 2 - 1)]], 34, RED); } break;
     }
     case 'trend': {
       const p = inOut(since(t, s.at, 1)), pts: [number, number][] = [[0, 0.86], [0.16, 0.7], [0.32, 0.76], [0.5, 0.48], [0.66, 0.54], [0.84, 0.2], [1, 0.06]].map(([a, b]) => [170 + a * 740, 420 + (s.up ? b : 1 - b) * 560]), c = s.up ? T.accent : RED;

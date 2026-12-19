@@ -16,6 +16,11 @@ function strongest(parts: string[]) {
   parts.forEach((p, i) => { if (FILLER.test(p.replace(/[^\p{L}\p{N}]/gu, ''))) return; const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
 }
+/** The words set in bold capitals: the strongest, and a second only when it says as much. Commands and addresses keep their own letters. */
+export function loud(parts: string[]): Set<number> {
+  const s = parts.map((p, i) => ({ i, c: p.replace(/[^\p{L}\p{N}]/gu, ''), v: wordWeight(p, { start: i === 0, end: i === parts.length - 1 }), as: /^\/|\w\.\w/.test(p.trim()) })).filter((x) => x.v > 3 && !x.as && !FILLER.test(x.c)).sort((a, b) => b.v - a.v);
+  return new Set(s.filter((x, k) => k === 0 || (k === 1 && x.v >= 7 && parts.length >= 4)).map((x) => x.i));
+}
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };
 function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 
@@ -43,9 +48,10 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
   const fadeA = (i: number) => clamp01((t - cap.words[i].s + 0.04) / 0.14);
   const ax = (ov.x ?? 0.5) * W, ay = (ov.y ?? g.capY / H) * H;
   const font = (f: string, w: number, size: number, it = ital) => setText(ctx, { font: fam(f), weight: wgt(w), italic: it, tracking: trk }, size);
-  const words = (upper = false, lower = false) => cap.words.map((w) => {
+  const big = loud(cap.words.map((w) => w.w));
+  const words = (upper = false, lower = false) => cap.words.map((w, i) => {
     const s = w.w.trim();
-    return ov.textCase ? caseText(s, tcase) : upper ? s.toUpperCase() : lower ? s.toLowerCase() : s;
+    return ov.textCase ? caseText(s, tcase) : upper || big.has(i) ? s.toUpperCase() : lower ? s.toLowerCase() : s;
   });
   const lx = (lay: WordLay, li: number) => (align === 'left' ? 0 : align === 'right' ? -lay.lineW[li] : -lay.lineW[li] / 2);
   const flow = (lay: WordLay, size: number, y0: number, lh: number, each: (i: number, x: number, y: number) => void) => {
@@ -60,6 +66,8 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     const x = align === 'left' ? 0 : align === 'right' ? -w : -w / 2;
     return { x: x - pad, y: y0 - size * 0.62 - pad, w: w + pad * 2, h: (lay.lines.length - 1) * size * lh + size * 1.24 + pad * 2 };
   };
+  /** Thickens a word in its own colour, so capitals stand out without moving the words beside them. */
+  const bolder = (size: number, txt: string, x: number, y: number) => { ctx.lineWidth = size * 0.035; ctx.strokeStyle = ctx.fillStyle; ctx.strokeText(txt, x, y); };
   const strokeW = ov.stroke != null ? ov.stroke * u : null;
   const strokeC = strokeOr('rgba(0,0,0,0.85)');
 
@@ -92,6 +100,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
           if (strokeW) { ctx.lineWidth = strokeW; ctx.strokeStyle = strokeC; ctx.strokeText(lay.words[i], x, y); }
           ctx.fillStyle = i === hi ? acc(pack.capHi) : fill(pack.capInk);
           ctx.fillText(lay.words[i], x, y);
+          if (!ov.textCase && big.has(i)) bolder(base, lay.words[i], x, y);
         });
       });
       break;
@@ -273,7 +282,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
       const lay = layWords(ctx, words(false, true), W * 0.7);
       draw(boxOf(lay, size, base * 0.6, 1.25), () => {
         if (!ov.shadow && !light) { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.shadowOffsetY = 2 * u; }
-        flow(lay, size, base * 0.6, 1.25, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a * 0.95; ctx.fillStyle = fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); });
+        flow(lay, size, base * 0.6, 1.25, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a * 0.95; ctx.fillStyle = fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); if (!ov.textCase && big.has(i)) bolder(size, lay.words[i], x, y); });
       });
       break;
     }
@@ -299,7 +308,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
           ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5 * u;
           rrect(ctx, bx, by, bw, bh, 22 * u); ctx.stroke();
         }
-        flow(lay, base, by + padY + base * 0.55, 1.15, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); });
+        flow(lay, base, by + padY + base * 0.55, 1.15, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); if (!ov.textCase && big.has(i)) bolder(base, lay.words[i], x, y); });
       });
       break;
     }

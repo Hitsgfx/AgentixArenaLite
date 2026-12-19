@@ -70,3 +70,17 @@ test('the AI edit: Smart writes a plan, Claude leaves the shots automatic, effec
 test('graphics stay readable in every template: words on cards, and words on the accent colour', () => {
   for (const p of PACKS) { const t = themeOf(p); assert.ok(contrast(t.ink, t.card) >= 4, `${p.id} card ${contrast(t.ink, t.card).toFixed(1)}`); assert.ok(contrast(t.on, t.accent) >= 3, `${p.id} accent ${contrast(t.on, t.accent).toFixed(1)}`); }
 });
+test('a problem, a result and a comparison each get their own look', () => {
+  assert.equal(has('The problem is you cook them too hot.', 'text').tone, 'bad');
+  assert.equal(has('That\'s how ordinary people finish early.', 'text').tone, 'good');
+  const v = has('That is the difference between hoping and building.', 'versus'); assert.deepEqual([v.a.text, v.b.text], ['Hoping', 'Building']);
+});
+test('orders in a row are steps, and "First… Second… Third…" is one list that grows', () => {
+  assert.deepEqual(has('Crack three eggs into a pan, add a spoon of butter, and keep the heat low.', 'steps').items.length, 3);
+  const g = plan(OPEN + 'First, I wrote down every expense. Second, I cancelled eleven subscriptions. Third, I moved the money away.').scenes.filter((s) => s.graphic?.kind === 'steps').map((s) => (s.graphic as any).items.length);
+  assert.deepEqual(g, [1, 2, 3]);
+});
+test('a chart only for things a chart can show', () => {
+  assert.ok(!kinds(plan(OPEN + 'When the chest falls, the weight moves to your spine.').scenes).includes('trend'));
+  assert.ok(kinds(plan(OPEN + 'After that our sales doubled in a week.').scenes).includes('trend'));
+});

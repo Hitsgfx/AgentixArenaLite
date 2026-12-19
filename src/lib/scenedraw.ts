@@ -74,7 +74,7 @@ function titleLine(g: C, l: TitleLine, x: number, y: number, size: number, t: nu
     const m = inOut(since(t, l.mark, 0.32));
     if (m > 0) at(g, x0 - size * 0.1, y - size * 0.4, -0.008, 1, () => { g.fillStyle = TH?.accent ?? MARK; rr(g, 0, o.ink === INK ? -size * 0.06 : -size * 0.46, (w + size * 0.2) * m, o.ink === INK ? size * 0.5 : size * 1.0, size * 0.06); g.fill(); });
   }
-  const onMark = l.mark != null && t >= l.mark + 0.1;
+  const onMark = l.mark != null && t >= l.mark + 0.18;
   g.save(); g.beginPath(); g.rect(x0 - size, y - size * 1.1, w + 2 * size, size * 1.42); g.clip(); // rises out of its own line
   g.globalAlpha *= clamp01(p * 3);
   const dy = (1 - e) * size * 0.95;

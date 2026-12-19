@@ -5,7 +5,7 @@ import { iconForText } from './icons.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { lockupFromWords } from './kinetic.ts';
 import { STUDY_LAYOUTS } from './layouts.ts';
-import { labelNumber, wordWeight } from './keyword.ts';
+import { joinSlash, labelNumber, wordWeight } from './keyword.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -33,7 +33,9 @@ export interface Shot {
   /** Set only by a scene plan (director.ts), its times on the edit's clock: the scene is drawn in place of the layout. */
   scene?: import('./director').Scene;
 }
-export interface CapGroup { outS: number; outE: number; words: Word[] }
+export interface CapGroup { outS: number; outE: number; words: Word[];
+  /** Every one of its words is already on screen in the scene's graphic: not drawn, but kept for subtitle files. */
+  shown?: true }
 
 /** mg: null = no automatic MG on this shot (its text was detached to a timeline item). */
 export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null; mg?: null }
@@ -251,13 +253,14 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const own = panelPick.filter((l) => STUDY_LAYOUTS.includes(l) && mix[l]! > 0);
   const ownLay = (): LayoutKind | undefined => (solo ? 'poster' : own.length ? own[Math.floor(r() * own.length)] : undefined);
   const segs = opts.segs ?? cutPauses(srcWords, srcDur);
-  const words: Word[] = [];
+  const heard: Word[] = [];
   srcWords.forEach((w, i) => {
     const s = srcToOut(segs, w.s);
     const e = srcToOut(segs, w.e);
     if (s == null) return;
-    words.push({ w: w.w, s, e: e ?? s + (w.e - w.s), i });
+    heard.push({ w: w.w, s, e: e ?? s + (w.e - w.s), i });
   });
+  const words = joinSlash(heard);
   const duration = segs.length ? segs[segs.length - 1].outE : srcDur;
   const bs = beats(words);
   const shots: Shot[] = [];
