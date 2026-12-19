@@ -1,10 +1,12 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
 export const VERSION = '0.9.0-reboot.3';
-export const RELEASED = '9 Dec 2026';
+export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
-  'Library v2: B-roll, music, SFX and backgrounds from the team Drive',
-  'Stock tab: search Pexels and Pixabay',
-  'Open sign-in for testing',
-  'Timeline and shell fixes',
+  'Multi-track timeline with keyframes, cuts, drag and undo',
+  'Subtitles: import and export SRT/VTT, plus creative subtitles',
+  'Auto B-roll from the team Drive, and a music panel',
+  'Start screen with 140+ templates, including the old Arena looks and Pinterest ideas',
+  'AI edit setup, a render list, and project folders with a trash',
+  'A new glass look with a sliding selection',
 ];
