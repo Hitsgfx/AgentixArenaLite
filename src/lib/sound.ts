@@ -573,7 +573,7 @@ async function buildSfx(id: SfxId, sr: number): Promise<Fx> {
 
 // ---------------------------------------------------------------- placement
 export interface SfxEvent { t: number; id: SfxId }
-const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll']);
+const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'poster', 'page', 'phone', 'compare']);
 
 /** Where effects land: whoosh on layout changes, click when a title lands, capture on polaroids, pop on stickers. Sparse by design. */
 export function sfxEvents(edit: Edit, on: SfxId[]): SfxEvent[] {

@@ -4,6 +4,7 @@ import type { LayoutKind, Pack } from './packs';
 import { iconForText } from './icons.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { lockupFromWords } from './kinetic.ts';
+import { STUDY_LAYOUTS } from './layouts.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -189,9 +190,9 @@ export function pickWeighted<T extends string>(r: () => number, weights: Partial
 
 const sentence = (ws: Word[], max = 6) => ws.slice(0, max).map((w) => clean(w.w)).filter(Boolean).join(' ');
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
-export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
+export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that show a keyword/stat beside or above the speaker. */
-const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
+const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that need the subject cut-out, and what they become without it. */
 const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
 
@@ -227,6 +228,11 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const mix: Partial<Record<LayoutKind, number>> = { ...(hasWeights(opts.layouts) ? opts.layouts : G.layouts) };
   if (!opts.cutout) for (const [k, to] of Object.entries(NEEDS_CUT) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   const panelPick = (Object.keys(mix) as LayoutKind[]).filter((l) => PANEL_LAYOUTS.has(l) && l !== 'split' && l !== 'circle');
+  // A mix of poster scenes only: nobody on camera from the first frame to the last.
+  const solo = !!mix.poster && Object.entries(mix).every(([l, w]) => l === 'poster' || !((w ?? 0) > 0));
+  // A template with page or poster layouts keeps them for its numbers, lists and call to action too.
+  const own = panelPick.filter((l) => STUDY_LAYOUTS.includes(l) && mix[l]! > 0);
+  const ownLay = (): LayoutKind | undefined => (solo ? 'poster' : own.length ? own[Math.floor(r() * own.length)] : undefined);
   const segs = opts.segs ?? cutPauses(srcWords, srcDur);
   const words: Word[] = [];
   srcWords.forEach((w, i) => {
@@ -257,24 +263,26 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       if (hookStyle === 'lockup') {
         const L = lockupFromWords(hk.map((w) => w.w), keywordOf(hk) || kw);
         shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, style: 'lockup', small: L.small, big: L.big, order: L.order } };
-      } else shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, behind: opts.cutout ? kw : undefined } };
+      } else shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, behind: opts.cutout && !solo ? kw : undefined } };
+      if (solo) shot.layout = shot.auto = 'poster';
     } else if (i === bs.length - 1 && CTA_RE.test(text)) {
-      const lay: LayoutKind = prev === 'split' || prev === 'circle' ? 'card' : 'split';
+      const lay: LayoutKind = ownLay() ?? (prev === 'split' || prev === 'circle' ? 'card' : 'split');
       shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: sentence(b, 6), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
       if (lay === 'card') shot.card = 'editorial';
     } else {
       const stat = statOf(b);
       const isList = LIST_RE.test(text);
       const mgShare = mgTime / Math.max(1, outS);
-      const allowMG = !MG_LAYOUTS.has(prev as LayoutKind) && mgShare < 0.5 && len > 1.2;
+      const allowMG = solo || (!MG_LAYOUTS.has(prev as LayoutKind) && mgShare < 0.5 && len > 1.2);
       if (stat && allowMG) {
         const x = r();
         const alt = panelPick.filter((l) => l !== 'duotone' && l !== 'sticker');
-        const lay: LayoutKind = x < 0.4 ? 'split' : x < 0.7 || !alt.length ? 'card' : alt[Math.floor(r() * alt.length)];
+        const lay: LayoutKind = ownLay() ?? (x < 0.4 ? 'split' : x < 0.7 || !alt.length ? 'card' : alt[Math.floor(r() * alt.length)]);
         shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'stat', ...stat, icon } };
       } else if (isList && allowMG) {
         const items = b.map((w) => clean(w.w)).filter((w) => w && !STOP.has(w.toLowerCase())).slice(0, 3);
-        shot = { ...base, layout: 'split', auto: 'split', zoom: 1, mg: { kind: 'list', title: kw || 'Key points', items, icon } };
+        const lay: LayoutKind = ownLay() ?? 'split';
+        shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'list', title: kw || 'Key points', items, icon } };
       } else {
         const avoid = new Set<LayoutKind>();
         if (prev) avoid.add(prev);

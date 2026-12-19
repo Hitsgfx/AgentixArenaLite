@@ -16,7 +16,7 @@ import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt, movedPast, blockLa
 
 export { LAYOUT_NAMES, LAYOUT_COLORS };
 
-type Look = Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
+type Look = Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText'>;
 interface Props {
   url: string; edit: Edit; pack: Pack; W: number; H: number; face: Face; captions: boolean; look: Look;
   brolls: BrollAsset[]; timeline?: Timeline; sel: LayerId | null; onSelect: (l: LayerId | null) => void; onMove: (l: LayerId, x: number, y: number) => void;
@@ -84,7 +84,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
   useEffect(() => { bp.current?.sync(brolls); }, [brolls]);
   useEffect(() => {
     if (look.cutout && !look.key && usesCutout(edit)) loadSegmenter();
-    if (edit.shots.some((s) => s.layout === 'card' && s.card === 'object3d')) load3D();
+    if (edit.shots.some((s) => s.layout === 'poster' || (s.layout === 'card' && s.card === 'object3d'))) load3D();
   }, [edit, look.cutout, look.key]);
 
   const draw = () => {

@@ -57,7 +57,7 @@ export interface ExportOpts {
   audio: AudioBuffer | null; onProgress: (p: number) => void; signal?: AbortSignal;
   /** Music + effects bed at the voice's sample rate (mixed under the normalized voice). */
   bed?: AudioBuffer | null;
-  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
+  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText'>;
   brolls?: BrollAsset[];
   /** Saved timeline: its hand-made B-roll / media draw under the captions (renderFrame's under hook), its text after, and its audio items join the bed. */
   timeline?: Timeline;
@@ -124,7 +124,7 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   const keyer = o.look.key ? new Keyer(2560) : null;
   const needsCut = !o.look.key && o.look.cutout && usesCutout(o.edit);
   if (needsCut) { await loadSegmenter(); resetMaskHistory(); }
-  if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'card' && s.card === 'object3d')) await load3D();
+  if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'poster' || (s.layout === 'card' && s.card === 'object3d'))) await load3D();
   await loadFonts(textFonts(o.look.text));
   const tlMedia = !!o.timeline?.tracks.some((tr) => (tr.kind === 'broll' || tr.kind === 'media') && tr.items.some((it) => it.props.auto !== true && it.asset?.kind === 'local'));
   const bx = o.brolls?.length && (o.edit.shots.some(showsBroll) || tlMedia) ? await brollExporter(o.brolls, o.edit, FPS, o.timeline) : null;

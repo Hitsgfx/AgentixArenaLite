@@ -9,11 +9,13 @@ import { GROUPS } from './looks.ts';
 import { loadOldStyles, FAMILY_GROUPS, type OldStyle } from './oldstyles.ts';
 import { loadPinterest } from './pinterest.ts';
 import { loadMine } from './taste.ts';
-import { CARD_LAYOUTS, type CardLayout } from './layouts.ts';
+import { CARD_LAYOUTS, STUDY_LAYOUTS } from './layouts.ts';
+import type { Palette } from './basebg';
+import type { FxId } from './fx';
 import { LAYOUT_NAMES } from './timeline.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
-export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean;
+export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[];
   /** Only in the user's own saved templates. */
   textProps?: Project['textProps']; sound?: Project['sound']; canvas?: Project['canvas'] }
 
@@ -34,8 +36,9 @@ export interface Template {
 
 const ALL_ASPECTS: Aspect[] = ['9:16', '4:5', '16:9', '1:1'];
 
-/** R32: the card layout a template's rendered demo shows (Floating Card, Gallery Cards, Stacked Cards); undefined = the pack's own. */
-export const demoLayout = (t: Template): CardLayout | undefined => CARD_LAYOUTS.find((k) => t.look?.layouts?.[k]);
+/** R32: the special layout a template's rendered demo shows (a card, page or poster layout, heaviest first); undefined = the pack's own. */
+export const demoLayout = (t: Template): LayoutKind | undefined => ([...STUDY_LAYOUTS, ...CARD_LAYOUTS] as LayoutKind[])
+  .filter((k) => t.look?.layouts?.[k]).sort((a, b) => t.look!.layouts![b]! - t.look!.layouts![a]!)[0];
 
 // Packs picked from the closest PACKS entry; the reason for each is in .agentix/template-notes.md.
 const clone = (name: string, packId: string, layouts: Partial<Record<LayoutKind, number>>, aspect: Aspect): Template => ({
@@ -86,7 +89,7 @@ export function applyTemplate(p: Project, t: Template): Project {
   if (!l) return p;
   return {
     ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
-    layoutMix: l.layouts, noZoom: l.noZoom || undefined, ...(l.motion && { motion: l.motion }),
+    layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, ...(l.motion && { motion: l.motion }),
     ...(l.textProps && { textProps: l.textProps }), ...(l.sound && { sound: l.sound }), ...(l.canvas && { canvas: l.canvas }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }

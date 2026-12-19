@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { PACKS, FONT_LOADS, CAPTION_STYLES, packById, type CaptionStyleId, type LayoutKind } from '../lib/packs';
 import { renderDemo } from '../lib/render';
-import { GROUPS, MOTIFS, type GroupId } from '../lib/looks';
+import { withPalette, type Palette } from '../lib/basebg';
+import type { FxId } from '../lib/fx';
+import { GROUPS, MOTIFS, type GroupId, type MotifId } from '../lib/looks';
 import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
 import { MorphGroup } from '../components/Morph';
@@ -13,7 +15,9 @@ import type { LibRowLike } from '../lib/libuse';
 import type { Template } from '../lib/templates';
 import Gallery from './start/Gallery';
 
-type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean; layout?: LayoutKind };
+type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean; layout?: LayoutKind; palette?: Palette; fx?: FxId[]; motif?: MotifId };
+
+const demoPackOf = (d: Demo) => { const p = withPalette(packById(d.packId), d.palette); return d.motif ? { ...p, motif: d.motif } : p; };
 
 /** Animates only the canvases on screen, at ~24 fps, to keep the page light. */
 export function useDemoLoop() {
@@ -35,7 +39,7 @@ export function useDemoLoop() {
       demos.current.forEach((d, k) => {
         i++;
         if (!visible.current.has(k)) return;
-        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, packById(d.packId), t + i * 0.37, d.cap, d.capOnly, d.layout);
+        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, demoPackOf(d), t + i * 0.37, d.cap, d.capOnly, d.layout, d.fx);
       });
     };
     raf = requestAnimationFrame(loop);

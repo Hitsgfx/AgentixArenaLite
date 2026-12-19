@@ -4,8 +4,9 @@ import type { CaptionStyleId, Pack } from './packs';
 import type { CapGroup } from './style';
 import { capFont, caseText, placed, setText, resetTracking, hexA, lift, lum, type Hit, type TextProps, type WordLay, layWords } from './text';
 import { clamp01, outExpo } from './ease';
+import { drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
 
-export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean }
+export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number }
 
 const back = (t: number) => { t = clamp01(t); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
 
@@ -17,7 +18,7 @@ function strongest(parts: string[]) {
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };
 function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 
-export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId, cap: CapGroup, t: number, g: CapGeo, pack: Pack, ov: Partial<TextProps> = {}, hits?: Hit[]) {
+export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId, cap: CapGroup, t: number, g: CapGeo, pack: Pack, ov: Partial<TextProps> = {}, hits?: Hit[], neon = false) {
   const { W, H } = g;
   const u = W / 1080;
   const def = capFont(style, pack);
@@ -299,6 +300,18 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
         }
         flow(lay, base, by + padY + base * 0.55, 1.15, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); });
       });
+      break;
+    }
+    case 'mixed': {
+      const f = mixFonts(pack), hi = ov.accent ?? pack.accent;
+      const st: MixStyle = {
+        key: { font: ov.font ?? f.key.font, weight: ov.weight ?? f.key.weight, italic: ov.italic, upper: ov.textCase ? ov.textCase === 'upper' : f.key.upper }, small: f.small,
+        keyColor: ov.accent || light || lum(hi) >= 0.16 ? hi : lift(hi, 0.3), smallColor: fill('#FFFFFF'), glow: neon ? hi : undefined, shadow: light ? undefined : 'rgba(0,0,0,0.6)',
+      };
+      const fitW = W * (W > H ? 0.42 : 0.84), say = cap.words.map((w) => w.w);
+      let lay = mixLayout(ctx, say, st, fitW, base * 2.1, base * 0.95);
+      if (g.maxH && lay.h > g.maxH) { const z = g.maxH / lay.h; lay = mixLayout(ctx, say, st, fitW, base * 2.1 * z, base * 0.95 * z); }
+      draw({ x: -lay.w / 2, y: -lay.h / 2, w: lay.w, h: lay.h }, () => drawMixed(ctx, lay, cap.words, t, st, u, clamp01((cap.outE - t) / 0.12)));
       break;
     }
     case 'serif': {

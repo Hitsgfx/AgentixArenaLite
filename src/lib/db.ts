@@ -62,6 +62,11 @@ export interface Project {
   layoutMix?: Partial<Record<import('./packs').LayoutKind, number>>;
   /** I4: the template applyTemplate last applied (the Style tab's Template row); missing = none. */
   templateId?: string;
+  /** A template's own colours in place of the preset's; missing = the preset's. */
+  palette?: import('./basebg').Palette;
+  /** Style effects (fx.ts) and the words on the name tag and the end button. */
+  fx?: import('./fx').FxId[];
+  fxText?: import('./fx').FxText;
   /** Template switch: no zoom / punch-in on any shot. */
   noZoom?: boolean;
   /** AI edit setup: run the noise gate on the voice at export (ExportOpts.audioFilter); the preview plays it raw. */

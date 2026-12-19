@@ -18,7 +18,7 @@ const safe = (n: string) => n.replace(/[/\\:*?"<>|]+/g, '_').trim() || 'file';
 
 export interface PackageOpts {
   project: Project; edit: Edit; pack: Pack; W: number; H: number; pkgName: string;
-  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
+  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText'>;
   sound: SoundSettings;
   upload: (sr: number) => Promise<AudioBuffer | null>;
   user: (sr: number) => Promise<{ t: number; buf: AudioBuffer }[]>;
@@ -58,7 +58,7 @@ export async function buildPackage(o: PackageOpts): Promise<{ zip: Blob; missing
   const overlays: Range[] = (p.timeline?.tracks ?? [])
     .filter((t) => !t.hidden && (t.kind === 'broll' || t.kind === 'media' || t.kind === 'text'))
     .flatMap((t) => t.items).filter((i) => i.props.auto !== true).map((i) => ({ s: i.start, e: i.end }));
-  const ranges = graphicRanges(edit, { keyed: !!o.look.key, great: o.look.motion === 'great', overlays });
+  const ranges = graphicRanges(edit, { keyed: !!o.look.key, great: o.look.motion === 'great' || !!o.look.fx?.length, overlays });
   let graphics: { media: PkgMedia; ranges: Range[] } | undefined;
   if (ranges.length) {
     o.onProgress(0, 'Rendering graphics (V3)');

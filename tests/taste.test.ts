@@ -27,6 +27,11 @@ test('looks from the old Arena and Clone layouts join Auto only once kept', () =
   assert.equal(pick(all), null);
   assert.equal(pick(all, { a: 'keep' }), 'a');
 });
+test('Auto takes the speaker off screen only with a kept look', () => {
+  const all = [t('a', gym, { look: { packId: gym, layouts: { poster: 1 } } }), t('b', gym, { look: { packId: gym, layouts: { poster: 1, full: 2 } } })];
+  for (let s = 0; s < 4; s++) assert.equal(pick(all, {}, GYM, '9:16', s), 'b');
+  assert.equal(pick(all, { a: 'keep' }), 'a');
+});
 test('a kept look off the subject does not beat one that fits', () => assert.equal(pick([t('a', other), t('b', gym)], { a: 'keep' }), 'b'));
 test('equal looks vary by video, and one video always gets the same', () => {
   const all = [t('a', gym), t('b', gym)];

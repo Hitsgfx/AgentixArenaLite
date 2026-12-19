@@ -2,7 +2,7 @@ import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
-import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
+import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
 import { hashStr, hasWeights, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
@@ -17,6 +17,7 @@ import { useActive } from './Renders';
 import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
 import { autoTemplate, loadRatings, saveMine, templateOf } from '../lib/taste';
 import Rate from '../components/Rate';
+import EffectsCard from './editor/EffectsCard';
 import Gallery from './start/Gallery';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
@@ -311,7 +312,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   // A preset is group + palette + motif + captions; the Look card can swap the group or the motif.
   // The Look card's Background can also swap the last layer (colour, gradient or photo); the preset recolours to fit it.
   const canvasBg = project?.canvas;
-  const pack = useMemo<Pack>(() => withBase({ ...basePack, group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif }, canvasBg, canvasPhoto), [basePack, groupPick, motifPick, canvasBg, canvasPhoto]);
+  const pack = useMemo<Pack>(() => withBase({ ...withPalette(basePack, project?.palette), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif }, canvasBg, canvasPhoto), [basePack, project?.palette, groupPick, motifPick, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
@@ -332,7 +333,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
   const tlRefused = useMemo(() => (tlSel && tlShown && project ? detach(tlShown, tlSel, project, pack.group).refused : undefined), [tlShown, tlSel, pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
-  const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal' }), [capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
+  const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal', fx: project?.fx, fxText: project?.fxText }), [project?.fx, project?.fxText, capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
 
   // ---------- sound: music bed + effects ----------
   const sound = useMemo(() => soundOf(project?.sound), [project?.sound]);
@@ -959,6 +960,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <button className="btn btn-g btn-sm" style={{ marginTop: 8, marginLeft: 8 }} onClick={saveTpl} title="Keeps this look for other videos: style, captions, text, colours and sound">Save as template</button>
             {project.templateId && tplName && <div style={{ marginTop: 10 }}><Rate id={project.templateId} name={tplName} onError={toast} /></div>}
           </div>
+          <EffectsCard fx={project.fx ?? []} text={project.fxText ?? {}} palette={!!project.palette} upd={upd} />
           {tplOpen && <TemplatePicker aspect={project.aspect} onPick={(t) => upd((p) => applyTemplate(p, t))} onClose={() => setTplOpen(false)} toast={toast} />}
           <details className="sgroup" open>
             <summary>Look</summary>
@@ -972,7 +974,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
                 <div key={g.id} className="chips-g">
                   <div className="chips-h">{g.name}<span>{g.note}</span></div>
                   {PACKS.filter((p) => p.group === g.id).map((p) => (
-                    <button key={p.id} className={'chip' + (pack.id === p.id ? ' on' : '')} onClick={() => upd({ packId: p.id })}>
+                    <button key={p.id} className={'chip' + (pack.id === p.id ? ' on' : '')} onClick={() => upd({ packId: p.id, palette: undefined })}>
                       <span className="sw" style={{ background: p.bg, color: p.accent, border: `1px solid ${p.bg2}` }}><Icon name={p.icon} size={15} /></span>
                       <span>
                         <div className="chip-n">{p.subject}</div>

@@ -1,6 +1,7 @@
 // Text layers: Premiere-style properties for every piece of on-screen text, their defaults per
 // preset/format, and the shared drawing helpers (font, tracking, case, word layout, hit boxes).
 import type { CaptionStyleId, Pack } from './packs';
+import { mixFonts } from './mixed.ts'; // used at call time only, so the cycle is safe
 
 export type LayerId = 'hook' | 'caption' | 'behind' | 'headline' | 'body';
 
@@ -72,12 +73,15 @@ const geoOf = (W: number, H: number): Geo => {
   return { wide, tall, capY: wide ? 0.86 : tall ? 0.785 : 0.85, capSize: wide ? 46 : tall ? 58 : 50 };
 };
 
+/** Mixed captions sit on the chest of an upright video, not at the bottom. */
+export const MIXED_Y = 0.66;
 export function capFont(style: CaptionStyleId, pack: Pack): { font: string; weight: number; italic: boolean; textCase: TextCase } {
   const sans = /Serif|Fraunces|Mono/.test(pack.caption) ? 'Montserrat' : pack.caption;
   switch (style) {
     case 'pop': case 'outline': return { font: sans, weight: 900, italic: false, textCase: 'upper' };
     case 'stack': return { font: 'Anton', weight: 400, italic: false, textCase: 'upper' };
     case 'serif': return { font: 'Instrument Serif', weight: 400, italic: true, textCase: 'lower' };
+    case 'mixed': return { ...mixFonts(pack).key, italic: false, textCase: pack.displayCase === 'upper' ? 'upper' : 'as-is' };
     case 'minimal': return { font: pack.body, weight: 700, italic: false, textCase: 'lower' };
     case 'frosted': return { font: pack.caption === 'Instrument Serif' ? 'Manrope' : pack.caption, weight: 700, italic: false, textCase: 'as-is' };
     case 'box': return { font: pack.caption, weight: pack.captionWeight, italic: pack.caption === 'Instrument Serif', textCase: 'as-is' };
@@ -104,7 +108,7 @@ export function layerDefaults(id: LayerId, pack: Pack, W: number, H: number, cap
       const box = capStyle === 'box';
       const cb = rgbaParts(pack.capBox);
       return {
-        ...base, ...f, size: g.capSize, align: 'center', x: 0.5, y: g.capY,
+        ...base, ...f, size: g.capSize, align: 'center', x: 0.5, y: capStyle === 'mixed' && g.tall ? MIXED_Y : g.capY,
         fill: box ? pack.capInk : '#FFFFFF', accent: box ? pack.capHi : pack.accent,
         bg: box || capStyle === 'ticker' || capStyle === 'frosted',
         bgColor: box ? cb.hex : capStyle === 'frosted' ? '#FFFFFF' : '#0A0A0A', bgOpacity: box ? Math.round(cb.a * 100) : capStyle === 'frosted' ? 14 : 88, fade: 'none',

@@ -2,8 +2,8 @@
 // Locked UGENTIC rules kept: real fonts, flat colours (no glows / purple-blue gradients), strong ease-out, staggered reveals.
 import type { GroupId, MotifId } from './looks';
 
-export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker' | 'float' | 'gallery' | 'stacked';
-export type CaptionStyleId = 'box' | 'pop' | 'karaoke' | 'marker' | 'one' | 'ticker' | 'outline' | 'stack' | 'underline' | 'minimal' | 'frosted' | 'serif';
+export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker' | 'float' | 'gallery' | 'stacked' | 'poster' | 'page' | 'phone' | 'compare';
+export type CaptionStyleId = 'box' | 'pop' | 'karaoke' | 'marker' | 'one' | 'ticker' | 'outline' | 'stack' | 'underline' | 'minimal' | 'frosted' | 'serif' | 'mixed';
 
 export interface Pack {
   id: string;
@@ -272,6 +272,7 @@ export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[
   { id: 'stack', name: 'Stacked', note: 'Two huge lines, last word accent' },
   { id: 'underline', name: 'Underline', note: 'Accent line follows the voice' },
   { id: 'minimal', name: 'Minimal', note: 'Small, quiet, lowercase' },
+  { id: 'mixed', name: 'Mixed', note: 'Heavy key word, thin italic words around it' },
   { id: 'frosted', name: 'Frosted', note: 'Blurred glass panel' },
   { id: 'serif', name: 'Editorial', note: 'Italic serif, accent word' },
 ];

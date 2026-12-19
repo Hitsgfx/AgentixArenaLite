@@ -9,7 +9,7 @@ import type { HookStyle } from './looks.ts';
 const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CARD_LAYOUTS]);
 // R36: captions, noZoom, layoutMix, face and cleanup too, so undoing "Re-run AI edit" restores everything it set.
 // I4: templateId and motion too, so undoing a template switch puts its row and its motion back with the look.
-const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion'] as const;
+const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion', 'palette', 'fx', 'fxText'] as const;
 type LookKey = (typeof LOOK)[number];
 /**
  * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
