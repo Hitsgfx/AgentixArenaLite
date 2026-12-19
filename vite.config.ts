@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { rmSync } from 'node:fs';
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
-import { handleLogin, type AdminEnv } from './src/lib/session';
+import { handleLogin, type AdminEnv } from './src/lib/session.ts';
 
 // Cross-origin isolation unlocks multi-threaded WebAssembly (faster captions).
 // "credentialless" keeps Google Fonts and the Hugging Face model CDN loading.
