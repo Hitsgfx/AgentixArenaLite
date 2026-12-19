@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { exactClip, mockFor, smartPlan } from '../src/lib/smart.ts';
+import { readPlan, type Scene } from '../src/lib/director.ts';
+import { themeOf } from '../src/lib/smartdraw.ts';
+import { contrast } from '../src/lib/basebg.ts';
+import { PACKS } from '../src/lib/packs.ts';
+import { runAiEdit, AI_DEFAULTS } from '../src/lib/aiedit.ts';
+
+/** Words of a line, 0.3 s each, from t = 0. */
+const say = (text: string) => text.split(' ').map((w, i) => ({ w, s: i * 0.3, e: i * 0.3 + 0.28 }));
+const plan = (text: string, o = {}) => { const w = say(text); return smartPlan(w, w.at(-1)!.e + 0.4, o); };
+const OPEN = 'Here is a small thing that nobody told you about yet. ';
+const kinds = (s: Scene[]) => s.map((x) => x.graphic?.kind ?? (x.phone ? 'phone' : x.comment ? 'comment' : x.on));
+const has = (text: string, kind: string) => { const s = plan(OPEN + text).scenes; const hit = s.find((x) => x.graphic?.kind === kind); assert.ok(hit, `${kind} in "${text}" -> ${kinds(s)}`); return hit.graphic as any; };
+
+test('each kind of line gets its own graphic', () => {
+  assert.equal(has('Go to Google and search Arena AI today.', 'search').type.text, 'Arena AI today');
+  assert.equal(has('Now open free.ai and have a good look.', 'site').url.text, 'free.ai');
+  assert.deepEqual([has('You can download over 1,000 Excel templates right now.', 'count').value, has('It gives you a score of 80 percent every time.', 'count').post], [1000, '%']);
+  assert.equal(has('It has almost half a million stars today.', 'count').value, 500000);
+  assert.deepEqual(has('It works with PDFs, website links, spreadsheets, and Notion pages.', 'tiles').items.map((x: any) => x.text), ['PDFs', 'Website links', 'Spreadsheets', 'Notion pages']);
+  assert.deepEqual(has('Unlock new regions, collect badges, and keep your streak alive.', 'steps').items.length, 3);
+  assert.deepEqual(has('And it is free with no signup.', 'checks').items.map((x: any) => x.text), ['Free', 'No sign-up']);
+  assert.equal(has('It turns the topic into a board of colorful sticky notes.', 'flow').b.icon, 'mock:notes');
+  assert.equal(has('So instead of rereading the same pages you look once.', 'versus').a.text, 'Rereading the same pages');
+  assert.ok(plan(OPEN + 'Then ask Claude to pick up where you left off.').scenes.some((s) => s.phone?.name === 'Claude' && s.phone.type![0].text === 'Pick up where you left off'));
+  assert.equal(plan(OPEN + 'Comment TOOLS and I\'ll send you the link.').scenes.at(-1)!.comment!.text.text, 'TOOLS');
+});
+test('a label is not a figure, "free APIs" is not a price, and "don\'t code" is not code', () => {
+  assert.ok(!kinds(plan('Websites that feel illegal to know, part 20. This one is for people who like learning.').scenes).includes('count'));
+  assert.ok(!kinds(plan(OPEN + 'You get a giant list of free APIs you can use.').scenes).includes('checks'));
+  assert.ok(!kinds(plan(OPEN + 'And if you don\'t code there is another way.').scenes).includes('mock'));
+});
+test('a title never drops a "not" and says the opposite', () => {
+  for (const x of ['My rich dad never bought lottery tickets.', 'You need skills most people were never taught in school.', 'This isn\'t a promise of results.', 'That is why the rich don\'t spend their money on hope.'])
+    for (const s of plan(OPEN + x).scenes.slice(1)) { const line = s.title?.lines.map((l) => l.text).join(' '); if (line) assert.match(line, /NEVER|N'T|NOT/, line); }
+});
+test('every plan is valid, opens on the speaker, needs no picture and never leaves a page empty', () => {
+  for (const x of ['Hi.', 'One two three four five six seven eight nine ten.', OPEN + 'Pick one, upload it, match your look, and add the chatbot. There is a free plan. Comment BOT now.', 'search , , , and or 5 % . no no no. turn into into. go to']) {
+    const p = plan(x); readPlan(JSON.stringify(p));
+    assert.equal(p.scenes[0].start, 0);
+    for (const s of p.scenes) { assert.ok(s.on !== 'page' || s.graphic || s.phone, 'empty page'); assert.ok(!s.picture && !s.desk && !s.phone?.asked); }
+  }
+  assert.equal(plan(OPEN + 'It works.').scenes[0].on, 'face');
+  assert.deepEqual(smartPlan([], 3).scenes, []);
+});
+test('no blank screen: he speaks until a phone or a list has something on it', () => {
+  const p = plan(OPEN + 'If you would rather have notes then say slash sticky notes, your topic, image.'), i = p.scenes.findIndex((s) => s.phone);
+  assert.equal(p.scenes[i - 1].on, 'face'); assert.ok(p.scenes[i].phone!.type![0].at - p.scenes[i].start < 1);
+  for (const s of p.scenes) if (s.graphic && 'items' in s.graphic) assert.ok(s.graphic.items[0].at - s.start < 1.2);
+});
+test('a library clip needs two of the line\'s own words in its name', () => {
+  const row = (name: string) => ({ id: name, name, folder_path: '', tab: 'broll', fields: { words: name.split('-'), industry: '', sub: '', action: '' } }) as any;
+  const rows = ['data-streams-dividing-into-branches.mp4', 'coaching-placing-affirmation-note-on-mirror.mp4', 'person-reading-book-at-table.mp4'].map(row);
+  assert.equal(exactClip('your topic in the center and a branch for each key part'.split(' '), rows, new Set()), null);
+  assert.equal(exactClip('one idea on each note'.split(' '), rows, new Set()), null);
+  assert.equal(exactClip('reading the same book again'.split(' '), rows, new Set())?.name, 'person-reading-book-at-table.mp4');
+});
+test('the thing named first is the thing drawn', () => assert.deepEqual([mockFor('a realistic photo of the room'), mockFor('a clean mind map picture'), mockFor('design your entire home'), mockFor('hello there')], ['image', 'mindmap', 'room', null]));
+test('the AI edit: Smart writes a plan, Claude leaves the shots automatic, effects off means no sounds and no zoom', () => {
+  const words = say(OPEN + 'It works with PDFs, website links, spreadsheets, and Notion pages.'), p = { id: 'p', name: 'p', words, srcDur: 9, packId: 'auto', autoPackId: 'mint', capStyle: 'auto', aspect: '9:16', seed: 3, captions: true, textProps: {}, shotEdits: {}, brolls: [], cutout: true, face: { x: 0.5, y: 0.3 } } as any;
+  const c = { ...AI_DEFAULTS, aspect: '9:16' as const, face: { x: 0.5, y: 0.3 } };
+  const smart = runAiEdit(p, c, []);
+  assert.equal(smart.plan?.by, 'smart'); assert.ok(smart.plan!.sounds!.length > 0);
+  assert.equal(runAiEdit(smart, { ...c, director: 'claude' }, []).plan, undefined);
+  const still = runAiEdit(p, { ...c, effects: false }, []).plan!;
+  assert.deepEqual(still.sounds, []); assert.ok(still.scenes.every((s) => !s.zoom || s.zoom === 1 || s.comment));
+});
+test('graphics stay readable in every template: words on cards, and words on the accent colour', () => {
+  for (const p of PACKS) { const t = themeOf(p); assert.ok(contrast(t.ink, t.card) >= 4, `${p.id} card ${contrast(t.ink, t.card).toFixed(1)}`); assert.ok(contrast(t.on, t.accent) >= 3, `${p.id} accent ${contrast(t.on, t.accent).toFixed(1)}`); }
+});

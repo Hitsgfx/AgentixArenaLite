@@ -15,6 +15,8 @@ interface Props {
   onPick?: (shotKey: string) => void;
   /** Shot key -> layout set on the timeline clip it plays in; that beats the pick above. */
   clipLayouts?: Record<string, LayoutKind>;
+  /** Smart AI edit's scenes: put the speaker back in one of them. */
+  onSpeaker?: (shotKey: string) => void;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -32,20 +34,21 @@ function textOf(s: Edit['shots'][number]) {
   return '';
 }
 
-export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus, onPick, clipLayouts = {} }: Props) {
+export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus, onPick, clipLayouts = {}, onSpeaker }: Props) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [focus?.key, focus?.n]);
   if (edit.shots[0]?.scene) return (
     <div className="shots" ref={box}>
-      <div className="note" style={{ marginBottom: 8 }}>These scenes come from your scene plan. To change them, change the plan, or go back to automatic shots in Style.</div>
+      <div className="note" style={{ marginBottom: 8 }}>{onSpeaker ? 'Smart AI edit made these scenes from your script. If one got the line wrong, show the speaker there instead.' : 'These scenes come from your scene plan. To change them, change the plan, or go back to automatic shots in Style.'}</div>
       {edit.shots.map((s, i) => (
         <div key={s.key} data-key={s.key} className={'shot' + (now >= s.outS && now < s.outE ? ' now' : '')}>
           <div className="shot-h">
-            <button className="shot-n" onClick={() => onSeek(s.outS + 0.02)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
-            <span className="shot-t" onClick={() => onSeek(s.outS + 0.02)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
+            <button className="shot-n" onClick={() => onSeek((s.outS + s.outE) / 2)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
+            <span className="shot-t" onClick={() => onSeek((s.outS + s.outE) / 2)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
             <span className="note">{s.text}</span>
+            {onSpeaker && s.scene && (s.scene.on !== 'face' || s.scene.title) && !s.scene.comment && <button className="btn btn-g btn-sm" style={{ marginLeft: 'auto', flex: 'none' }} onClick={() => onSpeaker(s.key)}>Show speaker</button>}
           </div>
         </div>
       ))}

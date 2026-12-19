@@ -62,7 +62,7 @@ test('the plan\'s clip goes on the B-roll track for its scene, in place of match
   assert.equal(dropPlanClips(planClips(tl, loaded(), e)).tracks.find((t) => t.kind === 'broll')!.items.length, 0);
 });
 test('the AI edit, automatic B-roll and undo all respect a plan', () => {
-  const p = runAiEdit(proj({ plan: loaded() }), { ...AI_DEFAULTS, aspect: '9:16', face: { x: 0.5, y: 0.3 } }, [{ ...row, id: 'other', name: 'app-prompt.mp4', fields: parseClipName('app-prompt.mp4', '') }]);
+  const p = runAiEdit(proj({ plan: loaded() }), { ...AI_DEFAULTS, director: 'claude', aspect: '9:16', face: { x: 0.5, y: 0.3 } }, [{ ...row, id: 'other', name: 'app-prompt.mp4', fields: parseClipName('app-prompt.mp4', '') }]);
   assert.deepEqual(p.timeline!.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items).map((i) => i.asset!.id), ['r1']);
   const e = renderEdit(p, packById('career'));
   assert.equal(e.shots.length, 3);

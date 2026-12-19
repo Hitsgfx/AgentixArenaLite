@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.10.1';
+export const VERSION = '0.11.0';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Who edits: choose Smart AI edit, which reads your script and draws motion graphics for it in your template\'s colours, or Claude, with a plan written for your video',
   'Simpler templates: no more ratings or saved templates. Auto picks a look that fits your script',
   'Scene plans: load a plan written for your script, with a phone that types, taped pictures, paper notes, a red pen, highlighter titles and a comment box, all timed to your words',
   'Smarter edits: no big "1" from "Part 1", better key words, labels that match your topic, captions you can read on any shirt, and exports at full volume',

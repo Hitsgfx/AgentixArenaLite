@@ -14,6 +14,23 @@ export interface TitleLine { text: string; at: number; mark?: number; strike?: n
 export interface Typed { text: string; at: number; to: number }
 export type PenMark = { kind: 'ring' | 'tick' | 'line'; at: number; box: Box };
 
+/** One thing a graphic shows, on the word that names it. */
+export interface Cue { text: string; icon?: string; at: number }
+export type MockId = 'mindmap' | 'notes' | 'sheet' | 'doc' | 'dash' | 'calendar' | 'image' | 'video' | 'audio' | 'code' | 'chat' | 'mail' | 'web' | 'room' | 'qr' | 'palette' | 'progress' | 'files' | 'game' | 'post' | 'slides';
+/** A motion graphic made from the words alone (smart.ts writes it, smartdraw.ts draws it). */
+export type Graphic =
+  | { kind: 'search'; type: Typed; send: number }
+  | { kind: 'site'; url: Typed; head: string }
+  | { kind: 'count'; value: number; from?: number; pre?: string; post?: string; label: string; at: number; to: number; of?: number; timer?: true }
+  | { kind: 'tiles' | 'hub' | 'steps'; items: Cue[]; head: string }
+  | { kind: 'checks'; items: Cue[] }
+  | { kind: 'flow'; a: Cue; b: Cue }
+  | { kind: 'versus'; a: Cue; b?: Cue; strike?: number }
+  | { kind: 'trend'; up: boolean; text: string; at: number }
+  | { kind: 'many'; text: string; icon: string; at: number }
+  | { kind: 'mock'; what: MockId; text: string; at: number }
+  | { kind: 'idea'; icon: string; text: string; at: number };
+
 export interface Scene {
   start: number;
   /** face: the speaker full screen. page: the paper desk. clip: a B-roll clip from the library, full screen. */
@@ -32,10 +49,17 @@ export interface Scene {
   comment?: { hint: string; text: Typed; send: number; button: string; sub?: { text: string; at: number } };
   /** File name of the clip in the connected library. */
   clip?: string;
+  /** A motion graphic on the page. */
+  graphic?: Graphic;
+  /** 'pack': the page and titles take the template's colours and fonts, not the paper desk's. Set from the plan. */
+  look?: 'pack';
 }
 /** A library sound (file) or a built-in one (fx) on an exact moment. len: seconds to play; vol: 1 = as it is. */
 export interface PlanSound { at: number; file?: string; fx?: 'whoosh' | 'click' | 'capture' | 'pop'; len?: number; vol?: number; /** Its loudest point lands on the moment, not its start: a slap with a rustle before it. */ peak?: boolean }
 export interface Plan {
+  /** Who wrote it; missing = a file the user loaded. */
+  by?: 'smart';
+  look?: 'pack';
   name: string; end: number; scenes: Scene[]; sounds?: PlanSound[];
   /** The music drops almost away between these moments. */
   quiet?: { at: number; to: number }[];
@@ -72,7 +96,7 @@ export function planEdit(e: Edit, plan: Plan | undefined): Edit {
     const outS = i === 0 ? 0 : at[i], outE = i + 1 < at.length ? at[i + 1] : e.duration;
     if (outE - outS < 1 / 30) return []; // its words were cut out
     const zoom = s.zoom ?? 1, layout = zoom > 1 ? ('punch' as const) : ('full' as const);
-    return [{ key: `plan${i}`, outS, outE, layout, auto: layout, zoom, text: e.words.filter((w) => w.s >= outS && w.s < outE).map((w) => w.w.trim()).join(' '), kw: '', scene: retime(s, e.segs) }];
+    return [{ key: `plan${i}`, outS, outE, layout, auto: layout, zoom, text: e.words.filter((w) => w.s >= outS && w.s < outE).map((w) => w.w.trim()).join(' '), kw: '', scene: { ...retime(s, e.segs), ...(plan.look && { look: plan.look }) } }];
   });
   if (!shots.length) return e;
   // A caption never crosses a scene change: it splits there, and the one before it is gone by the cut.

@@ -15,7 +15,7 @@ const proj = () => ({
 const pick = (o: Partial<AiChoices> = {}): AiChoices => ({ ...AI_DEFAULTS, aspect: '9:16', face: { x: 0.5, y: 0.3 }, ...o });
 
 test('AI_DEFAULTS: everything on except creative', () => {
-  assert.deepEqual(AI_DEFAULTS, { cuts: true, broll: true, cleanup: true, effects: true, subtitles: true, creative: false });
+  assert.deepEqual(AI_DEFAULTS, { cuts: true, broll: true, cleanup: true, effects: true, subtitles: true, creative: false, director: 'smart' });
 });
 
 test('cuts: false makes Main Video one item covering the whole source', () => {

@@ -16,6 +16,7 @@ import { drawMotif } from './motifs';
 import { groupById, type LockupFonts } from './looks';
 import { covers } from './director';
 import { drawSceneBase, drawSceneOver, PAPER, PLAN_CAP_Y, type Pics } from './scenedraw';
+import { themeOf } from './smartdraw';
 import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic';
 import { hashStr } from './style';
 import { popIn } from './ease';
@@ -485,6 +486,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   }
   const bgNow = hasBg(shot) || (morph < 1 && !!prevShot && hasBg(prevShot));
   const scene = shot.scene; // a scene plan's shot: drawn by scenedraw.ts in place of the layout
+  const theme = scene?.look === 'pack' ? themeOf(pack) : null;
   const fx = scene ? [] : o.fx ?? [];
   if (bgNow && shot.layout !== 'poster') { drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); if (fx.length) drawPageFx(ctx, W, H, pack, fx, t); }
   const speaker = (w: Win) => {
@@ -609,8 +611,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
 
   if (scene) {
     if (!covers(scene)) speaker(win);
-    else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
-      (r) => { if (src) drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); });
+    else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { if (theme) return drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
+      (r) => { if (src) drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); }, theme);
   } else switch (shot.layout) {
     case 'full': case 'punch': case 'behind': {
       const Xc = speaker(win);
@@ -950,7 +952,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     if (si > 0) lightLeak(ctx, W, H, lt, pack.accent);
   }
   o.under?.(ctx);
-  if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS);
+  if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS, theme);
 
   if (pack.grain > 0) {
     const gc = grain();

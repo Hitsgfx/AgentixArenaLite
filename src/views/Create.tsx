@@ -43,6 +43,7 @@ import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/ov
 import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
+import { smartPlan } from '../lib/smart';
 import { fromHit, loudest, playable } from '../lib/plansound';
 import type { Pics } from '../lib/scenedraw';
 import PlanCard from './editor/PlanCard';
@@ -630,6 +631,16 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     upd((p) => ({ ...(edit ? withTimeline(p, edit, (tl) => planClips(tl, plan, edit)) : {}), plan, capStyle: 'box' }), false, true, true);
     return lost.length ? `Loaded. Not in your library, so left out: ${[...new Set(lost)].join(', ')}.` : 'Loaded. Every clip and sound was found.';
   };
+  /** Smart AI edit on the open project: the same cuts, with scenes written from the script. One undo step. */
+  const makeSmart = async (): Promise<string> => {
+    if (!project || !edit) return '';
+    const plan = smartPlan(project.words, project.srcDur, { rows: await brollRows(), segs: edit.segs, effects: !project.noZoom });
+    upd((p) => ({ ...withTimeline(p, edit, (tl) => planClips(tl, plan, edit)), plan }), false, true, true);
+    const n = plan.scenes.filter((s) => s.on === 'page').length, b = Object.keys(plan.clips ?? {}).length;
+    return `${plan.scenes.length} scenes: ${n} with graphics${b ? `, ${b} with B-roll` : ''}. Wrong one? Open Shots and press "Show speaker".`;
+  };
+  /** One scene of a smart plan back to the speaker, for when the app read the line wrong. */
+  const sceneToSpeaker = (key: string) => upd((p) => { const i = +key.slice(4); return p.plan ? { plan: { ...p.plan, scenes: p.plan.scenes.map((s, k) => (k === i ? { start: s.start, on: 'face' as const, zoom: 1.12 } : s)), sounds: p.plan.sounds?.filter((x) => x.at < p.plan!.scenes[i].start || x.at >= (p.plan!.scenes[i + 1]?.start ?? Infinity)) }, ...(p.timeline && { timeline: { ...p.timeline, tracks: p.timeline.tracks.map((t) => (t.kind === 'broll' ? { ...t, items: t.items.filter((x) => x.props.shotKey !== key) } : t)) } }) } : {}; }, false, true, true);
   const removePlan = () => upd((p) => ({ ...(edit && p.timeline ? withTimeline(p, edit, dropPlanClips) : {}), plan: undefined }), false, true, true);
 
   const pickCanvasPhoto = async (f: File, say = toast) => {
@@ -965,7 +976,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
           {tab === 'style' && (
             <>
-          <PlanCard plan={project.plan} onLoad={loadPlan} onRemove={removePlan} onScript={() => download(scriptFile(project), `${fileSafe(project.name)}_script.json`, 'application/json')} />
+          <PlanCard key={project.id} plan={project.plan} onSmart={makeSmart} onLoad={loadPlan} onRemove={removePlan} onScript={() => download(scriptFile(project), `${fileSafe(project.name)}_script.json`, 'application/json')} />
           <div className="card">
             <div className="card-h">
               <div className="card-t">Template</div>
@@ -1157,7 +1168,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           {tab === 'shots' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Shots</div><div className="card-n">{edit.shots.length} shots</div></div>
-              <ShotsPanel edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} clipLayouts={clipLayouts} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
+              <ShotsPanel onSpeaker={project.plan?.by === 'smart' ? sceneToSpeaker : undefined} edit={edit} edits={project.timeline?.shotEdits ?? project.shotEdits ?? {}} clipLayouts={clipLayouts} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
             </div>
           )}
 

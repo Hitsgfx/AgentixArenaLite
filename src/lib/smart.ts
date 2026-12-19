@@ -1,0 +1,367 @@
+// Smart AI edit: reads the script line by line, works out what each line is about and writes a scene plan (director.ts) whose graphics are
+// drawn from the words. Rules only: no model, no network, no pictures. A library clip is used only where no graphic fits and the match is exact.
+import type { Cue, Graphic, MockId, Plan, PlanSound, Scene, TitleLine } from './director.ts';
+import type { LibRow } from './libindex.ts';
+import type { NameFields } from './brollname.ts';
+import type { Seg, Word } from './style.ts';
+import { iconFor } from './icons.ts';
+import { stem } from './automatch.ts';
+import { wordWeight } from './keyword.ts';
+
+type Row = LibRow & { fields: NameFields };
+interface Tok { t: string; low: string; s: number; e: number; /** The mark after it: , . ? ! : ; */ p: string; /** Opens a quote. */ q: boolean }
+interface Hit { i: number; j: number; rank: number; scene: (start: number) => Partial<Scene>; }
+
+const set = (s: string) => new Set(s.split(' '));
+const DET = set('a an the your my our their his her its this that these those some any every each');
+const FILL = set('a an the and or but so to of in on at for with from into is are was were be been it its this that these those you your i my we our us me they them their he she his her will can could would should just then if as by do does did get got than still any each some how what when where which who why there here have has had not no even also too very really actually about up out only more most all now one ever let lets gonna going want like okay well because while before after many much tells tell exactly really');
+const NOT = /(n't|^not|^never|^no|^nobody|^nothing)$/;
+/** Real words that never carry a line on their own. */
+const WEAK = set('know find see get gets give gives thing things way lot lots inside works work working right need needs says means start starts come comes goes put makes take takes feel feels');
+const VERB = set('pick choose upload match add click drag drop type open finish earn unlock collect keep hit press paste copy connect download create build make write draw select enter join sign send share scan fix switch set start go tap search save post record edit read watch learn plan launch find ask tell import export customize test track follow subscribe buy sell call book apply submit print generate skip stop grab try read reply attract pitch improve convert scale close turn record answer reach');
+const NUMW: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90, hundred: 100, thousand: 1000 };
+const UNIT: Record<string, string> = { percent: '%', thousand: 'K', million: 'M', billion: 'B', trillion: 'T' };
+const TIME = /^(seconds?|minutes?|hours?|days?|weeks?|months?|years?)$/;
+const SERIES = /^(part|episode|step|tip|day|number|lesson|chapter|reason|secret|mistake|rule)$/;
+const APPS = /^(chatgpt|claude|gemini|grok|copilot|perplexity|deepseek|gpt)$/;
+const PLACE = /^(website|site|page|tool|app|extension|link|platform)$/;
+
+/** What a thing looks like when there is no picture of it. The thing named first wins; on a tie the more exact one does. */
+const MOCKS: [RegExp, MockId][] = [
+  [/\bmind ?maps?\b/, 'mindmap'], [/\bsticky notes?\b/, 'notes'], [/\bqr\b/, 'qr'], [/\b(colou?r palettes?|palettes?)\b/, 'palette'], [/\b(carousels?|instagram|tiktok|reels?|social media|captions?)\b/, 'post'],
+  [/\b(spreadsheets?|excel|sheets?|invoices?|budget(?: planner)?|csv|bookkeeping)\b/, 'sheet'], [/\b(dashboards?|analytics|metrics|reports?)\b/, 'dash'], [/\b(slides?|presentations?|powerpoint|pitch deck|webinars?)\b/, 'slides'],
+  [/\b(calendars?|schedules?|appointments?|deadlines?)\b/, 'calendar'], [/\b(habits?|trackers?|progress|goals?|streaks?)\b/, 'progress'],
+  [/\b(chatbots?|conversations?|replies|reply|support agent|ai agents?)\b/, 'chat'], [/\b(emails?|inbox|newsletters?)\b/, 'mail'],
+  [/\b(code|coding|python|javascript|sql|apis?|programming|developers?)\b/, 'code'], [/\b(videos?|films?|movies?|youtube|footage)\b/, 'video'], 
+  [/\b(songs?|music|voices?|audio|podcasts?|speech|text-to-speech)\b/, 'audio'], [/\b(rooms|bedrooms?|living room|homes?|houses?|furniture|walls?|floor ?plan|interior)\b/, 'room'], [/\b(photos?|images?|pictures?|thumbnails?|logos?|designs)\b/, 'image'], [/\b(games?|quests?|badges?|xp|levels?)\b/, 'game'],
+  [/\b(resumes?|cv|pdfs?|documents?|contracts?|essays?|scripts?|copywriting|books?|articles?|blogs?|pages)\b/, 'doc'], [/\b(files?|folders?|uploads?)\b/, 'files'], [/\b(landing pages?|websites?|web ?pages?|online stores?|funnels?)\b/, 'web'],
+];
+export function mockFor(text: string, skip: MockId[] = []): MockId | null {
+  const t = text.toLowerCase(); let best: MockId | null = null, at = Infinity;
+  for (const [re, id] of MOCKS) { const i = t.search(re); if (i >= 0 && i < at && !skip.includes(id)) { at = i; best = id; } }
+  return best;
+}
+
+const tok = (w: Word): Tok => {
+  const raw = w.w.trim(), t = raw.replace(/^[^\p{L}\p{N}$₹/]+|[^\p{L}\p{N}%+]+$/gu, '');
+  return { t, low: t.toLowerCase().replace(/’/g, "'"), s: w.s, e: w.e, q: /^["“‘]/.test(raw), p: raw.replace(/["'”’)]+$/, '').match(/[,.?!:;—–]$/)?.[0] ?? '' };
+};
+const last = <T,>(l: T[], f: (x: T, i: number) => boolean): number => { for (let i = l.length - 1; i >= 0; i--) if (f(l[i], i)) return i; return -1; };
+const strong = (x: Tok) => x.low.length > 2 && !WEAK.has(x.low) && !FILL.has(x.low) && !/'(re|ll|ve|s|d|t|m)$/.test(x.low);
+const say = (ws: Tok[]) => ws.map((x) => x.t).join(' ');
+const up = (ws: Tok[]) => say(ws).toUpperCase();
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const r2 = (n: number) => +n.toFixed(2);
+
+/** A short name for a run of words: no determiner, cut before "that / with / where…", at most n words, ending on a real word. */
+function name(ws: Tok[], n = 4, verb = false): Tok[] {
+  let a = 0; while (a < ws.length - 1 && (DET.has(ws[a].low) || /^(and|or|then|also|even|just|you|it|to|of|for|over|custom)$/.test(ws[a].low))) a++;
+  let g = ws.slice(a); if (/^with$/.test(g[0]?.low ?? '') && g.length > 1) g = g.slice(1); const cut = g.findIndex((x, i) => i > (verb ? 1 : 0) && (verb ? /^(that|which|where|who|so|because|when|if|using|and|but|with|from)$/ : /^(that|which|with|where|who|so|because|when|if|using|from|in|on|at|for|into|without|and|but|to|you|it)$/).test(x.low)); if (cut > 0) g = g.slice(0, cut);
+  const mark = g.findIndex((x) => /[,.?!:;]/.test(x.p)); g = g.slice(0, mark >= 0 ? Math.min(n, mark + 1) : n); while (g.length > (verb ? 2 : 1) && (!strong(g.at(-1)!) || DET.has(g.at(-1)!.low))) g = g.slice(0, -1);
+  return g;
+}
+/** The thing a mock stands for, in the line's own words: the naming word and up to two words that describe it. */
+function thing(ws: Tok[], what: MockId): Tok[] {
+  let k = ws.findIndex((_, i) => mockFor(say(ws.slice(Math.max(0, i - 1), i + 1))) === what); if (k < 0) k = ws.length - 1;
+  while (ws[k + 1] && !/[,.?!:]/.test(ws[k].p) && (/^(generators?|maker|builder|tracker|tour|templates?|posts?|campaigns?|agents?)$/.test(ws[k + 1].low) || mockFor(ws[k + 1].t) === what)) k++;
+  let a = k; while (a > 0 && k - a < 2 && strong(ws[a - 1]) && !VERB.has(ws[a - 1].low) && !/[,.?!:]/.test(ws[a - 1].p)) a--;
+  const g = ws.slice(a, k + 1), wide = gist(ws.slice(last(ws.slice(0, k), (x) => /[,.:;]/.test(x.p)) + 1), 4); // one bare word says little: take the phrase around it
+  return g.length < 2 && wide.includes(ws[k]) ? wide : g;
+}
+/** The part of a line worth reading: from its first strong word, at most n words, ending on a strong one. */
+function gist(ws: Tok[], n: number): Tok[] {
+  let a = ws.findIndex(strong); if (a < 0) return [];
+  if (a > 0 && NOT.test(ws[a - 1].low)) a--; // "don't code" is not "code"
+  const far = ws.findIndex((x, i) => i > a && /^(without|that|that's|which|who|who've|you)$/.test(x.low));
+  let g = ws.slice(a, far > 0 ? Math.min(far, a + n) : a + n); const stop = g.findIndex((x) => /[,.?!:;]/.test(x.p)); if (stop >= 0) g = g.slice(0, stop + 1);
+  while (g.length > 1 && (!strong(g.at(-1)!) || DET.has(g.at(-1)!.low))) g = g.slice(0, -1);
+  const next = ws[ws.indexOf(g.at(-1)!) + 1]; // "set up", "figure out"
+  return next && !g.at(-1)!.p && /^(up|out|off|down)$/.test(next.low) && ws[ws.indexOf(next) + 1]?.low !== 'of' ? [...g, next] : g;
+}
+const iconOf = (ws: Tok[]): string | undefined => { for (const x of [...ws].reverse()) { if (/^(build|built|works?|later|never|today)$/.test(x.low)) continue; // too loose for a picture of their own
+    const i = iconFor(x.low); if (i) return i; } return undefined; };
+const cue = (ws: Tok[]): Cue => { const icon = iconOf(ws); return { text: cap(say(ws)), at: ws[0].s, ...(icon && { icon }) }; };
+
+/** Title lines of up to 16 letters, each on its first word; the longest strong word's line gets the highlighter. */
+function lines(ws: Tok[], max: number): TitleLine[] {
+  const out: Tok[][] = [];
+  for (const w of ws) { const l = out.at(-1); if (l && (up(l) + ' ' + up([w])).length <= 16) l.push(w); else out.push([w]); }
+  const ls: TitleLine[] = out.slice(0, max).map((l) => ({ text: up(l), at: l[0].s })), best = ws.filter(strong).sort((a, b) => b.t.length - a.t.length)[0], k = best ? out.slice(0, max).findIndex((l) => l.includes(best)) : -1;
+  if (k >= 0) ls[k].mark = best.e;
+  return ls;
+}
+
+// ---------- what a line is about ----------
+const page = (graphic: Graphic): Partial<Scene> => ({ on: 'page', graphic });
+/** "A, B, and C": the items as [from, to) token ranges, or null. */
+function listAt(w: Tok[]): { i: number; j: number; items: Tok[][]; run?: true } | null {
+  // "your clone, your expertise, your voice" / "more content, more videos": the same little word each time, no "and" needed
+  for (const lead of ['my', 'your', 'more', 'no', 'better', 'every']) {
+    const at = w.flatMap((x, i) => (x.low === lead && (i === 0 || w[i - 1].p === ',' || w[i + 1]?.p === ',' || w[i + 2]?.p === ',') ? [i] : [])), ok = at.filter((i, k) => k === 0 || (w[i - 1].p === ',' && i - at[k - 1] <= 5) || (w[i - 1].low === 'and' && i - at[k - 1] <= 6));
+    if (ok.length >= 3) { const l = ok.at(-1)!; let j = l + 1; while (j < w.length && j - l < 4 && !w[j - 1].p) j++; return { i: ok[0], j, items: ok.slice(0, 6).map((i, k) => { const g = name(w.slice(i + 1, ok[k + 1] ?? j), 3); return lead === 'my' || lead === 'your' ? g : [w[i], ...g]; }).filter((g) => g.some(strong)) }; }
+  }
+  // "skip the post, go read the comments, find the questions…": orders in a row are steps, whatever follows them
+  let run: Tok[][] = [], from = 0;
+  for (let a = 0, i = 0; i < w.length; i++) if (w[i].p || i === w.length - 1) {
+    let k = a; while (k < i && /^(and|then|go|just|now|so|you|please)$/.test(w[k].low)) k++;
+    if (VERB.has(w[k].low)) { if (!run.length) from = a; run.push(name(w.slice(k, i + 1), 4, true)); } else { if (run.length >= 2) break; run = []; }
+    a = i + 1; if (run.length && (i === w.length - 1 || run.length === 5)) break;
+  }
+  if (run.length >= 3 || (run.length === 2 && from === 0)) { const l = run.at(-1)!.at(-1)!; let j = w.indexOf(l) + 1; while (j < w.length && !w[j - 1].p) j++; return { i: from, j, items: run, run: true }; }
+  const commas = w.flatMap((x, i) => (x.p === ',' ? [i] : []));
+  for (let c = 0; c < commas.length; c++) {
+    const items: Tok[][] = []; let at = commas[c] + 1, end = -1;
+    for (let k = c + 1; k <= commas.length; k++) { // the middle items, then the one after "and / or"
+      const stop = k < commas.length ? commas[k] + 1 : w.length, run = w.slice(at, stop), j = run.findIndex((x) => /^(and|or)$/.test(x.low));
+      if (j === 0 || (j > 0 && j <= 4)) { const rest = run.slice(j + 1), cut = rest.findIndex((x, i) => i > 0 && /^(with|that|which|so|because|for|when|where|from|into)$/.test(x.low)), tail = cut > 0 ? rest.slice(0, cut) : rest; if (!tail.length || tail.length > 6) break; if (j > 0) items.push(run.slice(0, j)); items.push(tail); end = at + j + 1 + tail.length; break; }
+      if (!run.length || run.length > 7) break;
+      items.push(run); at = stop;
+    }
+    const eg = items.findIndex((x) => /^(like|including)$/.test(x[0].low) || (x[0].low === 'such' && x[1]?.low === 'as')); // "…, like X, Y or Z": the list is the examples
+    if (end > 0 && eg >= 0) { const ex = items.slice(eg).map((x, i) => name(i ? x : x.slice(x[0].low === 'such' ? 2 : 1), 3)).filter((x) => x.some(strong)); if (ex.length >= 2) return { i: w.indexOf(items[eg][0]), j: end, items: ex }; continue; }
+    if (end < 0 || items.length < 2) continue;
+    // the first item is the end of what comes before its comma: after a lead-in word, or the last few words
+    const pre = w.slice(0, commas[c] + 1), acts = items.filter((x) => VERB.has(x[0].low)).length, verbs = acts > 0 && acts >= items.length - 1 && VERB.has(pre[last(pre, (x) => VERB.has(x.low))]?.low ?? '');
+    let a = 0;
+    if (acts > 0 && (!verbs || (!VERB.has(items.at(-1)![0].low) && !/^(it|it's|you)$/.test(items.at(-1)![0].low)))) continue; // orders mixed with things are neither
+    if (items.some((x) => /^(so|with|it|it's|you|you'll|you're|i|i'm|i'll|we|we're|they|they're|he|he's|she|she's|then|but|if|when|what|whether|because)$/.test(x[0].low) && !(verbs && x === items.at(-1))) || (!verbs && items.some((x) => x.some((y) => /^(is|are|was|were|it's|you're|does|do)$/.test(y.low))))) continue;
+    if (verbs) { a = last(pre, (x) => VERB.has(x.low)); if (a < 0) continue; }
+    else { const lead = last(pre, (x, i) => i < pre.length - 1 && (/^(like|including|with|for|of|has|have|are|is|see|get|give|gives|you|as|scores?|generate|use|into|need|models|from|category|your|there's|means|plus|love|want|offers?|includes?)$/.test(x.low) || x.p === ':')); a = lead + 1; if (pre.length - a > 6) a = pre.length - 3; }
+    const all = [pre.slice(a), ...items].map((x) => { const act = verbs || /ing$/.test(x[0].low); return name(x, act ? 4 : 3, act); }).filter((x) => x.length && x.some(strong));
+    if (all.length >= 3) return { i: a, j: end, items: all };
+  }
+  return null;
+}
+
+function read(w: Tok[], app: { name: string; site: string }): Hit[] {
+  const hits: Hit[] = [], L = w.map((x) => x.low), text = L.join(' '), n = w.length;
+  const put = (i: number, j: number, rank: number, scene: Hit['scene']) => { if (j > i) hits.push({ i, j: Math.min(j, n), rank, scene }); };
+  const until = (i: number, max: number) => { let j = i; while (j < n && j - i < max) { j++; if (/[,.?!:;—]/.test(w[j - 1].p)) break; } return j; }; // to the next mark
+
+  // Comment X
+  const c = last(L, (x, i) => x === 'comment' && !!w[i + 1] && (i <= 4 || /[,.!?;:]/.test(w[i - 1].p) || w[i + 1].q));
+  if (c >= 0) {
+    let k = c + 1; while (k < n - 1 && /^(the|word|down|below)$/.test(L[k])) k++;
+    const rest = w.slice(k + 1).filter((x, i) => i || !/^(and|below)$/.test(x.low)), sub = rest.length > 2 ? say(rest) : '';
+    put(c, n, 100, () => ({ on: 'face', zoom: 1.12, comment: { hint: 'Add a comment…', text: { text: up([w[k]]), at: w[k].s, to: w[k].e }, send: r2(w[k].e + 0.25), button: 'Send', ...(sub && sub.length < 48 && { sub: { text: cap(sub), at: rest[0].s } }) } }));
+  }
+  // Search X
+  L.forEach((x, i) => {
+    if (x !== 'search' && !(x === 'google' && /^(for|this)$/.test(L[i + 1] ?? ''))) return;
+    let k = i + 1; while (/^(for|this|up|it|google)$/.test(L[k] ?? '')) k++;
+    if (!w[k] || /^(bar|engine|engines|results?)$/.test(L[k])) return;
+    const j = until(k, 5), from = last(L.slice(0, i), (y) => y === 'go' || y === 'open'), q = w.slice(k, j); app.site = say(q);
+    put(from >= 0 ? from : i, j, 95, () => page({ kind: 'search', type: { text: say(q), at: q[0].s, to: r2(q.at(-1)!.e) }, send: r2(q.at(-1)!.e + 0.05) }));
+  });
+  // Type / say / ask X to …: on the phone
+  L.forEach((x, i) => {
+    if (!/^(type|say|tell|ask|enter|slash)$/.test(x) || (x !== 'slash' && /^(you're|you|that|it's|we|i|they)$/.test(L[i + 1] ?? ''))) return;
+    let k = i + 1, who = ''; if (x === 'slash') k = i;
+    if (/^(tell|ask)$/.test(x)) { who = w[k]?.t ?? ''; k++; if (/[,:]/.test(w[k - 1]?.p ?? '')) { if (L[k] !== 'slash' && !w[k]?.q) return; } else if (L[k] === 'to') k++; else return; }
+    const seen = last(L.slice(0, i + 2), (y) => APPS.test(y)); if (seen >= 0) app.name = w[seen].t;
+    const quoted = x === 'slash' || w[k]?.q || L[k] === 'slash' || /^\//.test(L[k] ?? '') || /[,:]/.test(w[i].p) || /^(tell|ask)$/.test(x) || /^(your|a|the|any)$/.test(L[k] ?? '');
+    if (!w[k] || !quoted || L.indexOf('slash') >= 0 && x !== 'slash' && L[k] !== 'slash') return;
+    const j = L[k] === 'slash' || /^\//.test(L[k]) ? n : until(k, 12), ws = w.slice(k, j); if (j - k < 2) return;
+    const label = say(ws).replace(/^slash\s+/i, '/').replace(/^your (question|prompt|topic|idea|text|message)\b.*/i, 'Your $1…').replace(/\byour topic\b/i, '[your topic]');
+    const slash = label.startsWith('/'), parts: Tok[][] = []; if (slash) { let cur: Tok[] = []; for (const y of ws) { cur.push(y); if (y.p === ',') { parts.push(cur); cur = []; } } if (cur.length) parts.push(cur); }
+    put(x === 'slash' ? k : i, j, 92, () => ({ on: 'page', phone: { name: app.name, from: 'below', place: parts.length > 1 ? 'right' : 'centre', type: [{ text: slash ? label.toLowerCase() : cap(label), at: ws[0].s, to: ws.at(-1)!.e }], send: r2(ws.at(-1)!.e + 0.05) },
+      ...(parts.length > 1 && { notes: parts.slice(0, 3).map((p, q) => ({ text: (q ? '+ ' : '') + say(p).replace(/^slash\s+/i, '/').toLowerCase(), colour: (['yellow', 'pink', 'blue'] as const)[q], at: p[0].s })) }) }));
+  });
+  // Go to X
+  L.forEach((x, i) => {
+    const two = `${x} ${L[i + 1] ?? ''}`; let k = /^(go to|head to|log into|over to)$/.test(two) ? i + 2 : /^(open|visit)$/.test(x) ? i + 1 : -1; if (k < 0 || !w[k]) return;
+    while (DET.has(L[k] ?? '') && w[k + 1]) k++;
+    const dom = /\.[a-z]{2,}$/.test(L[k]), big = /^\p{Lu}/u.test(w[k].t), j = until(k, 4);
+    const stop = w.slice(k + 1, j).findIndex((y) => /^(in|on|and|to|where|that)$/.test(y.low)), isPlace = w.slice(k, Math.min(j, k + 3)).some((y) => PLACE.test(y.low)); if (!dom && !big && !isPlace) return;
+    if (APPS.test(L[k])) { app.name = w[k].t; const nw = L.indexOf('new', k), chat = nw >= 0 && w[nw + 1]; return put(i, chat ? nw + 2 : j, 90, () => ({ on: 'page', phone: { name: app.name, from: 'below', hello: chat ? `New ${w[nw + 1].t}` : 'New chat', ...(chat && { tap: w[nw].s }) } })); }
+    const label = dom ? w[k].low : big ? say(name(w.slice(k, j), 3)) : app.site;
+    const jj = stop >= 0 ? k + 1 + stop : j;
+    put(i, dom ? k + 1 : jj, 90, () => page({ kind: 'site', url: { text: label, at: w[i].s, to: r2(Math.max(w[i].s + 0.5, w[Math.min(jj, n) - 1].e)) }, head: dom || big ? cap(label) : '' }));
+  });
+  // Turn X into Y
+  const tn = L.findIndex((x) => /^(turn|turns|turned|transforms?|converts?)$/.test(x)), into = L.indexOf('into', tn + 1);
+  const that = /^(it|this|that|them|these|those)$/; // "turn it into X": there is nothing to show on the left
+  if (tn >= 0 && into === tn + 2 && that.test(L[tn + 1]) && w[into + 1]) { const e = until(into + 1, 9), raw = w.slice(into + 1, e), what = mockFor(say(raw)); if (what) put(tn, e, 80, () => page({ kind: 'mock', what, text: cap(say(thing(raw, what))), at: raw[0].s })); }
+  else if (tn >= 0 && into > tn + 1 && into - tn < 9 && w[into + 1]) {
+    const a = name(w.slice(tn + 1, into), 3), e = until(into + 1, 9), raw = w.slice(into + 1, e), what = mockFor(say(raw)), b = what ? thing(raw, what) : name(raw, 4);
+    if (a.length && b.length) put(tn, e, 80, () => page({ kind: 'flow', a: cue(a), b: { ...cue(b), ...(what && { icon: `mock:${what}` }) } }));
+  }
+  if (tn > 0 && into === tn + 1 && w[into + 1]) { // "X turns into Y"
+    const a = name(w.slice(Math.max(0, tn - 3), tn), 3), e = until(into + 1, 7), raw = w.slice(into + 1, e), what = mockFor(say(raw)), b = what ? thing(raw, what) : name(raw, 4), from = w.indexOf(a[0]);
+    if (a.length && b.length) put(from, e, 80, () => page({ kind: 'flow', a: cue(a), b: { ...cue(b), ...(what && { icon: `mock:${what}` }) } }));
+  }
+  // Two things side by side
+  const sb = L.findIndex((x, i) => x === 'side' && L[i + 1] === 'by' && L[i + 2] === 'side'); if (sb >= 0) put(Math.max(0, sb - 5), sb + 3, 70, () => page({ kind: 'versus', a: { text: 'A', at: w[Math.max(0, sb - 3)].s }, b: { text: 'B', at: w[sb].s } }));
+  // Instead of X / without X / no more X
+  const ins = text.match(/\b(instead of|no more|rather than)\b/) ? L.findIndex((x, i) => (x === 'instead' && L[i + 1] === 'of') || (x === 'no' && L[i + 1] === 'more') || (x === 'rather' && L[i + 1] === 'than')) : -1;
+  if (ins >= 0 && w[ins + 2]) { const j = until(ins + 2, 9), g = gist(w.slice(ins + 2, j), 4); if (g.length) put(ins, j, 78, () => page({ kind: 'versus', a: cue(g), strike: r2(g.at(-1)!.e) })); }
+  // Free, no sign-up, without…
+  const good: { i: number; j: number; ws: Tok[]; text: string }[] = [];
+  L.forEach((x, i) => {
+    if (/^(no|without)$/.test(x) && !w[i].p && w[i + 1] && !(/ing$/.test(L[i + 1]) && !L[i + 1].includes('-') && !w[i + 1].p && i + 2 < n) && !/^(one|matter|way|idea|more|doubt|doing|being|having|getting|going|fail|but|and|me|you|us|him|her|them|it|my|your|ever|even)$/.test(L[i + 1])) { const raw = w.slice(i + 1, until(i + 1, 5)), g = name(/^(a|an|the|even|any|ever)$/.test(raw[0].low) ? raw.slice(1) : raw, /ing$/.test(raw.find(strong)?.low ?? '') ? 1 : 3); const sign = raw.findIndex((y) => /^sign(up|ing)?$/.test(y.low) || y.low === 'sign-up'); if (sign >= 0 && sign < 3) good.push({ i, j: i + sign + 2 + (L[i + sign + 2] === 'up' ? 1 : 0), ws: [raw[sign]], text: 'No sign-up' }); else if (g.length) good.push({ i, j: i + 1 + raw.indexOf(g.at(-1)!) + 1, ws: g, text: `No ${say(g)}` }); }
+    if (x === 'nothing' && L[i + 1] === 'to' && w[i + 2]) good.push({ i, j: i + 3, ws: [w[i]], text: `Nothing to ${w[i + 2].t}` });
+    if (/^(in|inside)$/.test(x) && L[i + 1] === 'your' && L[i + 2] === 'browser') good.push({ i, j: i + 3, ws: [w[i]], text: 'In your browser' });
+    if (x === 'free' && L[i - 1] !== 'feel' && (w[i].p || !w[i + 1] || /^(plan|account|tokens|trial|version|and|with|every|forever|to|right|today|without)$/.test(L[i + 1]))) good.push({ i: L[i - 1] === 'completely' || L[i - 1] === 'for' ? i - 1 : i, j: i + (/^(plan|account|tokens|trial|version)$/.test(L[i + 1] ?? '') ? 2 : 1), ws: [w[i]], text: /^(plan|account|tokens|trial|version)$/.test(L[i + 1] ?? '') ? `Free ${w[i + 1].t}` : 'Free' });
+    if (/^(private|secure|open)$/.test(x) && (x !== 'open' || L[i + 1] === 'source')) good.push({ i, j: i + (x === 'open' ? 2 : 1), ws: [w[i]], text: x === 'open' ? 'Open source' : cap(x) });
+  });
+  if (good.length) put(good[0].i, good.at(-1)!.j, good.length > 1 ? 76 : 40, () => page({ kind: 'checks', items: good.slice(0, 4).map((g) => ({ text: g.text, at: g.ws[0].s })) }));
+  // A, B and C
+  const list = listAt(w);
+  if (list) {
+    const { items } = list, verbs = items.filter((x) => VERB.has(x[0].low)).length >= items.length - 1, neg = items.every((x) => x[0].low === 'no');
+    const before = w.slice(0, list.i), lead = last(before, (x) => /^(like|including|for|of)$/.test(x.low)), hw = /:/.test(before.at(-1)?.p ?? '') ? before.at(-1) : lead > 0 && lead >= before.length - 2 ? before[lead - 1] : undefined, headWs = hw && strong(hw) && !VERB.has(hw.low) ? [hw] : [];
+    const kind = neg ? 'checks' : verbs ? 'steps' : items.length > 4 || !headWs.length ? 'tiles' : 'hub';
+    const cues = items.slice(0, 6).map((x) => { const c2 = cue(x), m = mockFor(say(x)); return { ...c2, ...(!c2.icon && m && { icon: MOCK_ICON[m] }) }; });
+    put(list.i, list.j, list.run ? 93 : 85, () => page(kind === 'checks' ? { kind, items: cues } : { kind, items: cues, head: verbs || !headWs.length ? '' : cap(say(headWs)) }));
+  }
+  // Numbers
+  L.forEach((x, i) => {
+    const m = x.match(/^([$₹€£]?)([\d][\d,]*(?:\.\d+)?)(%|k|m|b|x|\+)?$/), half = x === 'half' && L[i + 1] === 'a' && UNIT[L[i + 2]];
+    let v = m ? +m[2].replace(/,/g, '') : half ? 0.5 : NUMW[x] && NUMW[x] >= 5 ? NUMW[x] : /^(twenty|thirty|forty|fifty|sixty|ninety)-/.test(x) ? NUMW[x.split('-')[0]] + (NUMW[x.split('-')[1]] ?? NaN) : NaN; if (Number.isNaN(v)) return;
+    if (SERIES.test(L[i - 1] ?? '') || (v >= 1900 && v < 2100 && !m?.[1] && !/,/.test(m?.[2] ?? ''))) return;
+    let k = half ? i + 2 : i + 1, post = m?.[3]?.toUpperCase() ?? ''; if (UNIT[L[k]]) { if (L[k] === 'percent') post = '%'; else post = ` ${L[k]}`; k++; }
+    if (v < 1 && k < n && / (million|billion|thousand)/.test(post)) { v *= { thousand: 1e3, million: 1e6, billion: 1e9 }[post.trim() as 'million']!; post = ''; } // "half a million" counts to 500,000
+    if (L[i + 1] === 'to' && L[i - 1] === 'from' && /^[$₹€£]?\d/.test(L[i + 2] ?? '')) return; // the number it starts from
+    const back = L[i - 1] === 'to' && L[i - 3] === 'from' ? +L[i - 2].replace(/[^\d.]/g, '') * (/k$/.test(L[i - 2]) && post !== 'K' ? 1000 : 1) : NaN;
+    let timer = false; if (TIME.test(L[k] ?? '')) timer = true;
+    const of = L[k] === 'out' && L[k + 1] === 'of' && /^\d+$/.test(L[k + 2] ?? '') ? +L[k + 2] : L[i - 1] === 'of' && L[i - 2] === 'out' ? v : undefined, j = of && L[k] === 'out' ? k + 3 : Math.min(n, until(k, 4));
+    const per = /^(a|per|every)$/.test(L[k] ?? '') && TIME.test(L[k + 1] ?? '');
+    const lab = timer ? [w[k]] : of ? gist(w.slice(Math.max(0, i - 5), i), 3) : name(w.slice(k, j), 3), money = m?.[1] || (/^(dollars?|bucks|usd)$/.test(L[k] ?? '') ? '$' : '');
+    const over = /^(over|almost|nearly|about|around)$/.test(L[i - 1] ?? ''), a = back >= 0 ? i - 3 : over ? i - 1 : of ? Math.max(0, i - 5) : i;
+    put(a, Math.max(k, timer ? k + 1 : j), m || half ? 74 : 60, () => page({ kind: 'count', value: v, ...(back >= 0 && { from: back }), ...(money && { pre: money }), ...(post && { post }), label: money && /^(dollars?|bucks|usd)$/.test(lab.map((y) => y.low).join(' ')) ? '' : per ? `per ${L[k + 1]}` : cap(say(lab)), at: w[i].s, to: r2(Math.max(w[i].e, w[i].s + 0.5)), ...(of && { of }), ...(timer && { timer: true as const }) }));
+  });
+  L.forEach((x, i) => { if (/^(hundreds|thousands|dozens|millions|tons|loads)$/.test(x) && L[i + 1] === 'of') { const g = name(w.slice(i + 2, until(i + 2, 5)), 3); if (g.length) put(i, i + 2 + g.length, 72, () => page({ kind: 'many', text: `${cap(x)} of ${say(g)}`, icon: iconOf(g) ?? MOCK_ICON[mockFor(say(g)) ?? 'files'], at: w[i].s })); } });
+  // Up or down
+  const tr = L.findIndex((x) => /^(grow|grows|growing|grew|increases?|increased|doubles?|doubled|triples?|tripled|skyrocket(s|ed)?|boosts?|explodes?|blows|drops?|dropped|falls?|fell|decreases?|decreased|declin(e|es|ed|ing)|lose|losing|lost|crash(es|ed)?)$/.test(x) && x !== 'drop' && x !== 'lost');
+  if (tr >= 0 && !L.slice(tr).some((x) => NOT.test(x))) { const down = /^(drop|fall|fell|decreas|declin|los|crash)/.test(L[tr]), g = gist(w.slice(tr + 1, until(tr + 1, 5)), 3), s0 = g.length ? g : gist(w.slice(Math.max(0, tr - 4), tr), 3); if (s0.length) put(Math.max(0, tr - 2), until(tr, 6), 55, () => page({ kind: 'trend', up: !down, text: cap(say(s0)), at: w[tr].s })); }
+  return hits;
+}
+/** The icon that stands for a mock when it is small. */
+const MOCK_ICON: Record<MockId, string> = { mindmap: 'brain', notes: 'shots', sheet: 'grid', doc: 'alignL', dash: 'chart', calendar: 'calendar', image: 'image', video: 'film', audio: 'wave', code: 'code', chat: 'message', mail: 'mail', web: 'globe', room: 'home', qr: 'grid', palette: 'palette', progress: 'check', files: 'layers', game: 'trophy', post: 'phone', slides: 'film' };
+
+// ---------- clips ----------
+/** A library clip only when at least two of the line's real words are in the clip's own name. Abstract lines get none. */
+export function exactClip(words: string[], rows: Row[], used: Set<string>): Row | null {
+  const want = new Set(words.map((x) => x.toLowerCase()).filter((x) => x.length > 2 && !FILL.has(x)).map(stem));
+  let best: Row | null = null, top = 1;
+  for (const r of rows) { if (used.has(r.id)) continue; const own = new Set(r.name.toLowerCase().replace(/\.[a-z0-9]+$/, '').split(/[^a-z]+/).filter((x) => x.length > 2).map(stem)); let s = 0; for (const x of want) if (own.has(x)) s++; if (s > top || (s === top && s > 1 && best && r.id < best.id)) { top = s; best = r; } }
+  return best;
+}
+
+// ---------- the plan ----------
+const MIN = 1.15;
+/** The scene plan for a script. segs: the cuts already made, so a removed retake never reaches a graphic. */
+export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs?: Seg[]; effects?: boolean } = {}): Plan {
+  const live = o.segs ? words.filter((w) => o.segs!.some((g) => (w.s + w.e) / 2 >= g.srcS && (w.s + w.e) / 2 <= g.srcE)) : words;
+  const T = live.reduce<Word[]>((l, w) => { if (/^\.[a-z]{2,}/i.test(w.w.trim()) && l.length) l[l.length - 1] = { ...l.at(-1)!, w: l.at(-1)!.w.trim() + w.w.trim(), e: w.e }; else if (/^up\b/i.test(w.w.trim()) && /^sign(ing)?$/i.test(l.at(-1)?.w.trim() ?? '')) l[l.length - 1] = { ...l.at(-1)!, w: 'sign-' + w.w.trim(), e: w.e }; else l.push(w); return l; }, []).map(tok).filter((x) => x.t), sents: Tok[][] = [[]];
+  for (const x of T) { sents.at(-1)!.push(x); if (/[.?!]/.test(x.p)) sents.push([]); }
+  const scenes: Scene[] = [], clips: Record<string, LibRow> = {}, used = new Set<string>(), app = { name: 'Chat', site: '' }, drawn: MockId[] = [];
+  let z = 0, pages = 0; const zoom = () => (o.effects === false ? 1 : [1.08, 1.22, 1.14, 1.3][z++ % 4]);
+  const add = (from: Tok, s: Partial<Scene>) => { scenes.push({ start: scenes.length ? r2(from.s - 0.08) : 0, on: 'face', ...s } as Scene); pages = s.on === 'page' ? pages + 1 : 0; };
+  /** A long stretch is shown in pieces, cut at a comma or a joining word nearest its middle. */
+  const pieces = (ws: Tok[]): Tok[][] => {
+    const len = ws.at(-1)!.e - ws[0].s; if (len <= 5.5) return [ws];
+    let k = -1, d = Infinity; for (let i = 1; i < ws.length; i++) { const a = ws[i - 1].e - ws[0].s, b = len - a; if (a < 1.8 || b < 1.8 || !(ws[i - 1].p || /^(and|but|so|which|because|that|then|who|where|when)$/.test(ws[i].low))) continue; const off = Math.abs(a - b) + (ws[i - 1].p ? 0 : 0.8); if (off < d) { d = off; k = i; } }
+    return k < 0 ? [ws] : [...pieces(ws.slice(0, k)), ...pieces(ws.slice(k))];
+  };
+  /** A stretch no rule knows: a drawing of the thing it names, an exact clip, an icon, or the speaker with the key words. */
+  const plain = (ws: Tok[], hook: boolean) => {
+    const g0 = gist(ws, 4), cm = ws.findIndex((x) => /[,;:]/.test(x.p)), g1 = g0.length < 2 && cm >= 0 ? gist(ws.slice(cm + 1), 4) : [], g = g1.length > 1 ? g1 : g0, part = ws.findIndex((x, i) => SERIES.test(x.low) && (/^\d+$/.test(ws[i + 1]?.low ?? '') || (/^(one|two|three|four|five)$/.test(ws[i + 1]?.low ?? '') && !!ws[i + 1].p)));
+    const tag = part >= 0 ? { tag: { text: cap(say(ws.slice(part, part + 2))), at: ws[part].s } } : {};
+    if (hook || tag.tag) { const body = part > 0 ? ws.slice(0, part) : part === 0 ? [] : ws, lead = say(body).toLowerCase().match(/^did you know,?( if| that)?( there's an? \w+ where)?( you can)?/)?.[0].split(' ').length ?? 0, l = lines(body.length - lead > 1 ? body.slice(lead, lead + 9) : body.slice(lead > 3 ? 3 : 0), 4); return add(ws[0], { on: 'face', zoom: hook ? 1 : zoom(), ...(l.length && { title: { lines: l } }), ...tag }); }
+    const what = mockFor(say(ws), drawn.slice(-3)), ic = g.length ? iconOf(g) : undefined, no = ws.some((x) => NOT.test(x.low));
+    if (pages < 4 && !no) {
+      if (what) drawn.push(what);
+      if (what) return add(ws[0], page({ kind: 'mock', what, text: cap(say(thing(ws, what))), at: ws[0].s }));
+      const clip = exactClip(ws.map((x) => x.low), o.rows ?? [], used); if (clip) { used.add(clip.id); clips[clip.name] = clip; return add(ws[0], { on: 'clip', clip: clip.name }); }
+      if (ic && g.length > 1) return add(ws[0], page({ kind: 'idea', icon: ic, text: cap(say(g)), at: g[0].s }));
+    }
+    add(ws[0], { on: 'face', zoom: zoom(), ...(g.length && { title: { pos: 'middle', lines: lines(whole(ws, punch(ws, g)), 3) } }) });
+  };
+  sents.filter((s) => s.length).forEach((w, n) => {
+    const hits: Hit[] = []; for (const h of read(w, app).sort((a, b) => b.rank - a.rank || a.i - b.i)) if (!hits.some((x) => h.i < x.j && h.j > x.i)) hits.push(h);
+    hits.sort((a, b) => a.i - b.i);
+    let at = 0; // a long first line: he opens it, then the rest is shown
+    const dur = (a: number, b: number) => (b > a ? w[b - 1].e - w[a].s : 0);
+    for (const h of hits) {
+      const open = n === 0 && at === 0 && h.rank < 100; // the first words are always his, with a title
+      if (open && h.rank < 95 && dur(0, h.i) < 0.9) continue; // a graphic in the first second would hide him
+      if (open && dur(0, h.i) < 0.9) { if (h.j < w.length && dur(0, h.j) < 2.2) continue; if (dur(0, h.i) < 0.4) { const cut = Math.max(1, w.findIndex((x) => x.e - w[0].s > 1)); if (cut >= h.j) continue; } }
+      if (dur(at, h.i) >= (open ? 0.9 : MIN + 0.1) && (open || w.slice(at, h.i).filter(strong).length > 1)) { pieces(w.slice(at, h.i)).forEach((q, k) => plain(q, open && k === 0)); at = h.i; }
+      add(w[at], h.scene(w[at].s)); at = h.j;
+    }
+    if (n === 0 && at === 0 && dur(0, w.length) > 4.6) { const k = w.findIndex((x, i) => x.e - w[0].s > 2.6 && (/^(that|where|which|and|even|so|because|with|to|for)$/.test(w[i + 1]?.low ?? '') || /[,;:]/.test(x.p))); if (k > 0 && dur(k + 1, w.length) > 1.4) { plain(w.slice(0, k + 1), true); at = k + 1; } }
+    if (at < w.length) { if (!scenes.length || dur(at, w.length) >= MIN || at === 0) pieces(w.slice(at)).forEach((q, k) => plain(q, n === 0 && at === 0 && k === 0)); }
+  });
+  // a scene too short to read joins the one before it
+  const end = r2(srcDur), keep: Scene[] = [];
+  scenes.forEach((s, i) => { const stop = scenes[i + 1]?.start ?? end; if (keep.length && stop - s.start < 0.85) return; if (!keep.length || s.start > keep.at(-1)!.start) keep.push(s); });
+  const all = fill(keep, T, zoom);
+  all.forEach((s, i) => { const stop = all[i + 1]?.start ?? end; seen(s, stop); fit(s, s.start, stop); });
+  return { name: 'Smart AI edit', by: 'smart', look: 'pack', end, scenes: all, sounds: o.effects === false ? [] : sounds(all), clips, pics: {}, files: {} };
+}
+/** The words' own clause says not / never / isn't, and they leave it out: they would claim the opposite. */
+function denied(ws: Tok[], a: number, b: number): boolean {
+  let i = a, j = b; while (i > 0 && !ws[i - 1].p) i--; while (j < ws.length && !ws[j - 1].p) j++;
+  return ws.slice(i, j).some((x) => NOT.test(x.low)) && !ws.slice(a, b).some((x) => NOT.test(x.low));
+}
+/** The 2 to 4 words of a line that hit hardest: heavy words, close to where a clause ends. */
+function punch(ws: Tok[], other: Tok[]): Tok[] {
+  let best = other, top = -Infinity;
+  for (let a = 0; a < ws.length; a++) for (let n = 2; n <= (NOT.test(ws[a].low) ? 5 : 4) && a + n <= ws.length; n++) {
+    const g = ws.slice(a, a + n); if (g.slice(0, -1).some((x) => x.p)) break;
+    if (!(strong(g[0]) || NOT.test(g[0].low)) || !strong(g.at(-1)!)) continue;
+    const s = g.reduce((v, x) => v + (strong(x) ? Math.max(1, wordWeight(x.t, { start: true })) : NOT.test(x.low) ? 4 : -1), 0) / Math.sqrt(n) + (g.at(-1)!.p ? 3 : 0) - (denied(ws, a, a + n) ? 30 : 0);
+    if (s > top) { top = s; best = g; }
+  }
+  return !best.length || denied(ws, ws.indexOf(best[0]), ws.indexOf(best[0]) + best.length) ? [] : best; // no title beats a false one
+}
+/** When a graphic first has something on it: an empty phone or an empty list before that is a blank screen. */
+function shown(s: Scene): number {
+  const g = s.graphic;
+  if (s.phone) return s.phone.hello ? s.start : s.phone.type?.[0]?.at ?? s.start;
+  return g && 'items' in g && (g.kind !== 'checks' || g.items.length > 1) ? g.items[0].at : s.start;
+}
+/** The speaker fills the blank: he says the words before a graphic starts, and it comes in on its own first word. */
+function fill(list: Scene[], T: Tok[], zoom: () => number): Scene[] {
+  return list.flatMap((s, i) => {
+    const at = r2(shown(s) - 0.12); if (i === 0 || at - s.start < 1) return [s];
+    const ws = T.filter((x) => x.s >= s.start - 0.05 && x.s < at - 0.05), g = whole(ws, punch(ws, gist(ws, 4)));
+    return [{ start: s.start, on: 'face' as const, zoom: zoom(), ...(g.length > 1 && { title: { pos: 'middle' as const, lines: lines(g, 3) } }) }, { ...s, start: at }];
+  });
+}
+/** A title of one word says little: the rest of its clause comes with it, or the words just before it. */
+function whole(ws: Tok[], g: Tok[]): Tok[] {
+  if (g.length !== 1) return g;
+  const i = ws.indexOf(g[0]), after = ws.slice(i + 1).findIndex((x) => /[,.?!:;]/.test(x.p)), end = /[,.?!:;]/.test(g[0].p) ? i + 1 : after < 0 ? ws.length : i + 2 + after;
+  if (end - i > 1 && end - i <= 7) return ws.slice(i, end);
+  let a = i; while (a > 0 && i - a < 2 && !/[,.?!:;]/.test(ws[a - 1].p)) a--;
+  return ws.slice(a, i + 1);
+}
+/** A word at the very end of its scene would leave its graphic no time on screen, so the graphic leads the word a little. */
+function seen(s: Scene, stop: number): void {
+  const g = s.graphic, len = stop - s.start, by = (at: number, room: number) => Math.max(s.start + 0.1, Math.min(at, stop - room));
+  for (const l of s.title?.lines ?? []) { l.at = by(l.at, 0.8); if (l.mark != null) l.mark = Math.max(l.at + 0.15, by(l.mark, 0.55)); }
+  if (!g) return;
+  if (g.kind === 'search') { g.send = by(g.send, 0.95); g.type.at = Math.min(g.type.at, g.send - 0.35); g.type.to = Math.min(g.type.to, g.send - 0.05); }
+  else if (g.kind === 'site') { g.url.at = s.start + 0.12; g.url.to = s.start + Math.min(0.9, len * 0.4); }
+  else if (g.kind === 'count') { g.at = by(g.at, 1.1); g.to = Math.min(stop - 0.3, g.at + Math.max(0.6, g.to - g.at)); }
+  else if (g.kind === 'versus') { g.a.at = by(g.a.at, 1.2); if (g.b) g.b.at = by(g.b.at, 0.9); if (g.strike != null) g.strike = by(g.strike, 0.7); }
+  else if (g.kind === 'flow') { g.a.at = by(g.a.at, 1.6); g.b.at = Math.min(by(g.b.at, 1.2), Math.max(s.start, Math.min(g.a.at, s.start + 0.15)) + 1); } // the lower half never waits empty
+  else if ('items' in g) g.items.forEach((c, i) => { c.at = by(c.at, 0.55 + (g.items.length - 1 - i) * 0.12); });
+  else g.at = by(g.at, 0.8);
+}
+/** Every moment stays inside its scene. */
+function fit(x: unknown, a: number, b: number): void {
+  if (!x || typeof x !== 'object') return;
+  for (const [k, v] of Object.entries(x)) if (['at', 'to', 'mark', 'strike', 'send', 'tap'].includes(k) && typeof v === 'number') (x as Record<string, number>)[k] = r2(Math.min(b, Math.max(a, v))); else fit(v, a, b);
+}
+/** Built-in sounds on the moments something lands: page turns, items, sends. Never two within 0.18 s. */
+function sounds(scenes: Scene[]): PlanSound[] {
+  const all: PlanSound[] = scenes.flatMap((s, i): PlanSound[] => {
+    const g = s.graphic, t = s.start, pop = (at: number, vol = 0.6): PlanSound => ({ at, fx: 'pop', vol }), click = (at: number): PlanSound => ({ at, fx: 'click', vol: 0.8 });
+    return [...(i && s.on !== 'face' ? [{ at: r2(t + 0.02), fx: 'whoosh' as const, vol: 0.5 }] : []), ...(s.phone?.send ? [click(s.phone.send)] : []), ...(s.phone?.tap ? [click(s.phone.tap)] : []), ...(s.comment ? [click(s.comment.send)] : []), ...(s.notes ?? []).map((q) => pop(q.at)),
+      ...(g && 'items' in g ? g.items.map((q) => pop(q.at)) : g?.kind === 'search' ? [click(g.send)] : g?.kind === 'count' ? [pop(g.to, 0.8)] : g?.kind === 'flow' ? [pop(g.b.at, 0.8)] : g?.kind === 'versus' ? [click(g.strike ?? g.b!.at)] : [])];
+  }).sort((a, b) => a.at - b.at);
+  return all.filter((s, i) => i === 0 || s.at - all[i - 1].at > 0.18);
+}

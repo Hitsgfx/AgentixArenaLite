@@ -75,6 +75,11 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
               <MorphGroup className="seg" value={c.aspect} onChange={(a) => set({ aspect: a as Aspect })} options={SHAPES.map((a) => ({ id: a, label: a }))} />
             </div>
             <div className="card">
+              <div className="card-h"><div className="card-t">Who edits</div></div>
+              <MorphGroup className="seg" value={c.director ?? 'claude'} onChange={(d) => set({ director: d as AiChoices['director'] })} options={[{ id: 'smart', label: 'Smart AI edit' }, { id: 'claude', label: 'Claude' }]} />
+              <div className="hint">{c.director === 'smart' ? 'Reads your script and draws motion graphics for it. B-roll only where a clip matches exactly.' : 'Starts with the template\'s automatic shots. In the editor, open Style → Who edits to save the script for Claude and load its plan.'}</div>
+            </div>
+            <div className="card">
               <div className="card-h"><div className="card-t">What the AI does</div></div>
               <div className="chips">
                 {CHIPS.map((x) => (

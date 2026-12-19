@@ -2,6 +2,7 @@
 // titles, a taped tag, the speaker in a photo, and a comment box. Everything is a pure function of t, so preview and export match.
 // Art is laid out on 1080 x 1920 and centred in other shapes.
 import type { Scene, TitleLine, Typed, Box, PenMark } from './director.ts';
+import { drawGraphic, type Theme } from './smartdraw.ts';
 import { clamp01, inOut, lerp, outExpo } from './ease.ts';
 import { layWords, resetTracking, setText } from './text.ts';
 
@@ -61,20 +62,23 @@ function mark(g: C, m: PenMark, r: R, t: number, width: number) {
 }
 
 // ---------- titles ----------
+/** The template's colours and fonts for this call, or null for the paper desk's own. Set on entry, so nothing carries over. */
+let TH: Theme | null = null;
+const headFont = (g: C, size: number) => (TH ? font(g, TH.display, TH.weight, size, -10) : font(g, HEAD, 900, size, -20));
 function titleLine(g: C, l: TitleLine, x: number, y: number, size: number, t: number, o: { align: 'left' | 'center'; ink: string; hand?: boolean }) {
   const p = since(t, l.at, 0.4); if (p <= 0) return;
   const e = outExpo(p);
-  if (o.hand) font(g, HAND, 700, size); else font(g, HEAD, 900, size, -20);
+  if (o.hand) font(g, HAND, 700, size); else headFont(g, size);
   const w = g.measureText(l.text).width, x0 = o.align === 'center' ? x - w / 2 : x;
   if (l.mark != null) { // the highlighter, drawn under the words left to right
     const m = inOut(since(t, l.mark, 0.32));
-    if (m > 0) at(g, x0 - size * 0.1, y - size * 0.4, -0.008, 1, () => { g.fillStyle = MARK; rr(g, 0, o.ink === INK ? -size * 0.06 : -size * 0.46, (w + size * 0.2) * m, o.ink === INK ? size * 0.5 : size * 1.0, size * 0.06); g.fill(); });
+    if (m > 0) at(g, x0 - size * 0.1, y - size * 0.4, -0.008, 1, () => { g.fillStyle = TH?.accent ?? MARK; rr(g, 0, o.ink === INK ? -size * 0.06 : -size * 0.46, (w + size * 0.2) * m, o.ink === INK ? size * 0.5 : size * 1.0, size * 0.06); g.fill(); });
   }
   const onMark = l.mark != null && t >= l.mark + 0.1;
   g.save(); g.beginPath(); g.rect(x0 - size, y - size * 1.1, w + 2 * size, size * 1.42); g.clip(); // rises out of its own line
   g.globalAlpha *= clamp01(p * 3);
   const dy = (1 - e) * size * 0.95;
-  g.fillStyle = onMark ? INK : o.ink; g.fillText(l.text, x0, y + dy);
+  g.fillStyle = onMark ? TH?.on ?? INK : o.ink; g.fillText(l.text, x0, y + dy);
   const i = l.red ? l.text.indexOf(l.red) : -1;
   if (i >= 0) { g.fillStyle = o.ink === INK ? RED : '#FF5A43'; g.fillText(l.red!, x0 + g.measureText(l.text.slice(0, i)).width, y + dy); }
   g.restore();
@@ -83,7 +87,7 @@ function titleLine(g: C, l: TitleLine, x: number, y: number, size: number, t: nu
 }
 /** One size for the block, so its widest line fits. */
 function fitSize(g: C, lines: TitleLine[], size: number, maxW: number, hand?: boolean) {
-  if (hand) font(g, HAND, 700, size); else font(g, HEAD, 900, size, -20);
+  if (hand) font(g, HAND, 700, size); else headFont(g, size);
   const w = Math.max(...lines.map((l) => g.measureText(l.text).width)); resetTracking(g);
   return w > maxW ? (size * maxW) / w : size;
 }
@@ -202,10 +206,11 @@ function picture(g: C, s: NonNullable<Scene['picture']>, t: number, pics: Pics, 
 }
 
 /** What the scene puts behind the captions. speaker draws him over a rectangle (the photo on the desk). */
-export function drawSceneBase(g: C, W: number, H: number, s: Scene, t: number, start: number, pics: Pics, paper: () => void, speaker: (r: R) => void) {
-  paper();
-  const k = Math.min(W / 1080, H / 1920);
-  g.save(); g.translate((W - 1080 * k) / 2, (H - 1920 * k) / 2); g.scale(k, k);
+export function drawSceneBase(g: C, W: number, H: number, s: Scene, t: number, start: number, pics: Pics, paper: () => void, speaker: (r: R) => void, theme: Theme | null = null) {
+  TH = theme; paper();
+  // in wide and square shapes a graphic fills the height above the captions; the paper desk keeps its whole layout
+  const tall = H / W > 1.5 || !s.graphic, k = tall ? Math.min(W / 1080, H / 1920) : Math.min(W / 1080, (H * 0.8) / 1260);
+  g.save(); g.translate((W - 1080 * k) / 2, tall ? (H - 1920 * k) / 2 : H * 0.4 - 820 * k); g.scale(k, k);
   const title = () => {
     if (!s.title) return;
     const lines = s.title.lines, size = fitSize(g, lines, s.title.hand ? 128 : 112, 960, s.title.hand), y0 = s.desk ? 890 : 262;
@@ -227,12 +232,14 @@ export function drawSceneBase(g: C, W: number, H: number, s: Scene, t: number, s
   }
   if (s.phone) phone(g, s.phone, t, start, pics);
   if (s.notes) notes(g, s.notes, t);
+  if (s.graphic && theme) drawGraphic(g, theme, s.graphic, t, start);
   if (!s.picture && !s.desk) title();
   g.restore();
 }
 
 /** What goes over the speaker or a clip: the fade, titles, the tag and the comment box. */
-export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, start: number) {
+export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, start: number, theme: Theme | null = null) {
+  TH = theme;
   if (s.on === 'page') return;
   if (s.dim) { g.fillStyle = `rgba(0,0,0,${s.dim * outExpo(since(t, start, 0.3))})`; g.fillRect(0, 0, W, H); }
   const first = s.title ? Math.min(...s.title.lines.map((l) => l.at)) : undefined;
