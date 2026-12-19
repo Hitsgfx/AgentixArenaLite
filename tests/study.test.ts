@@ -105,3 +105,15 @@ test('an unknown effect in the private file drops that template instead of break
   try { assert.deepEqual((await loadPinterest()).map((x) => x.id), ['a']); } finally { globalThis.fetch = old; }
   assert.ok(FX.every((f) => isFx(f.id)));
 });
+
+test('a B-roll beat with no clip shows the speaker and stays a B-roll spot (drawing it without a clip crashed)', () => {
+  for (let s = 0; s < 8; s++) {
+    const e = edit({ card: 1, broll: 1 }, s);
+    assert.ok(!e.shots.some((x) => x.layout === 'broll'));
+    assert.ok(e.shots.every((x) => x.auto !== 'broll' || (x.layout === 'full' && x.hint?.pick)));
+  }
+  const spot = edit({ card: 1, broll: 1 }, 1).shots.find((x) => x.auto === 'broll')!;
+  const clip = { id: 'c1', mode: 'full' as const };
+  const e = buildEdit(SCRIPT, SCRIPT.at(-1)!.e + 0.3, packById('loud'), 1, { layouts: { card: 1, broll: 1 }, cutout: true, edits: { [spot.key]: { broll: clip } } });
+  assert.equal(e.shots.find((x) => x.key === spot.key)!.layout, 'broll');
+});

@@ -335,7 +335,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       query: cw.slice(0, 3).join(' ').toLowerCase(),
       prompt: `Cinematic B-roll for "${sentence(b, 12)}": ${cw.slice(0, 3).join(', ').toLowerCase()} — real-world shot, natural light, 35mm, shallow depth of field, slow push-in, no on-screen text`,
     };
-    if ((s.layout === 'full' || s.layout === 'punch') && s.outS - lastHint > 7 && s.outE - s.outS > 1.4) { lastHint = s.outS; s.hint.pick = true; }
+    if (s.layout === 'broll' || ((s.layout === 'full' || s.layout === 'punch') && s.outS - lastHint > 7 && s.outE - s.outS > 1.4)) { lastHint = s.outS; s.hint.pick = true; }
   });
 
   // Per-shot overrides from the Shots panel.
@@ -359,7 +359,6 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     }
     if (e.card && s.layout === 'card') s.card = e.card;
     if (e.broll) s.broll = e.broll;
-    if (s.layout === 'broll' && !s.broll) { s.layout = 'full'; }
     if (e.text != null && e.text.trim()) {
       const t = e.text.trim();
       const m = s.mg;
@@ -373,6 +372,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     }
     if (e.mg === null) { s.mg = undefined; s.behind = undefined; }
   });
+  // No clip yet, from a template's mix or the Shots panel: the speaker stays on screen.
+  for (const s of shots) if (s.layout === 'broll' && !s.broll) s.layout = 'full';
   const first = shots[0];
   if (first.mg?.kind === 'hook' && ed[first.key]?.layout === 'behind') first.mg.behind = first.behind;
   if (first.layout === 'behind' && first.mg?.kind === 'hook') { first.mg.behind = first.behind ?? first.mg.behind; }

@@ -126,7 +126,7 @@ test('every Clone layout template builds an edit', () => {
     const p = applyTemplate(proj(), t);
     const e = renderEdit(p, packById(p.packId), {});
     assert.ok(e.shots.length > 0, t.name);
-    const used = new Set(e.shots.map((s) => s.layout));
+    const used = new Set(e.shots.map((s) => s.auto)); // auto: a B-roll beat waits for a clip on 'full'
     assert.ok(Object.keys(t.look!.layouts!).some((l) => used.has(l as never)), `${t.name}: ${[...used]}`);
   }
 });
