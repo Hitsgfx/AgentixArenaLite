@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { allTemplates, categoryOf, groupTemplates, demoLayout, CATEGORIES, type Template } from '../../lib/templates';
+import { allTemplates, categoryOf, groupTemplates, demoLayout, CATEGORIES, type Template, type TemplateGroup } from '../../lib/templates';
 import { getDefault, removeMine, setDefault, VERDICTS, type Verdict } from '../../lib/taste';
 import { ASPECTS, type Aspect } from '../../lib/packs';
 import { MorphGroup } from '../../components/Morph';
@@ -29,6 +29,8 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const fits = (t: Template, s: Show) => (s === 'all' ? library || rated[t.id] !== 'drop' || picked?.id === t.id : s === 'works' ? !!t.look : s === 'off' ? !t.look : rated[t.id] === s);
   const from = all.filter((t) => cat === 'All' || categoryOf(t) === cat);
   const groups = groupTemplates(from.filter((t) => fits(t, show)), aspect);
+  /** Neighbours get different speakers, in a theme and between themes; a look keeps its own in both places. */
+  const whoOf = (g: TemplateGroup, i: number) => groups.indexOf(g) * 3 + i;
   const theme = groups.find((g) => g.key === open);
   const show1 = (key: string | null) => { setOpen(key); top.current?.scrollIntoView({ block: 'start' }); };
   const filters: { id: Show; name: string }[] = [{ id: 'all', name: 'All' }, { id: 'works', name: 'Ready to use' }, ...VERDICTS, { id: 'off', name: 'Not available yet' }];
@@ -45,12 +47,12 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const shapeOf = (t: Template): Aspect => (aspect !== 'all' && t.aspects.includes(aspect) ? aspect : t.aspects[0]);
   const prevOf = (t: Template) => t.previews[shapeOf(t)] ?? Object.values(t.previews)[0];
   /** Its still, or our own rendered demo. */
-  const art = (t: Template, k: string) => {
+  const art = (t: Template, k: string, who: number) => {
     const shape = shapeOf(t), prev = prevOf(t), { w, h } = ASPECTS[shape], px = 240 / Math.max(w, h);
     if (prev) return <img src={prev.still} alt="" loading="lazy" />;
-    return t.look && <canvas key={shape} ref={reg(k + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle, layout: demoLayout(t), palette: t.look.palette, fx: t.look.fx, motif: t.look.motif })} width={Math.round(w * px)} height={Math.round(h * px)} />;
+    return t.look && <canvas key={shape} ref={reg(k + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle, layout: demoLayout(t), palette: t.look.palette, fx: t.look.fx, motif: t.look.motif, who })} width={Math.round(w * px)} height={Math.round(h * px)} />;
   };
-  const card = (t: Template) => {
+  const card = (t: Template, who: number) => {
     const prev = prevOf(t);
     const { w, h } = ASPECTS[shapeOf(t)];
     const off = !t.look;
@@ -60,7 +62,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
           aria-pressed={library ? undefined : picked?.id === t.id} onClick={() => onPick(picked?.id === t.id ? null : t)}
           onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((x) => (x === t.id ? '' : x))}>
           <div className="tprev" style={{ aspectRatio: `${w} / ${h}` }}>
-            {art(t, 't-')}
+            {art(t, 't-', who)}
             {prev?.motion && hover === t.id && <video src={prev.motion} muted loop playsInline autoPlay preload="none" />}
             <span className="pbadge">{t.aspects.join(' · ')}</span>
           </div>
@@ -84,7 +86,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
       {theme ? (
         <section>
           <div className="lgroup"><button type="button" className="btn btn-g btn-sm" onClick={() => show1(null)}>← All themes</button><h2>{theme.group}</h2><span>{theme.category} · {theme.items.length}</span></div>
-          <div className="tgrid">{theme.items.map(card)}</div>
+          <div className="tgrid">{theme.items.map((t, i) => card(t, whoOf(theme, i)))}</div>
         </section>
       ) : CATEGORIES.map((c) => ({ name: c.name, list: groups.filter((g) => g.category === c.name) })).filter((c) => c.list.length > 0).map((c) => (
         <section key={c.name}>
@@ -92,7 +94,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
           <div className="thgrid">
             {c.list.map((g) => (
               <button key={g.key} type="button" className="theme" onClick={() => show1(g.key)}>
-                <div className="theme-p">{g.items.slice(0, 3).map((t) => <div key={t.id} className="tprev">{art(t, 'g-')}</div>)}</div>
+                <div className="theme-p">{g.items.slice(0, 3).map((t, i) => <div key={t.id} className="tprev">{art(t, 'g-', whoOf(g, i))}</div>)}</div>
                 <b>{g.group}</b><span>{g.items.length} {g.items.length === 1 ? 'look' : 'looks'}</span>
               </button>
             ))}

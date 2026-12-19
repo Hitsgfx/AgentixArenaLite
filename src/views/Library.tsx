@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FONT_LOADS, packById, type CaptionStyleId, type LayoutKind } from '../lib/packs';
-import { renderDemo } from '../lib/render';
+import { playDemoSpeakers, renderDemo } from '../lib/render';
 import { withPalette, type Palette } from '../lib/basebg';
 import type { FxId } from '../lib/fx';
 import type { MotifId } from '../lib/looks';
@@ -14,7 +14,7 @@ import type { LibRowLike } from '../lib/libuse';
 import type { Template } from '../lib/templates';
 import Gallery from './start/Gallery';
 
-type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; layout?: LayoutKind; palette?: Palette; fx?: FxId[]; motif?: MotifId };
+type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; layout?: LayoutKind; palette?: Palette; fx?: FxId[]; motif?: MotifId; /** Which speaker (outfit) it shows. */ who?: number };
 
 const demoPackOf = (d: Demo) => { const p = withPalette(packById(d.packId), d.palette); return d.motif ? { ...p, motif: d.motif } : p; };
 
@@ -27,6 +27,7 @@ export function useDemoLoop() {
     Promise.all(FONT_LOADS.map((f) => document.fonts.load(f))).catch(() => {});
     io.current = new IntersectionObserver((es) => es.forEach((e) => { const k = (e.target as HTMLElement).dataset.k!; if (e.isIntersecting) visible.current.add(k); else visible.current.delete(k); }));
     demos.current.forEach((d) => io.current!.observe(d.el));
+    playDemoSpeakers(true);
     let raf = 0, last = 0;
     const t0 = performance.now();
     const loop = (now: number) => {
@@ -38,11 +39,11 @@ export function useDemoLoop() {
       demos.current.forEach((d, k) => {
         i++;
         if (!visible.current.has(k)) return;
-        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, demoPackOf(d), t + i * 0.37, d.cap, false, d.layout, d.fx);
+        renderDemo(d.el.getContext('2d')!, d.el.width, d.el.height, demoPackOf(d), t + i * 0.37, d.cap, false, d.layout, d.fx, d.who);
       });
     };
     raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); io.current?.disconnect(); };
+    return () => { playDemoSpeakers(false); cancelAnimationFrame(raf); io.current?.disconnect(); };
   }, []);
   return (k: string, d: Omit<Demo, 'el'>) => (el: HTMLCanvasElement | null) => {
     if (!el) { demos.current.delete(k); return; }

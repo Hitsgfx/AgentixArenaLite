@@ -998,9 +998,28 @@ function mgIndex(edit: Edit, si: number) {
 }
 
 let demoSpk: HTMLCanvasElement | null = null;
+/** The previews' speakers: small silent loops, one outfit each (private, git-ignored). Without them a demo shows a silhouette. */
+type DemoSpeaker = { src: string; face: Face; v?: HTMLVideoElement; used: number };
+let demoCast: DemoSpeaker[] = [];
+let demoUsers = 0; // the New video window can sit over the Library, both showing demos
+export function playDemoSpeakers(on: boolean) {
+  if (on && !demoCast.length) void fetch('/local/demo/cast.json').then((r) => r.json()).then((c: DemoSpeaker[]) => { demoCast = c; }).catch(() => {});
+  demoUsers += on ? 1 : -1;
+  if (demoUsers <= 0) demoCast.forEach((s) => s.v?.pause());
+}
+/** Only the speakers on screen play: one not drawn for a second is paused. */
+function demoSpeaker(who: number): DemoSpeaker | null {
+  const now = performance.now(), s = demoCast[who % Math.max(1, demoCast.length)];
+  for (const x of demoCast) if (x.v && !x.v.paused && now - x.used > 1000) x.v.pause();
+  if (!s) return null;
+  if (!s.v) { s.v = document.createElement('video'); s.v.muted = s.v.loop = s.v.playsInline = true; s.v.src = s.src; }
+  s.used = now;
+  if (s.v.paused) s.v.play().catch(() => {});
+  return s.v.readyState >= 2 && s.v.videoWidth ? s : null;
+}
 const demoWords = (pack: Pack) => ['Here’s', 'how', 'to', 'grow', pack.subject.toLowerCase(), 'fast'];
 /** layout (R32): both demo shots use it in place of the group's signature layouts (the gallery's card templates). */
-export function renderDemo(ctx: CanvasRenderingContext2D, W: number, H: number, pack: Pack, t: number, capStyle?: CaptionStyleId, onlyCaption = false, layout?: LayoutKind, fx?: readonly FxId[]) {
+export function renderDemo(ctx: CanvasRenderingContext2D, W: number, H: number, pack: Pack, t: number, capStyle?: CaptionStyleId, onlyCaption = false, layout?: LayoutKind, fx?: readonly FxId[], who = 0) {
   const ws = demoWords(pack).map((w, i) => ({ w, s: 0.25 + i * 0.32, e: 0.25 + i * 0.32 + 0.28 }));
   const base = { text: '', kw: pack.subject, auto: 'full' as const };
   // Each style group shows its own signature layouts (no cut-out in demos, so skip the ones that need it).
@@ -1028,5 +1047,6 @@ export function renderDemo(ctx: CanvasRenderingContext2D, W: number, H: number, 
     g.fillStyle = '#5d524b'; g.beginPath(); g.ellipse(240, 470, 150, 170, 0, Math.PI, 0); g.fill();
     demoSpk = c;
   }
-  renderFrame(ctx, W, H, { img: demoSpk, w: 480, h: 480 }, fake, pack, { face: { x: 0.5, y: 0.4 }, captions: true, capStyle: capStyle ?? pack.capStyle, t: t % 6, frameIdx: Math.floor(t * 30), fx });
+  const live = demoSpeaker(who);
+  renderFrame(ctx, W, H, live ? { img: live.v!, w: live.v!.videoWidth, h: live.v!.videoHeight } : { img: demoSpk, w: 480, h: 480 }, fake, pack, { face: live ? live.face : { x: 0.5, y: 0.4 }, captions: true, capStyle: capStyle ?? pack.capStyle, t: t % 6, frameIdx: Math.floor(t * 30), fx });
 }
