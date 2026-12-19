@@ -122,7 +122,7 @@ export interface LookMix { layouts: Partial<Record<LayoutKind, number>>; cutout:
 /** Layouts that can hold a drawn graphic beside the speaker. The others keep their graphics on a full page. */
 const SHARES = new Set<LayoutKind>(['split', 'stacked', 'circle', 'arch', 'polaroid', 'frame', 'page', 'phone', 'compare', 'band']);
 /** Half a screen is too small for a long list or a mind map. */
-const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.kind !== 'hub' && g.items.length <= (g.kind === 'checks' ? 3 : 4) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
+const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.items.length <= (g.kind === 'steps' ? 4 : 3) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
 /**
  * A smart plan in the look's layouts: a speaker scene with a title becomes that layout, drawn exactly as the look draws it; a graphic shares the
  * frame with him where the layout has room. The opening, the comment box and the phone keep their own scenes. Picked live, so another template

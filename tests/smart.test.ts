@@ -105,3 +105,8 @@ test('what the AI #659 video taught: half phrases, orders to imagine, lead-ins a
   const row = (name: string) => ({ id: name, name, folder_path: '', tab: 'broll' }) as any, rows = ['camera-inspecting-metal-component-1080p.mp4', 'ecommerce-online-shopping-adding-to-cart-on-phone-clip-d.mp4'].map(row);
   for (const x of ['Cameras and AI inspect the plants as they grow', 'a company whose machines usually fetch online shopping orders']) assert.equal(exactClip(x.split(' '), rows, new Set()), null);
 });
+test('a title never runs past three lines, and keeps its words by using longer lines first', () => {
+  for (const x of ["Things you didn't know you can do with Claude today. " + OPEN, 'Now what career do you really want to pick in 2030?', 'When people list the job safest from AI, farming always makes the top three.'])
+    for (const s of plan(x).scenes) assert.ok((s.title?.lines.length ?? 0) <= 3, JSON.stringify(s.title));
+  assert.match(plan("Things you didn't know you can do with Claude today. " + OPEN).scenes[0].title!.lines.map((l) => l.text).join(' '), /CLAUDE/);
+});

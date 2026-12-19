@@ -16,6 +16,8 @@ const INK = '#141414', RED = '#E8432E', MARK = '#FFD84A', HAND = 'Caveat', HEAD 
 const NOTE = { yellow: '#FFE066', pink: '#FF9FC2', blue: '#95D9FF' };
 /** Captions sit on one line through the whole plan. */
 export const PLAN_CAP_Y = 0.83;
+/** Upright video: higher, so the app's own buttons and text (about the bottom fifth) never cover them. */
+export const TALL_CAP_Y = 0.79;
 
 const since = (t: number, at: number | undefined, d: number) => (at == null ? 0 : clamp01((t - at) / d));
 const rr = (g: C, x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
@@ -74,11 +76,12 @@ function titleLine(g: C, l: TitleLine, x: number, y: number, size: number, t: nu
     const m = inOut(since(t, l.mark, 0.32));
     if (m > 0) at(g, x0 - size * 0.1, y - size * 0.4, -0.008, 1, () => { g.fillStyle = TH?.accent ?? MARK; rr(g, 0, o.ink === INK ? -size * 0.06 : -size * 0.46, (w + size * 0.2) * m, o.ink === INK ? size * 0.5 : size * 1.0, size * 0.06); g.fill(); });
   }
-  const onMark = l.mark != null && t >= l.mark + 0.18;
   g.save(); g.beginPath(); g.rect(x0 - size, y - size * 1.1, w + 2 * size, size * 1.42); g.clip(); // rises out of its own line
   g.globalAlpha *= clamp01(p * 3);
   const dy = (1 - e) * size * 0.95;
-  g.fillStyle = onMark ? TH?.on ?? INK : o.ink; g.fillText(l.text, x0, y + dy);
+  g.fillStyle = o.ink; g.fillText(l.text, x0, y + dy);
+  const swept = l.mark != null ? inOut(since(t, l.mark, 0.32)) : 0; // the ink changes only where the highlighter has already been
+  if (swept > 0) { g.save(); g.beginPath(); g.rect(x0 - size * 0.1, y - size * 1.1, (w + size * 0.2) * swept, size * 1.42); g.clip(); g.fillStyle = TH?.on ?? INK; g.fillText(l.text, x0, y + dy); g.restore(); }
   const i = l.red ? l.text.indexOf(l.red) : -1;
   if (i >= 0) { g.fillStyle = o.ink === INK ? RED : '#FF5A43'; g.fillText(l.red!, x0 + g.measureText(l.text.slice(0, i)).width, y + dy); }
   g.restore();
@@ -232,7 +235,7 @@ export function drawSceneBase(g: C, W: number, H: number, s: Scene, t: number, s
   }
   if (s.phone) phone(g, s.phone, t, start, pics);
   if (s.notes) notes(g, s.notes, t);
-  if (s.graphic && theme) drawGraphic(g, theme, s.graphic, t, start);
+  if (s.graphic && theme) drawGraphic(g, theme, s.graphic, t, start, H / W > 1.5);
   if (!s.picture && !s.desk) title();
   g.restore();
 }
@@ -252,7 +255,7 @@ export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, s
   const wide = W > H, k = wide ? (H / 1080) * 0.74 : Math.min(W / 1080, H / 1920);
   g.save(); g.translate((W - 1080 * k) / 2, wide ? H * 0.735 - 1440 * k : (H - 1920 * k) / 2); g.scale(k, k);
   if (s.title) {
-    const mid = s.title.pos === 'middle', lines = s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16), last = 1440;
+    const mid = s.title.pos === 'middle', lines = s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16), last = H / W > 1.5 ? 1404 : 1440;
     lines.forEach((l, i) => titleLine(g, l, mid ? 540 : 70, last - (lines.length - 1 - i) * gap, size, t, { align: mid ? 'center' : 'left', ink: '#FFF' }));
   }
   if (s.tag) {

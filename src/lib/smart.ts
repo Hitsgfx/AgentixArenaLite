@@ -91,10 +91,10 @@ const iconOf = (ws: Tok[]): string | undefined => {
 };
 const cue = (ws: Tok[]): Cue => { const icon = iconOf(ws); return { text: cap(say(ws)), at: ws[0].s, ...(icon && { icon }) }; };
 
-/** Title lines of up to 16 letters, each on its first word; the longest strong word's line gets the highlighter. */
+/** Title lines of about 16 letters, each on its first word; the longest strong word's line gets the highlighter. */
 function lines(ws: Tok[], max: number): TitleLine[] {
-  const out: Tok[][] = [];
-  for (const w of ws) { const l = out.at(-1); if (l && (up(l) + ' ' + up([w])).length <= 16) l.push(w); else out.push([w]); }
+  let out: Tok[][] = []; // longer lines before a lost word: 16 letters a line, up to 24 when the title would not fit
+  for (let wide = 16; wide <= 24; wide += 2) { out = []; for (const w of ws) { const l = out.at(-1); if (l && (up(l) + ' ' + up([w])).length <= wide) l.push(w); else out.push([w]); } if (out.length <= max) break; }
   const ls: TitleLine[] = out.slice(0, max).map((l) => ({ text: up(l), at: l[0].s })), best = ws.filter(strong).sort((a, b) => b.t.length - a.t.length)[0], k = best ? out.slice(0, max).findIndex((l) => l.includes(best)) : -1;
   if (k >= 0) ls[k].mark = best.e;
   return ls;
@@ -304,7 +304,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
   const plain = (ws: Tok[], hook: boolean) => {
     const g0 = gist(ws, 4), cm = ws.findIndex((x) => /[,;:]/.test(x.p)), g1 = g0.length < 2 && cm >= 0 ? gist(ws.slice(cm + 1), 4) : [], g = g1.length > 1 ? g1 : g0, part = ws.findIndex((x, i) => SERIES.test(x.low) && (/^\d+$/.test(ws[i + 1]?.low ?? '') || (/^(one|two|three|four|five)$/.test(ws[i + 1]?.low ?? '') && !!ws[i + 1].p)));
     const tag = part >= 0 ? { tag: { text: cap(say(ws.slice(part, part + 2))), at: ws[part].s } } : {};
-    if (hook || tag.tag) { const body = part > 0 ? ws.slice(0, part) : part === 0 ? [] : ws, lead = say(body).toLowerCase().match(/^did you know,?( if| that)?( there's an? \w+ where)?( you can)?/)?.[0].split(' ').length ?? 0, stop = body.findIndex((x, i) => i >= lead + 3 && /[,.?!:;]/.test(x.p)), l = lines(body.length - lead > 1 ? body.slice(lead, Math.min(lead + 10, stop < 0 ? Infinity : stop + 1)) : body.slice(lead > 3 ? 3 : 0), 4); return add(ws[0], { on: 'face', zoom: hook ? 1 : zoom(), ...(l.length && { title: { lines: l } }), ...tag }); }
+    if (hook || tag.tag) { const body = part > 0 ? ws.slice(0, part) : part === 0 ? [] : ws, lead = say(body).toLowerCase().match(/^did you know,?( if| that)?( there's an? \w+ where)?( you can)?/)?.[0].split(' ').length ?? 0, stop = body.findIndex((x, i) => i >= lead + 3 && /[,.?!:;]/.test(x.p)), l = lines(body.length - lead > 1 ? body.slice(lead, Math.min(lead + 10, stop < 0 ? Infinity : stop + 1)) : body.slice(lead > 3 ? 3 : 0), 3); return add(ws[0], { on: 'face', zoom: hook ? 1 : zoom(), ...(l.length && { title: { lines: l } }), ...tag }); }
     const line = ws.map((x) => x.low).join(' '), tone = BAD.test(line) ? 'bad' as const : GOOD.test(line) ? 'good' as const : undefined;
     const told = /^(picture|imagine)$/.test(ws[0].low) && !mockFor(say(ws.slice(1)));
     if ((tone || told) && ws.at(-1)!.e - ws[0].s > 1.2) { const x = type(ws, tone); if (x) return add(ws[0], x); }
@@ -324,7 +324,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
     const q = ws.at(-1)!.p === '?' ? ws.slice(ws.findIndex((x) => !/^(now|so|but|and|then)$/.test(x.low))) : [], best = q.length > 2 && q.length <= 9 ? q : g.length ? whole(ws, punch(ws, g)) : [];
     // two plain speaker shots in a row would stall: the second line goes up as big type
     const big = scenes.length > 1 && scenes.at(-1)!.on === 'face' && ws.at(-1)!.e - ws[0].s > 1.4 && ws.filter(strong).length > 1 ? type(ws) : null; if (big) return add(ws[0], big);
-    add(ws[0], { on: 'face', zoom: zoom(), ...(best.length && { title: { pos: 'middle', lines: lines(best, best === q ? 4 : 3) } }) });
+    add(ws[0], { on: 'face', zoom: zoom(), ...(best.length && { title: { pos: 'middle', lines: lines(best, 3) } }) });
   };
   const points = sents.filter((x) => ORDINAL.test(x[0]?.low ?? '') && x.length > 3).map((x) => ({ x, text: cap(say(name(gist(x.slice(1).filter((y, i) => i > 1 || !/^(i|we|you|just|then)$/.test(y.low)), 5), 5, true))) }));
   sents.filter((s) => s.length).forEach((w, n) => {
