@@ -558,16 +558,21 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .tgal details:not([open]) summary::before { content: '▸'; }
 .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 10px; }
 .tcard { display: flex; flex-direction: column; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; color: var(--ink); transition: border-color .15s; }
-.tcard:hover:not(:disabled) { border-color: var(--line2); }
+.tcard:hover { border-color: var(--line2); }
+.tpick { display: block; width: 100%; text-align: left; padding: 0; }
+.tpick:disabled { opacity: 1; }
+.tcard .rate { margin: auto 8px 0; padding-top: 3px; }
+.tcard .rate button { height: 26px; padding: 0; font-size: 11.5px; }
+.tdel { margin: 8px 8px 0; }
 .tcard.on { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
-.tcard.off { opacity: .45; cursor: not-allowed; }
+.tcard.off .tpick, .tcard.off .tnote { opacity: .45; }
 .tprev { position: relative; background: #000; display: grid; place-items: center; overflow: hidden; }
 .tprev img, .tprev canvas, .tprev video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tprev video { position: absolute; inset: 0; }
 .tprev .pbadge { left: 6px; bottom: 6px; font-size: 10px; z-index: 1; }
 .tname { font-weight: 700; font-size: 13px; padding: 8px 10px 2px; }
 .tnote { font-size: 11.5px; color: var(--mute); line-height: 1.4; padding: 2px 10px 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.tcard > :last-child { padding-bottom: 10px; }
+.tcard::after { content: ''; height: 10px; flex: none; }
 .tgal .lgroup { margin: 0; } .tgal .lgroup h2 { font-size: 17px; }
 
 /* ---------- AI edit setup (Step 3, Part 4) ---------- */

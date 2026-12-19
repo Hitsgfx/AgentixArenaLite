@@ -3,6 +3,7 @@ import Create, { type Stage } from './views/Create';
 import Projects from './views/Projects';
 import Library from './views/Library';
 import StartDialog, { type StartPick } from './views/start/StartDialog';
+import type { Template } from './lib/templates';
 import { listProjects } from './lib/db';
 import { currentUser, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, type Tab, type MoreSub } from './lib/route';
@@ -38,6 +39,7 @@ export default function App() {
   const closeRef = useRef<((ids: string[]) => Promise<void>) | null>(null); // R42: Projects closes the editor's project before trashing/deleting it
   const [stage, setStage] = useState<Stage>('drop');
   const [starting, setStarting] = useState(false);
+  const [startTpl, setStartTpl] = useState<Template | null>(null); // Library → a template: the start dialog opens with it picked
   const [startSignal, setStartSignal] = useState<(StartPick & { n: number }) | undefined>();
   const active = useActive(); // queued + running renders
   const exporting = active > 0;
@@ -64,9 +66,10 @@ export default function App() {
     const to = stageTab(s, route.tab); if (to) go(to);
     if (readyNotice(prev, s, route.tab)) toast('Your video is ready — Open editor', { label: 'Open editor', run: () => go('editor') });
   };
-  const newVideo = () => {
+  const newVideo = (t: Template | null = null) => {
     if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
     if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return;
+    setStartTpl(t);
     setStarting(true);
   };
   const start = (s: StartPick) => { setStartSignal((x) => ({ ...s, n: (x?.n ?? 0) + 1 })); go('projects'); };
@@ -133,7 +136,7 @@ export default function App() {
           <span>{user?.name}</span>
           <button className="btn btn-g btn-sm" onClick={logout}>Sign out</button>
         </div>
-        <button className="btn btn-o btn-sm" onClick={newVideo}>{Icon.plus}New video</button>
+        <button className="btn btn-o btn-sm" onClick={() => newVideo()}>{Icon.plus}New video</button>
       </header>
       {exporting && <div className="render-banner" role="status">{RENDER_NOTICE}</div>}
       <main className="main" inert={!user}>
@@ -146,23 +149,23 @@ export default function App() {
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
-                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => setStarting(true)} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => { setStartTpl(null); setStarting(true); }} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={newVideo} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
+            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={() => newVideo()} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>
                 <button className="btn btn-o" onClick={() => go('projects')}>Go to Projects</button>
               </div>
             )}
-            {tab === 'library' && <Library key={user?.name ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }}
+            {tab === 'library' && <Library key={user?.name ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} onUseTemplate={newVideo} toast={toast}
               stage={stage} exporting={exporting} pick={pick} onUseAsset={(row, blob, shot) => { setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row, blob, shot })); if (pick) go('editor'); }} />}
             {tab === 'renders' && <Renders />}
             {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}
           </>
         )}
       </main>
-      {starting && <StartDialog onConfirm={start} onClose={() => setStarting(false)} />}
+      {starting && <StartDialog initial={startTpl} toast={toast} onConfirm={start} onClose={() => setStarting(false)} />}
       {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>

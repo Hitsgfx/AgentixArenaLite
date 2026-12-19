@@ -15,6 +15,8 @@ import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
 import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
+import { autoTemplate, loadRatings, saveMine, templateOf } from '../lib/taste';
+import Rate from '../components/Rate';
 import Gallery from './start/Gallery';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
@@ -51,7 +53,7 @@ import AiSetup from './start/AiSetup';
 import { MorphGroup, openFrom } from '../components/Morph';
 
 /** I4: the start dialog's Gallery as a picker for the open project (its own shape only, so the aspect never changes). */
-function TemplatePicker({ aspect, onPick, onClose }: { aspect: Aspect; onPick: (t: Template) => void; onClose: () => void }) {
+function TemplatePicker({ aspect, onPick, onClose, toast }: { aspect: Aspect; onPick: (t: Template) => void; onClose: () => void; toast: (m: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (ref.current) openFrom(ref.current); }, []);
   return (
@@ -61,7 +63,7 @@ function TemplatePicker({ aspect, onPick, onClose }: { aspect: Aspect; onPick: (
         <button className="btn btn-g btn-sm" onClick={() => ref.current?.close()}>Cancel</button>
       </div>
       <p className="note">Restyles this video in place: your cuts and timeline stay.</p>
-      <Gallery aspect={aspect} picked={null} onPick={(t) => { if (t) { onPick(t); ref.current?.close(); } }} />
+      <Gallery aspect={aspect} picked={null} onPick={(t) => { if (t) { onPick(t); ref.current?.close(); } }} toast={toast} />
     </dialog>
   );
 }
@@ -288,9 +290,13 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         capStyle: capChoice as CaptionStyleId | 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
-      const p = template ? applyTemplate(made, template) : made; // before the setup, so the first edit already uses it
+      // Auto: a look that fits the script, weighed by what the user kept and dropped
+      const found = !template && packChoice === 'auto' ? autoTemplate(text, await allTemplates(), await loadRatings(), made.aspect, made.seed) : null;
+      const use = template ?? found;
+      const p = use ? applyTemplate(made, use) : made; // before the setup, so the first edit already uses it
+      if (found && capChoice !== 'auto') p.capStyle = made.capStyle; // the user's own default captions beat Auto's
       step('design', { status: 'done', p: 1 });
-      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}` }); // saved only on "Edit with AI"
+      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}${found ? ` · Auto picked: ${found.name}` : ''}` }); // saved only on "Edit with AI"
       setStage('setup');
     } catch (e: any) {
       setError(e?.message ?? String(e));
@@ -623,6 +629,18 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
+  const saveTpl = async () => {
+    if (!project) return;
+    const name = window.prompt('Name this template', project.name)?.trim();
+    if (!name) return;
+    try {
+      const t = templateOf(project, name, 'mine-' + crypto.randomUUID());
+      await saveMine(t);
+      upd({ templateId: t.id });
+      toast(`Saved "${name}" to Library → All templates. Auto can pick it now.`);
+    } catch { toast("Couldn't save the template in this browser. Free some space and try again."); }
+  };
+
   // ---------- AI edit setup ----------
   const openRerun = () => {
     if (!project) return;
@@ -938,8 +956,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <div className="note"><b>{project.templateId ? tplName ?? 'Template' : 'None'}</b> · {layoutWords(project.layoutMix)}{project.noZoom ? ' · no zoom' : ''}</div>
             <button className="btn btn-g btn-sm" style={{ marginTop: 8 }} disabled={!hasWeights(project.layoutMix) && !project.noZoom} onClick={() => upd({ layoutMix: undefined, noZoom: undefined })}
               title="Back to the style group's own layouts, with zoom">Reset layouts</button>
+            <button className="btn btn-g btn-sm" style={{ marginTop: 8, marginLeft: 8 }} onClick={saveTpl} title="Keeps this look for other videos: style, captions, text, colours and sound">Save as template</button>
+            {project.templateId && tplName && <div style={{ marginTop: 10 }}><Rate id={project.templateId} name={tplName} onError={toast} /></div>}
           </div>
-          {tplOpen && <TemplatePicker aspect={project.aspect} onPick={(t) => upd((p) => applyTemplate(p, t))} onClose={() => setTplOpen(false)} />}
+          {tplOpen && <TemplatePicker aspect={project.aspect} onPick={(t) => upd((p) => applyTemplate(p, t))} onClose={() => setTplOpen(false)} toast={toast} />}
           <details className="sgroup" open>
             <summary>Look</summary>
           <div className="card">

@@ -1,8 +1,11 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.9.0-reboot.3';
+export const VERSION = '0.9.0-reboot.4';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Library → All templates: every look in one place, Pinterest included',
+  'Auto learns: Keep, Maybe or Drop a look, or save an edit as your own template',
+  'One admin login',
   'Multi-track timeline with keyframes, cuts, drag and undo',
   'Subtitles: import and export SRT/VTT, plus creative subtitles',
   'Auto B-roll from the team Drive, and a music panel',

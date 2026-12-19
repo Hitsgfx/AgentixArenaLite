@@ -10,6 +10,8 @@ import StockTab from './library/StockTab';
 import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
 import { loadIndex, cachedIndex, type DriveState } from '../lib/drive';
 import type { LibRowLike } from '../lib/libuse';
+import type { Template } from '../lib/templates';
+import Gallery from './start/Gallery';
 
 type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean; layout?: LayoutKind };
 
@@ -47,11 +49,11 @@ export function useDemoLoop() {
   };
 }
 
-interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
+interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void; onUseTemplate: (t: Template) => void; toast: (m: string) => void; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
 
-export default function Library({ current, currentCap, onPick, onPickCap, onUse, stage, exporting, pick, onUseAsset }: Props) {
+export default function Library({ current, currentCap, onPick, onPickCap, onUse, onUseTemplate, toast, stage, exporting, pick, onUseAsset }: Props) {
   const reg = useDemoLoop();
-  const [tab, setTab] = useState<'presets' | 'captions' | 'stock' | LibTab>(pick ? 'broll' : 'presets');
+  const [tab, setTab] = useState<'looks' | 'presets' | 'captions' | 'stock' | LibTab>(pick ? 'broll' : 'looks');
   const [idx, setIdx] = useState<{ state: DriveState; rows: LibRow[]; loading: boolean }>({ state: 'disconnected', rows: [], loading: true });
   useEffect(() => { let dead = false; cachedIndex().then((c) => { if (c && !dead) setIdx((x) => (x.loading ? { state: 'ok', rows: c, loading: true } : x)); }); loadIndex().then((r) => { if (!dead) setIdx({ ...r, loading: false }); }).catch(() => { if (!dead) setIdx({ state: 'error', rows: [], loading: false }); }); return () => { dead = true; }; }, []);
   const [cat, setCat] = useState<'all' | GroupId>('all');
@@ -63,13 +65,19 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
         <h1 className="h1">Library</h1>
         <DeviceNote />
       </div>
-      <p className="lede">Ready-made looks by subject, and caption templates you can mix with any of them.</p>
-      <MorphGroup className="seg" style={{ maxWidth: 360, marginBottom: 22 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
-        options={[{ id: 'presets', label: `Presets · ${PACKS.length}` }, { id: 'captions', label: `Captions · ${CAPTION_STYLES.length}` }]} />
+      <p className="lede">Every template, ready-made looks by subject, and captions you can mix with any of them.</p>
+      <MorphGroup className="seg" style={{ maxWidth: 460, marginBottom: 22 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
+        options={[{ id: 'looks', label: 'All templates' }, { id: 'presets', label: `Presets · ${PACKS.length}` }, { id: 'captions', label: `Captions · ${CAPTION_STYLES.length}` }]} />
       <MorphGroup className="cats" role="tablist" aria-label="Team library" style={{ marginBottom: 18 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
         options={[...LIB_TABS.map((t) => ({ id: t.id, label: t.name })), { id: 'stock', label: 'Stock' }]} />
 
-      {tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />
+      {tab === 'looks' ? (
+        <>
+          <p className="note">Click a template to start a video with it. Keep, Maybe and Drop teach Auto: it picks kept looks more often and never picks dropped ones.</p>
+          <Gallery library aspect="all" picked={null} onPick={(t) => t && onUseTemplate(t)} toast={toast} />
+        </>
+      )
+      : tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />
       : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} exporting={exporting} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
       : tab === 'presets' ? (
         <>
@@ -77,7 +85,7 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
             <div className="auto-ic"><Icon name="wand" size={30} /></div>
             <div className="lauto-t">
               <b>Auto {current === 'auto' && <span className="tag-on">Default</span>}</b>
-              <div>Reads what you say and picks the closest preset from all {PACKS.length}.</div>
+              <div>Reads what you say and picks the closest preset or template. It learns from what you Keep and Drop.</div>
             </div>
             <div className="grid2">
               <button className="btn btn-g btn-sm" onClick={() => onPick('auto')}>Set default</button>

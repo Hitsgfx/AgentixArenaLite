@@ -2,7 +2,7 @@
 export type LibTab = 'broll' | 'music' | 'sfx' | 'backgrounds' | 'lower' | 'templates';
 export const LIB_TABS: { id: LibTab; name: string }[] = [
   { id: 'broll', name: 'B-roll' }, { id: 'music', name: 'Music' }, { id: 'sfx', name: 'SFX' },
-  { id: 'backgrounds', name: 'Backgrounds' }, { id: 'lower', name: 'Lower thirds' }, { id: 'templates', name: 'Templates' },
+  { id: 'backgrounds', name: 'Backgrounds' }, { id: 'lower', name: 'Lower thirds' }, { id: 'templates', name: 'Template files' },
 ];
 export const INDEX_COLUMNS: readonly string[] = [
   'id', 'name', 'tab', 'folder_path', 'mime', 'size', 'duration_s', 'width', 'height', 'orientation',

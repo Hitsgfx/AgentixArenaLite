@@ -8,23 +8,28 @@ import { PACKS } from './packs.ts';
 import { GROUPS } from './looks.ts';
 import { loadOldStyles, FAMILY_GROUPS, type OldStyle } from './oldstyles.ts';
 import { loadPinterest } from './pinterest.ts';
+import { loadMine } from './taste.ts';
 import { CARD_LAYOUTS, type CardLayout } from './layouts.ts';
 import { LAYOUT_NAMES } from './timeline.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
-export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean }
+export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean;
+  /** Only in the user's own saved templates. */
+  textProps?: Project['textProps']; sound?: Project['sound']; canvas?: Project['canvas'] }
 
 export interface Template {
   id: string;
   name: string;
   group: string;
-  family: 'reboot' | 'arena' | 'clone' | 'pinterest';
+  family: 'reboot' | 'arena' | 'clone' | 'pinterest' | 'mine';
   aspects: Aspect[];
   /** null = the engine can't draw it yet: shown greyed out, "Not available yet". */
   look: TemplateLook | null;
   /** Missing still = the gallery draws the look with renderDemo. */
   previews: Partial<Record<Aspect, { still: string; motion?: string }>>;
   note?: string;
+  /** The pack whose subject the saved edit's script was about, for Auto. */
+  topic?: string;
 }
 
 const ALL_ASPECTS: Aspect[] = ['9:16', '4:5', '16:9', '1:1'];
@@ -70,8 +75,8 @@ function fromOld(o: OldStyle): Template {
 }
 
 export async function allTemplates(): Promise<Template[]> {
-  const [old, pin] = await Promise.all([loadOldStyles(), loadPinterest()]);
-  return [...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES, ...old.map(fromOld), ...pin];
+  const [mine, old, pin] = await Promise.all([loadMine(), loadOldStyles(), loadPinterest()]);
+  return [...mine, ...rebootTemplates(), ...CLONE_LAYOUT_TEMPLATES, ...old.map(fromOld), ...pin];
 }
 
 /** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.
@@ -81,7 +86,8 @@ export function applyTemplate(p: Project, t: Template): Project {
   if (!l) return p;
   return {
     ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
-    layoutMix: l.layouts, noZoom: l.noZoom || undefined, ...(l.motion && { motion: l.motion }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
+    layoutMix: l.layouts, noZoom: l.noZoom || undefined, ...(l.motion && { motion: l.motion }),
+    ...(l.textProps && { textProps: l.textProps }), ...(l.sound && { sound: l.sound }), ...(l.canvas && { canvas: l.canvas }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }
 
@@ -91,9 +97,10 @@ export function layoutWords(mix: Partial<Record<LayoutKind, number>> | undefined
   return ks.length ? ks.join(', ') : "The preset's own layouts";
 }
 
-/** Templates showing in one shape tab, in first-seen group order. */
+/** Templates showing in one shape tab, in first-seen group order; ones that work come first, in a group and between groups. */
 export function groupTemplates(ts: Template[], aspect: Aspect | 'all'): { group: string; items: Template[] }[] {
   const out = new Map<string, Template[]>();
   for (const t of ts) if (aspect === 'all' || t.aspects.includes(aspect)) out.set(t.group, [...(out.get(t.group) ?? []), t]);
-  return [...out].map(([group, items]) => ({ group, items }));
+  const works = (t: Template) => (t.look ? 0 : 1);
+  return [...out].map(([group, items]) => ({ group, items: items.sort((a, b) => works(a) - works(b)) })).sort((a, b) => works(a.items[0]) - works(b.items[0]));
 }

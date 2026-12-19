@@ -8,7 +8,7 @@ const rows = (...os: Record<string, string>[]) => rowsFromCsv([H, ...os.map(line
 
 test('columns and tabs', () => {
   assert.equal(INDEX_COLUMNS.length, 19);
-  assert.deepEqual(LIB_TABS.map((t) => t.name), ['B-roll', 'Music', 'SFX', 'Backgrounds', 'Lower thirds', 'Templates']);
+  assert.deepEqual(LIB_TABS.map((t) => t.name), ['B-roll', 'Music', 'SFX', 'Backgrounds', 'Lower thirds', 'Template files']);
 });
 test('parseCsv: quotes, escapes, CRLF, newline in quotes', () => {
   assert.deepEqual(parseCsv('a,"b,c","d ""q"""\r\n1,"x\ny",3'), [['a', 'b,c', 'd "q"'], ['1', 'x\ny', '3']]);

@@ -9,13 +9,13 @@ export interface StartPick { file: File; template: Template | null; aspect?: Asp
 const TABS: (Aspect | 'all')[] = ['all', '9:16', '4:5', '16:9', '1:1'];
 
 /** "+ New video": step 1 choose a video, step 2 pick a template (optional), Confirm. Cancel changes nothing. */
-export default function StartDialog({ onConfirm, onClose }: { onConfirm: (s: StartPick) => void; onClose: () => void }) {
+export default function StartDialog({ initial, onConfirm, onClose, toast }: { initial?: Template | null; onConfirm: (s: StartPick) => void; onClose: () => void; toast: (m: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
   const [tab, setTab] = useState<Aspect | 'all'>('all');
-  const [picked, setPicked] = useState<Template | null>(null);
+  const [picked, setPicked] = useState<Template | null>(initial ?? null);
   useEffect(() => { if (ref.current) openFrom(ref.current); }, []);
 
   return (
@@ -40,10 +40,10 @@ export default function StartDialog({ onConfirm, onClose }: { onConfirm: (s: Sta
       <section>
         <h2 className="start-step"><span>2</span>Pick a template (optional)</h2>
         <MorphGroup className="cats" role="tablist" aria-label="Shape" value={tab} onChange={(v) => setTab(v as Aspect | 'all')} options={TABS.map((a) => ({ id: a, label: a === 'all' ? 'All' : a }))} />
-        <Gallery aspect={tab} picked={picked} onPick={setPicked} />
+        <Gallery aspect={tab} picked={picked} onPick={setPicked} toast={toast} />
       </section>
       <div className="start-foot">
-        <span className="note">{picked ? <>Template: <b>{picked.name}</b>{picked.aspects.length === 1 && <> · {picked.aspects[0]}</>}</> : 'No template: your default preset is used.'}</span>
+        <span className="note">{picked ? <>Template: <b>{picked.name}</b>{picked.aspects.length === 1 && <> · {picked.aspects[0]}</>}</> : 'No template: your default preset is used. If that is Auto, it picks a look from your script.'}</span>
         <button className="btn btn-o" disabled={!file} onClick={() => { if (!file) return; onConfirm({ file, template: picked, aspect: tab === 'all' ? undefined : tab }); ref.current?.close(); }}>Confirm</button>
       </div>
     </dialog>

@@ -35,6 +35,8 @@ const localLogin = (env: AdminEnv): Plugin => {
 export default defineConfig(({ mode }) => ({
   plugins: [react(), dropLocal(), localLogin(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_']))],
   worker: { format: 'es' },
+  // Only the caption worker imports this, so Vite would find it at the first upload and reload the page, losing that video.
+  optimizeDeps: { include: ['@huggingface/transformers'] },
   server: { headers: isolation },
   preview: { headers: isolation },
   build: { chunkSizeWarningLimit: 1500 },
