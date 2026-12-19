@@ -9,7 +9,6 @@ import { buildEdit } from '../src/lib/style.ts';
 import { withPalette, contrast } from '../src/lib/basebg.ts';
 import { PACKS, packById } from '../src/lib/packs.ts';
 import { applyTemplate, demoLayout, type Template } from '../src/lib/templates.ts';
-import { templateOf } from '../src/lib/taste.ts';
 import { loadPinterest } from '../src/lib/pinterest.ts';
 
 const say = (s: string) => s.split(' ').map((w, i) => ({ w, s: i * 0.4, e: i * 0.4 + 0.3 }));
@@ -86,15 +85,12 @@ test('chips skip filler and repeats; bars rise while speaking', () => {
   assert.equal(speaking(e, e.words[3].s + 0.1), 1);
   assert.ok(speaking(e, 999) < 0.5);
 });
-test('effects and colours travel with a template: applied, cleared by the next one, saved from an edit', () => {
+test('effects and colours travel with a template: applied, and cleared by the next one', () => {
   const p = { id: 'p', words: SCRIPT, packId: 'loud', autoPackId: 'loud', capStyle: 'auto', aspect: '9:16', fxText: { name: 'Ana' } } as any;
   const look = { packId: 'loud', fx: ['grid', 'cta'] as any, palette: { bg: '#ffffff', ink: '#111111', accent: '#c4161c' } };
   const t = (l: any): Template => ({ id: 'x', name: 'x', group: 'g', family: 'pinterest', aspects: ['9:16'], look: l, previews: {} });
   const q = applyTemplate(p, t(look));
   assert.deepEqual([q.fx, q.palette, q.fxText], [look.fx, look.palette, { name: 'Ana' }]);
-  const saved = templateOf(q, 'mine', 'mine-1');
-  assert.deepEqual([saved.look!.fx, saved.look!.palette], [look.fx, look.palette]);
-  assert.ok(!JSON.stringify(saved).includes('Ana'));
   const r = applyTemplate(q, t({ packId: 'mint' }));
   assert.deepEqual([r.fx, r.palette], [undefined, undefined]);
 });

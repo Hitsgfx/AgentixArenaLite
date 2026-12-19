@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.10.0';
+export const VERSION = '0.10.1';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Simpler templates: no more ratings or saved templates. Auto picks a look that fits your script',
   'Scene plans: load a plan written for your script, with a phone that types, taped pictures, paper notes, a red pen, highlighter titles and a comment box, all timed to your words',
   'Smarter edits: no big "1" from "Part 1", better key words, labels that match your topic, captions you can read on any shirt, and exports at full volume',
   'Templates by category: Editor\'s Choice, Classic and Social Media, with each theme in its own section',
@@ -13,7 +14,6 @@ export const WHATS_NEW = [
   'Style → Effects: 18 switches, from grid paper and window light to chips, sound wave and name tag',
   'Mixed captions: a heavy key word with thin italic words around it',
   'Library → All templates: every look in one place',
-  'Auto learns: Keep, Maybe or Drop a look, or save an edit as your own template',
   'One admin login',
   'Multi-track timeline with keyframes, cuts, drag and undo',
   'Subtitles: import and export SRT/VTT, plus creative subtitles',

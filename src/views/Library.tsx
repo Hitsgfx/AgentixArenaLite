@@ -72,7 +72,7 @@ export default function Library({ onUseTemplate, toast, stage, exporting, pick, 
 
       {tab === 'looks' ? (
         <>
-          <p className="note">Click a template to start a video with it. Keep, Maybe and Drop teach Auto: it picks kept looks more often and never picks dropped ones.</p>
+          <p className="note">Click a template to start a video with it. Make default starts every new video with that look; with no default, Auto picks one that fits the script.</p>
           <Gallery library aspect="all" picked={null} onPick={(t) => t && onUseTemplate(t)} toast={toast} />
         </>
       )

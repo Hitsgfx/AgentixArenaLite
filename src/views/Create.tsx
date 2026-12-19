@@ -15,8 +15,7 @@ import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
 import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
-import { autoTemplate, getDefault, loadRatings, saveMine, templateOf } from '../lib/taste';
-import Rate from '../components/Rate';
+import { autoTemplate, getDefault } from '../lib/taste';
 import EffectsCard from './editor/EffectsCard';
 import Gallery from './start/Gallery';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
@@ -299,10 +298,10 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
         capStyle: 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
-      // No template picked: the default look, else Auto: one that fits the script, weighed by what the user kept and dropped
+      // No template picked: the default look, else Auto: one that fits the script
       const all = template ? [] : await allTemplates();
       const own = all.find((t) => t.look && t.id === getDefault()); // the look the user made the default
-      const found = template || own ? null : autoTemplate(text, all, await loadRatings(), made.aspect, made.seed);
+      const found = template || own ? null : autoTemplate(text, all, made.aspect, made.seed);
       const use = template ?? own ?? found;
       const p = use ? applyTemplate(made, use) : made; // before the setup, so the first edit already uses it
       step('design', { status: 'done', p: 1 });
@@ -677,18 +676,6 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
-  const saveTpl = async () => {
-    if (!project) return;
-    const name = window.prompt('Name this template', project.name)?.trim();
-    if (!name) return;
-    try {
-      const t = templateOf(project, name, 'mine-' + crypto.randomUUID());
-      await saveMine(t);
-      upd({ templateId: t.id });
-      toast(`Saved "${name}" to Library → All templates. Auto can pick it now.`);
-    } catch { toast("Couldn't save the template in this browser. Free some space and try again."); }
-  };
-
   // ---------- AI edit setup ----------
   const openRerun = () => {
     if (!project) return;
@@ -987,8 +974,6 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
             <div className="note"><b>{project.templateId ? tplName ?? 'Template' : 'None'}</b> · {layoutWords(project.layoutMix)}{project.noZoom ? ' · no zoom' : ''}</div>
             <button className="btn btn-g btn-sm" style={{ marginTop: 8 }} disabled={!hasWeights(project.layoutMix) && !project.noZoom} onClick={() => upd({ layoutMix: undefined, noZoom: undefined })}
               title="Back to the style group's own layouts, with zoom">Reset layouts</button>
-            <button className="btn btn-g btn-sm" style={{ marginTop: 8, marginLeft: 8 }} onClick={saveTpl} title="Keeps this look for other videos: style, captions, text, colours and sound">Save as template</button>
-            {project.templateId && tplName && <div style={{ marginTop: 10 }}><Rate id={project.templateId} name={tplName} onError={toast} /></div>}
           </div>
           <EffectsCard fx={project.fx ?? []} text={project.fxText ?? {}} palette={!!project.palette} upd={upd} />
           {tplOpen && <TemplatePicker aspect={project.aspect} onPick={(t) => upd((p) => applyTemplate(p, t))} onClose={() => setTplOpen(false)} toast={toast} />}

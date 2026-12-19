@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { allTemplates, categoryOf, groupTemplates, demoLayout, CATEGORIES, type Template, type TemplateGroup } from '../../lib/templates';
-import { getDefault, removeMine, setDefault, VERDICTS, type Verdict } from '../../lib/taste';
+import { getDefault, setDefault } from '../../lib/taste';
 import { ASPECTS, type Aspect } from '../../lib/packs';
 import { MorphGroup } from '../../components/Morph';
-import Rate, { useRatings } from '../../components/Rate';
 import { useDemoLoop } from '../Library';
 
-type Show = 'all' | 'works' | Verdict | 'off';
+type Show = 'all' | 'works' | 'off';
 interface Props {
   aspect: Aspect | 'all'; picked: Template | null; onPick: (t: Template | null) => void; toast: (m: string) => void;
-  /** The Library page: filters, dropped looks included, own templates can be deleted. Elsewhere dropped looks are hidden. */
+  /** The Library page: filters and Make default. */
   library?: boolean;
 }
 
-/** The template gallery: a category lists its themes, a theme opens in its own section. A card shows its name, shapes, a still (or our own rendered demo), its motion preview on hover and Keep / Maybe / Drop. */
+/** The template gallery: a category lists its themes, a theme opens in its own section. A card shows its name, shapes, a still (or our own rendered demo) and its motion preview on hover. */
 export default function Gallery({ aspect, picked, onPick, toast, library }: Props) {
   const [all, setAll] = useState<Template[] | null>(null);
   const [hover, setHover] = useState('');
@@ -22,26 +21,21 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const [open, setOpen] = useState<string | null>(null); // the theme being looked at
   const top = useRef<HTMLDivElement>(null);
   const [def, setDef] = useState(getDefault);
-  const rated = useRatings();
   const reg = useDemoLoop();
   useEffect(() => { allTemplates().then(setAll).catch(() => setAll([])); }, []);
   if (!all) return <p className="note">Loading templates…</p>;
-  const fits = (t: Template, s: Show) => (s === 'all' ? library || rated[t.id] !== 'drop' || picked?.id === t.id : s === 'works' ? !!t.look : s === 'off' ? !t.look : rated[t.id] === s);
+  const fits = (t: Template, s: Show) => s === 'all' || (s === 'works') === !!t.look;
   const from = all.filter((t) => cat === 'All' || categoryOf(t) === cat);
   const groups = groupTemplates(from.filter((t) => fits(t, show)), aspect);
   /** Neighbours get different speakers, in a theme and between themes; a look keeps its own in both places. */
   const whoOf = (g: TemplateGroup, i: number) => groups.indexOf(g) * 3 + i;
   const theme = groups.find((g) => g.key === open);
   const show1 = (key: string | null) => { setOpen(key); top.current?.scrollIntoView({ block: 'start' }); };
-  const filters: { id: Show; name: string }[] = [{ id: 'all', name: 'All' }, { id: 'works', name: 'Ready to use' }, ...VERDICTS, { id: 'off', name: 'Not available yet' }];
+  const filters: { id: Show; name: string }[] = [{ id: 'all', name: 'All' }, { id: 'works', name: 'Ready to use' }, { id: 'off', name: 'Not available yet' }];
   const makeDefault = (t: Template | null) => {
     try { setDefault(t?.id ?? null); } catch { toast("Couldn't save that in this browser."); return; }
     setDef(t?.id ?? null);
     toast(t ? `New videos now start with "${t.name}".` : 'No default: Auto picks a look from each script.');
-  };
-  const del = async (t: Template) => {
-    if (!window.confirm(`Delete your template "${t.name}"? Videos made with it keep their look.`)) return;
-    try { await removeMine(t.id); setAll((l) => l && l.filter((x) => x.id !== t.id)); } catch { toast("Couldn't delete it in this browser. Try again."); }
   };
 
   const shapeOf = (t: Template): Aspect => (aspect !== 'all' && t.aspects.includes(aspect) ? aspect : t.aspects[0]);
@@ -57,7 +51,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
     const { w, h } = ASPECTS[shapeOf(t)];
     const off = !t.look;
     return (
-      <div key={t.id} className={'tcard' + (picked?.id === t.id ? ' on' : '') + (off || rated[t.id] === 'drop' ? ' off' : '')}>
+      <div key={t.id} className={'tcard' + (picked?.id === t.id ? ' on' : '') + (off ? ' off' : '')}>
         <button type="button" className="tpick" disabled={off} title={library && !off ? 'Use in a new video' : undefined}
           aria-pressed={library ? undefined : picked?.id === t.id} onClick={() => onPick(picked?.id === t.id ? null : t)}
           onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((x) => (x === t.id ? '' : x))}>
@@ -70,9 +64,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
         </button>
         {off && <div className="tnote"><b>Not available yet</b></div>}
         {t.note && <div className="tnote" title={t.note}>{t.note}</div>}
-        {!off && <Rate id={t.id} name={t.name} onError={toast} />}
         {library && !off && <button type="button" className={'btn btn-sm tdel ' + (def === t.id ? 'btn-o' : 'btn-g')} aria-pressed={def === t.id} onClick={() => makeDefault(def === t.id ? null : t)}>{def === t.id ? 'Default look' : 'Make default'}</button>}
-        {library && t.family === 'mine' && <button type="button" className="btn btn-g btn-sm tdel" onClick={() => void del(t)}>Delete</button>}
       </div>
     );
   };
@@ -82,7 +74,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
         options={['All', ...CATEGORIES.map((c) => c.name)].filter((n) => n === 'All' || n === cat || all.some((t) => categoryOf(t) === n)).map((n) => ({ id: n, label: <>{n} <span>{n === 'All' ? all.length : all.filter((t) => categoryOf(t) === n).length}</span></> }))} />
       {library && <MorphGroup className="cats" style={{ marginTop: 8 }} role="tablist" aria-label="Show templates" value={show} onChange={(v) => setShow(v as Show)}
         options={filters.map((f) => ({ id: f.id, label: <>{f.name} <span>{from.filter((t) => fits(t, f.id)).length}</span></> }))} />}
-      {!groups.length && <p className="note">{show === 'all' ? 'No templates in this shape yet.' : 'Nothing here yet. Press Keep, Maybe or Drop on a template to sort it.'}</p>}
+      {!groups.length && <p className="note">{show === 'all' ? 'No templates in this shape yet.' : 'Nothing here.'}</p>}
       {theme ? (
         <section>
           <div className="lgroup"><button type="button" className="btn btn-g btn-sm" onClick={() => show1(null)}>← All themes</button><h2>{theme.group}</h2><span>{theme.category} · {theme.items.length}</span></div>

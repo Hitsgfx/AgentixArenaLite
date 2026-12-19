@@ -8,35 +8,30 @@ import { PACKS } from './packs.ts';
 import { GROUPS } from './looks.ts';
 import { loadOldStyles, FAMILY_GROUPS, type OldStyle } from './oldstyles.ts';
 import { loadPinterest } from './pinterest.ts';
-import { loadMine } from './taste.ts';
 import { CARD_LAYOUTS, STUDY_LAYOUTS } from './layouts.ts';
 import type { Palette } from './basebg';
 import type { FxId } from './fx';
 import { LAYOUT_NAMES } from './timeline.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
-export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[];
-  /** Only in the user's own saved templates. */
-  textProps?: Project['textProps']; sound?: Project['sound']; canvas?: Project['canvas'] }
+export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[] }
 
 export interface Template {
   id: string;
   name: string;
   group: string;
-  family: 'preset' | 'arena' | 'clone' | 'pinterest' | 'mine';
+  family: 'preset' | 'arena' | 'clone' | 'pinterest';
   aspects: Aspect[];
   /** null = the engine can't draw it yet: shown greyed out, "Not available yet". */
   look: TemplateLook | null;
   /** Missing still = the gallery draws the look with renderDemo. */
   previews: Partial<Record<Aspect, { still: string; motion?: string }>>;
   note?: string;
-  /** The pack whose subject the saved edit's script was about, for Auto. */
-  topic?: string;
 }
 
 /** The gallery's categories, in order, and where each template comes from. */
 export const CATEGORIES: { name: string; from: Template['family'][] }[] = [
-  { name: "Editor's Choice", from: ['pinterest'] }, { name: 'Classic', from: ['arena'] }, { name: 'Social Media', from: ['clone', 'preset'] }, { name: 'My templates', from: ['mine'] },
+  { name: "Editor's Choice", from: ['pinterest'] }, { name: 'Classic', from: ['arena'] }, { name: 'Social Media', from: ['clone', 'preset'] },
 ];
 export const categoryOf = (t: Template): string => CATEGORIES.find((c) => c.from.includes(t.family))!.name;
 /** A preset's style theme: layouts and presets of one theme share a group. */
@@ -71,7 +66,7 @@ export const CLONE_LAYOUT_TEMPLATES: Template[] = [
   clone('Documentary', 'archive', { broll: 1, full: 1 }, '16:9'),
 ];
 
-/** One per preset. Ids keep their old prefix: saved ratings and projects point at them. */
+/** One per preset. Ids keep their old prefix: saved projects and the default look point at them. */
 export function presetTemplates(): Template[] {
   return PACKS.map((p) => ({
     id: 'reboot-' + p.id, name: `${p.subject} — ${p.name}`, group: themeOf(p.id),
@@ -86,8 +81,8 @@ function fromOld(o: OldStyle): Template {
 }
 
 export async function allTemplates(): Promise<Template[]> {
-  const [mine, old, pin] = await Promise.all([loadMine(), loadOldStyles(), loadPinterest()]);
-  return [...mine, ...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()];
+  const [old, pin] = await Promise.all([loadOldStyles(), loadPinterest()]);
+  return [...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()];
 }
 
 /** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.
@@ -98,7 +93,7 @@ export function applyTemplate(p: Project, t: Template): Project {
   return {
     ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
     layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, ...(l.motion && { motion: l.motion }),
-    ...(l.textProps && { textProps: l.textProps }), ...(l.sound && { sound: l.sound }), ...(l.canvas && { canvas: l.canvas }), ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
+    ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }
 
