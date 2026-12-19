@@ -578,6 +578,7 @@ const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 's
 
 /** Where effects land: whoosh on layout changes, click when a title lands, capture on polaroids, pop on stickers. Sparse by design. */
 export function sfxEvents(edit: Edit, on: SfxId[]): SfxEvent[] {
+  if (edit.shots[0]?.scene) return []; // a scene plan places its own sounds
   const want = new Set(on);
   const raw: SfxEvent[] = [];
   edit.shots.forEach((s, i) => {
@@ -668,7 +669,7 @@ export interface BedMusic { t: number; len: number; buf: AudioBuffer; loop: numb
  * `user`: clips placed at t; `gain` replaces the -6 dBFS peak rule (timeline items).
  * `music`: timeline music items, looped over their own span and set like the auto music (ducking, musicVol).
  */
-export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; gain?: number }[]; music?: BedMusic[] }): Promise<Bed | null> {
+export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; gain?: number }[]; music?: BedMusic[]; /** Edit seconds the auto music drops away in. */ quiet?: [number, number][] }): Promise<Bed | null> {
   if (!soundOn(s, (o.user?.length ?? 0) + (o.music?.length ?? 0))) return null;
   const sr = o.sr;
   const len = Math.max(1, Math.round(edit.duration * sr));
@@ -697,6 +698,7 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
       let g = s.duck ? ducked + (open - ducked) * (1 - envAt(i)) : flat;
       if (i < fin) g *= i / fin;
       if (i > len - fout) g *= 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (len - i) / fout));
+      for (const [a, b] of o.quiet ?? []) { const t = i / sr; g *= 1 - 0.85 * clamp(Math.min((t - a) / 0.2, (b - t) / 0.5), 0, 1); }
       g *= vol;
       L[i] *= g; R[i] *= g;
     }

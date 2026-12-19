@@ -7,6 +7,7 @@ import { commitTimeline } from './undo.ts';
 import { cutRetakes } from './retakes.ts';
 import { creativeItems, withCreative, hasCreative } from './creative.ts';
 import { autoBroll, placeAuto } from './automatch.ts';
+import { planClips } from './director.ts';
 import type { NameFields } from './brollname.ts';
 import type { LibRow } from './libindex.ts';
 import type { Project } from './db.ts';
@@ -36,7 +37,8 @@ export function runAiEdit(p: Project, c: AiChoices, rows: (LibRow & { fields: Na
     ...(hasWeights(q.layoutMix) && { layouts: q.layoutMix }), ...(q.noZoom && { noZoom: true }),
   });
   let tl = defaultTimeline(edit, q);
-  if (c.broll) tl = placeAuto(tl, autoBroll(edit, rows, { aspect: c.aspect }).placements, rows);
+  if (q.plan) tl = planClips(tl, q.plan, edit);
+  else if (c.broll) tl = placeAuto(tl, autoBroll(edit, rows, { aspect: c.aspect }).placements, rows);
   if (c.creative) tl = withCreative(tl, creativeItems(edit, q.seed, c.face));
   return commitTimeline(q, carryAudio(p.timeline, tl, edit.duration));
 }

@@ -30,6 +30,8 @@ export interface Shot {
   key: string; outS: number; outE: number; layout: LayoutKind; auto: LayoutKind; zoom: number;
   mg?: MG; card?: CardKind; behind?: string; broll?: BrollRef; hint?: { query: string; prompt: string; pick?: boolean };
   text: string; kw: string;
+  /** Set only by a scene plan (director.ts), its times on the edit's clock: the scene is drawn in place of the layout. */
+  scene?: import('./director').Scene;
 }
 export interface CapGroup { outS: number; outE: number; words: Word[] }
 

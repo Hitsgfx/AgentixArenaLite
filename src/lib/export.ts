@@ -57,7 +57,7 @@ export interface ExportOpts {
   audio: AudioBuffer | null; onProgress: (p: number) => void; signal?: AbortSignal;
   /** Music + effects bed at the voice's sample rate (mixed under the normalized voice). */
   bed?: AudioBuffer | null;
-  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText'>;
+  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText' | 'pics'>;
   brolls?: BrollAsset[];
   /** Saved timeline: its hand-made B-roll / media draw under the captions (renderFrame's under hook), its text after, and its audio items join the bed. */
   timeline?: Timeline;

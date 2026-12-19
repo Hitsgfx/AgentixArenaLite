@@ -5,11 +5,12 @@ import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto,
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import type { HookStyle } from './looks.ts';
+import { planEdit } from './director.ts';
 
 const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CARD_LAYOUTS]);
 // R36: captions, noZoom, layoutMix, face and cleanup too, so undoing "Re-run AI edit" restores everything it set.
 // I4: templateId and motion too, so undoing a template switch puts its row and its motion back with the look.
-const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion', 'palette', 'fx', 'fxText'] as const;
+const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion', 'palette', 'fx', 'fxText', 'plan'] as const;
 type LookKey = (typeof LOOK)[number];
 /**
  * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
@@ -76,10 +77,10 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
 }
 
 /** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits, its hand captions and its track flags (R15). */
-export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
+export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom' | 'plan'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
   const base = { cutout: p.cutout !== false, hook: o.hook, ...(hasWeights(p.layoutMix) && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
   const tl = p.timeline;
-  if (!tl) return buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base });
+  if (!tl) return planEdit(buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base }), p.plan);
   const segs = timelineSegs(tl);
   const auto = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: tl.shotEdits });
   const live = autoLive(tl);
@@ -94,7 +95,7 @@ export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotE
   }));
   const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits });
   // R24: live hand captions replace the auto ones; with none, the auto captions show only while their track is live
-  return { ...e, caps: capsFromTimeline(tl, e.segs) ?? (live.captions ? e.caps : []) };
+  return planEdit({ ...e, caps: capsFromTimeline(tl, e.segs) ?? (live.captions ? e.caps : []) }, p.plan);
 }
 
 /** Focus is in a text field, so Cmd/Ctrl+Z belongs to it. Sliders, colour pickers and buttons don't count. */

@@ -37,6 +37,20 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
   useEffect(() => {
     if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [focus?.key, focus?.n]);
+  if (edit.shots[0]?.scene) return (
+    <div className="shots" ref={box}>
+      <div className="note" style={{ marginBottom: 8 }}>These scenes come from your scene plan. To change them, change the plan, or go back to automatic shots in Style.</div>
+      {edit.shots.map((s, i) => (
+        <div key={s.key} data-key={s.key} className={'shot' + (now >= s.outS && now < s.outE ? ' now' : '')}>
+          <div className="shot-h">
+            <button className="shot-n" onClick={() => onSeek(s.outS + 0.02)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
+            <span className="shot-t" onClick={() => onSeek(s.outS + 0.02)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
+            <span className="note">{s.text}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div className="shots" ref={box}>
       {segNote && <div className="note" style={{ marginBottom: 8 }}>{segNote}</div>}

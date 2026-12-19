@@ -31,7 +31,7 @@ import Inspector from './editor/Inspector';
 import SubtitlesPanel from './editor/SubtitlesPanel';
 import '../lib/creative'; // registers the 'kinetic' text style for the preview and export
 import MusicPanel from './editor/MusicPanel';
-import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, autoTrack, toWav, type SoundSettings } from '../lib/sound';
+import { soundOf, soundOn, buildBed, sfxEvents, voiceGain, decodeMusic, renderLoop, renderSfx, autoTrack, toWav, type SoundSettings } from '../lib/sound';
 import { segState, onSegState, findFace, type SegState } from '../lib/segment';
 import { makeAsset, type BrollAsset } from '../lib/broll';
 import { lum as lumOf, type LayerId, type TextProps } from '../lib/text';
@@ -39,10 +39,14 @@ import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
 import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
-import { syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, shotEditsOf, type Item } from '../lib/tracks';
+import { autoLive, syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, shotEditsOf, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
+import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
+import { fromHit, loudest, playable } from '../lib/plansound';
+import type { Pics } from '../lib/scenedraw';
+import PlanCard from './editor/PlanCard';
 import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
 import { clearPreviewPool, driveIds, driveExport, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
@@ -112,6 +116,14 @@ const loadFonts = () => (fontsReady ??= Promise.all(FONT_LOADS.map((f) => docume
 
 export type Stage = 'drop' | 'working' | 'setup' | 'editor' | 'relink';
 const RERUN_CONFIRM = 'This replaces your hand edits on the timeline. Your look settings stay.';
+/** A plan's pictures, decoded once per plan. */
+const decoded = new WeakMap<Record<string, Blob>, Promise<Pics>>();
+function planPics(plan?: Plan): Promise<Pics> {
+  if (!plan?.pics) return Promise.resolve({});
+  let p = decoded.get(plan.pics);
+  if (!p) { p = Promise.all(Object.entries(plan.pics).map(async ([n, b]) => { const img = await createImageBitmap(b); return [n, { img, w: img.width, h: img.height }] as const; })).then((l) => Object.fromEntries(l)); decoded.set(plan.pics, p); }
+  return p;
+}
 /** The Drive B-roll rows for auto B-roll: the session's cached index, else a fresh read (only when the user asked for B-roll). */
 async function brollRows(): Promise<(LibRow & { fields: NameFields })[]> {
   const rows = (await cachedIndex().catch(() => null)) ?? (await loadIndex().catch(() => ({ rows: [] as LibRow[] }))).rows;
@@ -331,7 +343,13 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   // R40: an auto item detach refuses (split / card B-roll, designed MGs) can't be edited here; the Inspector shows why, once
   const tlRefused = useMemo(() => (tlSel && tlShown && project ? detach(tlShown, tlSel, project, pack.group).refused : undefined), [tlShown, tlSel, pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   const dims = project ? ASPECTS[project.aspect] : ASPECTS['9:16'];
-  const look = useMemo(() => ({ capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal', fx: project?.fx, fxText: project?.fxText }), [project?.fx, project?.fxText, capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
+  const [pics, setPics] = useState<Pics>({});
+  useEffect(() => { let dead = false; planPics(project?.plan).then((x) => { if (!dead) setPics(x); }).catch(() => {}); return () => { dead = true; }; }, [project?.plan]);
+  const look = useMemo(() => ({ pics, capStyle, key: project?.screen.on ? project.screen.key : null, bg: project?.bg, photo, text: project?.textProps, cutout: project?.cutout !== false, motion: project?.motion ?? 'basic', textLayer: project?.textLayer ?? 'normal', fx: project?.fx, fxText: project?.fxText }), [pics, project?.fx, project?.fxText, capStyle, project?.screen, project?.bg, photo, project?.textProps, project?.cutout, project?.motion, project?.textLayer]);
+
+  // B-roll from the library loads when it is first drawn; asking for it now means it is there when its scene comes.
+  const driveClips = (timeline?.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items) ?? []).filter((i) => i.asset?.kind === 'drive' && i.props.auto !== true).slice(0, 8);
+  useEffect(() => { for (const i of driveClips) drivePreviewFrame(i.asset!, i.srcIn ?? 0); }, [driveClips.map((i) => i.asset!.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- sound: music bed + effects ----------
   const sound = useMemo(() => soundOf(project?.sound), [project?.sound]);
@@ -361,7 +379,19 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   };
   // R15: a muted Music / SFX track switches the automatic music / effects off
   const bedSnd = useMemo(() => liveSound(project?.timeline, sound, liveSfx), [project?.timeline, sound, liveSfx]);
-  const userBufs = (sr: number) => Promise.all(bedSnd.userSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
+  const planCues = useMemo(() => (edit && autoLive(project?.timeline).sfx ? playable(project?.plan) : []), [project?.plan, project?.timeline, edit]);
+  const quiet = useMemo<[number, number][]>(() => (edit ? (project?.plan?.quiet ?? []).map((q) => [toOut(edit.segs, q.at), toOut(edit.segs, q.to)]) : []), [project?.plan, edit]);
+  const planBuf = async (c: (typeof planCues)[number], sr: number) => {
+    if (c.fx) { const f = await renderSfx(c.fx, sr); return { t: -f.anchor, buf: f.buf, gain: f.level * (c.vol ?? 1) }; }
+    const k = `plan:${c.file}:${c.len ?? ''}@${sr}`;
+    let b = musicCache.current.get(k);
+    if (!b) { b = fromHit(await decodeMusic(project!.plan!.files![c.file!], sr), c.len); musicCache.current.set(k, b); }
+    return { t: c.peak ? -loudest(b) : -0.012, buf: b, gain: c.vol ?? 1 };
+  };
+  const userBufs = async (sr: number) => [
+    ...(await Promise.all(bedSnd.userSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })))),
+    ...(await Promise.all(planCues.map(async (c) => { const p = await planBuf(c, sr); return { ...p, t: Math.max(0, toOut(edit!.segs, c.at) + p.t) }; }))),
+  ];
   // Drive audio for the preview bed: each file fetched once (fetchAsset also caches it), never over 50 MB.
   const driveBlobs = useRef(new Map<string, Promise<Blob | null>>());
   const driveAudioPreview = (it: Item): Promise<Blob | null> => {
@@ -390,7 +420,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   useEffect(() => { if (project && sound.music !== 'off') renderLoop(autoTrack(pack.group), 48000).catch(() => {}); }, [pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!project || !edit) return;
-    const autoOn = soundOn(bedSnd.sound, bedSnd.userSfx.length);
+    const autoOn = soundOn(bedSnd.sound, bedSnd.userSfx.length + planCues.length);
     const tlOn = !!timeline && bedInputs(timeline).length > 0; // R17: the timeline's own audio plays in the preview too
     if (!autoOn && !tlOn) { setBed(null); setSoundNote(''); return; }
     let dead = false;
@@ -398,7 +428,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       try {
         setSoundNote('Mixing music and effects…');
         const upload = await uploadBuf(48000);
-        const res = autoOn ? await buildBed(edit, bedSnd.sound, { sr: 48000, group: pack.group, upload, user: await userBufs(48000) }) : null;
+        const res = autoOn ? await buildBed(edit, bedSnd.sound, { sr: 48000, group: pack.group, upload, user: await userBufs(48000), quiet }) : null;
         const tb = tlOn ? await timelineBed(edit, timeline!, sound, { sr: 48000, decode: tlDecode(48000) }) : null;
         const buf = res && tb ? sumBeds(res.buf, tb) : res?.buf ?? tb;
         let gain = 1;
@@ -409,7 +439,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       }
     }, 350);
     return () => { dead = true; clearTimeout(id); };
-  }, [edit, sound, pack.group, project?.music, bedSnd, timeline]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [edit, sound, pack.group, project?.music, bedSnd, planCues, quiet, timeline]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSound = (p: Partial<SoundSettings>) => upd((pr) => ({ sound: { ...soundOf(pr.sound), ...p } }));
   const pickMusic = async (f: File, say = toast) => {
     try {
@@ -551,9 +581,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       await loadFonts();
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
-      const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
+      const bedRes = soundOn(bedSnd.sound, bedSnd.userSfx.length + planCues.length) ? await buildBed(edit, bedSnd.sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr), quiet }) : null;
       // Drive clip references: full files fetched into memory for this render only (0–30 % of the bar); the queue empties the cache after each job.
-      const { blob } = await exportMp4({ file, edit, pack, W: dims.w, H: dims.h, face: pr.face, captions: pr.captions, audio, bed: bedRes?.buf ?? null, look, brolls: pr.brolls, timeline, sound: pr.sound, signal, audioFilter: pr.cleanup ? noiseGate : undefined, ...driveExport(timeline, onProgress) });
+      const { blob } = await exportMp4({ file, edit, pack, W: dims.w, H: dims.h, face: pr.face, captions: pr.captions, audio, bed: bedRes?.buf ?? null, look: { ...look, pics: await planPics(pr.plan) }, brolls: pr.brolls, timeline, sound: pr.sound, signal, audioFilter: pr.cleanup ? noiseGate : undefined, ...driveExport(timeline, onProgress) });
       // Mark the project that was rendered, open or not.
       const at = Date.now();
       if (openId_.current === pr.id) upd((p) => (p.id === pr.id ? { exported: at } : {}), true);
@@ -583,6 +613,25 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       setPk({ running: false, p: 0, step: '', err: e?.message === 'cancelled' ? undefined : (e?.message ?? String(e)) });
     }
   };
+
+  /** Loads a scene plan: checks it, finds its pictures among the files and its clips and sounds in the library. Returns what to tell the user. */
+  const loadPlan = async (files: File[]): Promise<string> => {
+    const json = files.find((f) => /\.json$/i.test(f.name));
+    if (!json) throw new Error('Choose plan.json together with its pictures.');
+    const plan = readPlan(await json.text()), need = planNeeds(plan);
+    if (project && Math.abs(plan.end - project.srcDur) > 1.5) throw new Error(`This plan is for a ${fmt(plan.end)} video. This one is ${fmt(project.srcDur)}.`);
+    const missing = need.pics.filter((n) => !files.some((f) => f.name === n));
+    if (missing.length) throw new Error(`Also choose: ${missing.join(', ')}.`);
+    plan.pics = Object.fromEntries(need.pics.map((n) => [n, files.find((f) => f.name === n)! as Blob]));
+    await planPics(plan).catch(() => { throw new Error('One of the pictures could not be opened.'); });
+    const rows = need.clips.length || need.files.length ? (await loadIndex()).rows : [], lost: string[] = [];
+    const find = (n: string) => { const r = rows.find((x) => x.name === n); if (!r) lost.push(n); return r; };
+    plan.clips = Object.fromEntries(need.clips.flatMap((n) => { const r = find(n); return r ? [[n, r]] : []; }));
+    plan.files = Object.fromEntries((await Promise.all(need.files.map(async (n) => { const r = find(n); if (!r) return []; try { return [[n, await fetchAsset(r.id)] as const]; } catch { lost.push(n); return []; } }))).flat());
+    upd((p) => ({ ...(edit ? withTimeline(p, edit, (tl) => planClips(tl, plan, edit)) : {}), plan, capStyle: 'box' }), false, true, true);
+    return lost.length ? `Loaded. Not in your library, so left out: ${[...new Set(lost)].join(', ')}.` : 'Loaded. Every clip and sound was found.';
+  };
+  const removePlan = () => upd((p) => ({ ...(edit && p.timeline ? withTimeline(p, edit, dropPlanClips) : {}), plan: undefined }), false, true, true);
 
   const pickCanvasPhoto = async (f: File, say = toast) => {
     try {
@@ -929,6 +978,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
           {tab === 'style' && (
             <>
+          <PlanCard plan={project.plan} onLoad={loadPlan} onRemove={removePlan} onScript={() => download(scriptFile(project), `${fileSafe(project.name)}_script.json`, 'application/json')} />
           <div className="card">
             <div className="card-h">
               <div className="card-t">Template</div>

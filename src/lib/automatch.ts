@@ -75,6 +75,7 @@ export function autoBroll(
   const used = new Set<string>(), placements: Placement[] = [];
   const phones = edit.shots.some((s) => s.layout === 'phone');
   const spot = (sh: Shot) => {
+    if (sh.scene) return null; // a scene plan names its own clips
     if (sh.layout === 'phone' && sh.mg?.kind === 'keyword') return { start: sh.outS + PHONE_IN, loose: true, win: 'phone' as const };
     if (phones) return null; // clips stay in the phones, so the full-frame shots keep the speaker
     return !sh.mg || (sh.mg.kind === 'word' && sh.hint?.pick) ? { start: sh.outS, loose: !!sh.hint?.pick, ...(sh.mg && { word: true as const }) } : null;

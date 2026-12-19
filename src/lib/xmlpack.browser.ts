@@ -18,7 +18,7 @@ const safe = (n: string) => n.replace(/[/\\:*?"<>|]+/g, '_').trim() || 'file';
 
 export interface PackageOpts {
   project: Project; edit: Edit; pack: Pack; W: number; H: number; pkgName: string;
-  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText'>;
+  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText' | 'pics'>;
   sound: SoundSettings;
   upload: (sr: number) => Promise<AudioBuffer | null>;
   user: (sr: number) => Promise<{ t: number; buf: AudioBuffer }[]>;

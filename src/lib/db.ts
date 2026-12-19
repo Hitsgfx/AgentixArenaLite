@@ -71,6 +71,8 @@ export interface Project {
   noZoom?: boolean;
   /** AI edit setup: run the noise gate on the voice at export (ExportOpts.audioFilter); the preview plays it raw. */
   cleanup?: boolean;
+  /** A scene plan for this script (director.ts), with its pictures and sounds; missing = the rules make the shots. */
+  plan?: import('./director').Plan;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
   timeline?: Timeline;
   /** Projects-page folder; missing/null = no folder. Owned by the folder functions below, never by the editor. */
@@ -83,13 +85,13 @@ export interface Folder { id: string; name: string; created: number }
 export { purgeDue, projectTab } from './folders.ts';
 import { evictVictim, skipSave } from './folders.ts';
 
-export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline'> & { hasVideo: boolean };
+export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline' | 'plan'> & { hasVideo: boolean };
 
 const isQuota = (e: unknown) => e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22);
 
 async function writeRaw(p: Project) {
   await set('p:' + p.id, p);
-  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, userSfx: _u, timeline: _t, ...meta } = p;
+  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, userSfx: _u, timeline: _t, plan: _pl, ...meta } = p;
   await set('m:' + p.id, { ...meta, hasVideo: !!file } as ProjectMeta);
 }
 

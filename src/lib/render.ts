@@ -14,6 +14,8 @@ import { drawCard } from './cards';
 import { personMask, segState } from './segment';
 import { drawMotif } from './motifs';
 import { groupById, type LockupFonts } from './looks';
+import { covers } from './director';
+import { drawSceneBase, drawSceneOver, PAPER, PLAN_CAP_Y, type Pics } from './scenedraw';
 import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic';
 import { hashStr } from './style';
 import { popIn } from './ease';
@@ -392,6 +394,8 @@ export interface RenderOpts {
   under?: (ctx: CanvasRenderingContext2D) => void;
   /** Style effects (fx.ts) and the words on their tags. */
   fx?: readonly FxId[]; fxText?: FxText;
+  /** A scene plan's pictures, decoded. */
+  pics?: Pics;
 }
 
 // ---- Kinetic two-font lockup at the bottom: lockup hook, main-word moments, duotone poster. ----
@@ -480,7 +484,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     win = lerpWin(winFor(prevShot, g, X, landscapeSrc, pd, pd, cutOK, fit, edit.noZoom), cur, morph);
   }
   const bgNow = hasBg(shot) || (morph < 1 && !!prevShot && hasBg(prevShot));
-  const fx = o.fx ?? [];
+  const scene = shot.scene; // a scene plan's shot: drawn by scenedraw.ts in place of the layout
+  const fx = scene ? [] : o.fx ?? [];
   if (bgNow && shot.layout !== 'poster') { drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); if (fx.length) drawPageFx(ctx, W, H, pack, fx, t); }
   const speaker = (w: Win) => {
     ctx.save();
@@ -602,7 +607,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const bt = resolveText('behind', pack, W, H, o.capStyle, o.text);
   const hp = resolveText('hook', pack, W, H, o.capStyle, o.text);
 
-  switch (shot.layout) {
+  if (scene) {
+    if (!covers(scene)) speaker(win);
+    else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
+      (r) => { if (src) drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); });
+  } else switch (shot.layout) {
     case 'full': case 'punch': case 'behind': {
       const Xc = speaker(win);
       if (behindWord && bt.visible && Xc) {
@@ -934,13 +943,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
 
   // Great: the edit itself changes. Speaker shots announce on the face, then a full visual takes over.
   let visualOn = false;
-  if (o.motion === 'great') {
+  if (o.motion === 'great' && !scene) {
     const v = isPage(shot.layout) || shot.layout === 'poster' ? null : visualFor(edit, si, pack);
     if (v && lt >= v.start) visualOn = drawVisual(ctx, v, shot, lt - v.start, dur - v.start, W, H, pack, o.frameIdx, src);
     if (!visualOn) vignette(ctx, W, H, 0.32);
     if (si > 0) lightLeak(ctx, W, H, lt, pack.accent);
   }
   o.under?.(ctx);
+  if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS);
 
   if (pack.grain > 0) {
     const gc = grain();
@@ -958,6 +968,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
   if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
   if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
+  if (scene) capY = H * PLAN_CAP_Y;
   let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
   // 16:9: graphics own the left half, so captions sit under the speaker on the right.
   const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
@@ -965,10 +976,10 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (shot.layout === 'phone' && W > H && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 }; // beside the phone there is less than half the width
   if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
   // Captions that sit on the preset background rather than footage need dark ink on light presets.
-  const onBg = isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
+  const onBg = covers(scene) || isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
   // Over footage the words get a dark fade from the nearest edge, so they read on a white shirt too. It sits under the effects and holds for
   // the whole shot (no flicker between captions); titles bring their own, and styles with a box don't need it.
-  if (o.captions && cp.visible !== false && !onBg && !visualOn && shot.layout !== 'poster' && shot.mg?.kind !== 'hook' && !['box', 'ticker', 'frosted'].includes(o.capStyle)) {
+  if (o.captions && cp.visible !== false && !onBg && !scene && !visualOn && shot.layout !== 'poster' && shot.mg?.kind !== 'hook' && !['box', 'ticker', 'frosted'].includes(o.capStyle)) {
     const a = lockEnd(shot) > 0 ? clamp01((lt - lockEnd(shot) + 0.15) / 0.3) : 1;
     const cy = (ov.y ?? capY / H) * H, up = cy < H / 2, reach = g.capSize * u * (['mixed', 'one', 'stack'].includes(o.capStyle) ? 4.5 : 3.2);
     const dark = a * (['pop', 'karaoke', 'marker', 'one', 'stack'].includes(o.capStyle) ? 0.46 : 0.62); // the first group has a dark outline already
