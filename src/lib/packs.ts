@@ -261,6 +261,12 @@ export function detectTheme(text: string): { packId: string; scores: Record<stri
   return { packId: best, scores };
 }
 
+/** What the script is about, for the small labels on cards; '' when nothing clear, so no look's own subject is shown by mistake. */
+export function scriptSubject(text: string): string {
+  const { packId, scores } = detectTheme(text);
+  return scores[packId] >= 2 ? packById(packId).subject : '';
+}
+
 export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[] = [
   { id: 'box', name: 'Clean Box', note: 'Fixed box, words fade in' },
   { id: 'pop', name: 'Bold Pop', note: 'Outlined, active word pops' },

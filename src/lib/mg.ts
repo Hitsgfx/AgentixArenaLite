@@ -119,8 +119,7 @@ export function decor(ctx: CanvasRenderingContext2D, T: Typo, r: Rect, label: st
   const a = outExpo(clamp01(lt / 0.5));
   ctx.save();
   ctx.globalAlpha *= a;
-  ctx.fillStyle = T.head.accent;
-  ctx.fillRect(r.x, r.y - 15 * u, 14 * u, 14 * u);
+  if (label) { ctx.fillStyle = T.head.accent; ctx.fillRect(r.x, r.y - 15 * u, 14 * u, 14 * u); }
   setText(ctx, { font: T.body.font, weight: 700, tracking: 140 }, 24 * u);
   ctx.fillStyle = pack.muted;
   ctx.textBaseline = 'middle';

@@ -5,6 +5,7 @@ import { iconForText } from './icons.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { lockupFromWords } from './kinetic.ts';
 import { STUDY_LAYOUTS } from './layouts.ts';
+import { labelNumber, wordWeight } from './keyword.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -110,16 +111,13 @@ const STOP = new Set('a an the and or but so to of in on at for with from by is 
 
 export const clean = (w: string) => w.replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, '');
 
+const ends = (w?: Word) => /[.?!]$/.test(w?.w.trim() ?? '');
 export function keywordOf(ws: Word[]): string {
-  let best = '';
-  let score = -1;
+  let best = '', score = -Infinity;
   ws.forEach((w, k) => {
     const c = clean(w.w);
-    if (!c || STOP.has(c.toLowerCase())) return;
-    let sc = c.length;
-    const sentenceStart = k === 0 || /[.?!]$/.test(ws[k - 1].w.trim());
-    if (/^[A-Z]/.test(c) && !sentenceStart) sc += 3;
-    if (/\d/.test(c)) sc += 6;
+    if (!c || STOP.has(c.toLowerCase()) || labelNumber(ws[k - 1] && clean(ws[k - 1].w), w.w, k < 2 || ends(ws[k - 2]))) return;
+    const sc = wordWeight(c, { start: k === 0 || ends(ws[k - 1]), end: k === ws.length - 1 || /[.?!,;:]$/.test(w.w.trim()) });
     if (sc > score) { score = sc; best = c; }
   });
   return best;
@@ -137,6 +135,8 @@ function statOf(ws: Word[]): { value: string; label: string } | null {
     let v: string | null = null;
     if (NUM_RE.test(c) && c.replace(/\D/g, '').length > 0) v = c;
     else if (NUM_WORDS[c.toLowerCase()] && i + 1 < ws.length) v = NUM_WORDS[c.toLowerCase()];
+    const unit = /^(percent|million|billion|thousand|lakh|crore|x|times)$/i.test(clean(ws[i + 1]?.w ?? ''));
+    if (v && !unit && labelNumber(ws[i - 1] && clean(ws[i - 1].w), ws[i].w, i < 2 || ends(ws[i - 2]))) v = null;
     if (v) {
       const nx = clean(ws[i + 1]?.w ?? '').toLowerCase();
       if (nx === 'percent') v += '%';
@@ -189,6 +189,14 @@ export function pickWeighted<T extends string>(r: () => number, weights: Partial
 }
 
 const sentence = (ws: Word[], max = 6) => ws.slice(0, max).map((w) => clean(w.w)).filter(Boolean).join(' ');
+/** The line a card or title quotes: one sentence, past a two-word opener like "Part 1." (a hook keeps every word: its captions are hidden). */
+const lineOf = (ws: Word[]) => {
+  const cut = ws.findIndex(ends);
+  const from = cut >= 0 && cut < 2 && ws.length - cut > 2 ? ws.slice(cut + 1) : ws;
+  const stop = from.findIndex(ends);
+  return stop < 0 ? from : from.slice(0, stop + 1);
+};
+const line = (ws: Word[], max = 6) => sentence(lineOf(ws), max);
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
 export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that show a keyword/stat beside or above the speaker. */
@@ -253,7 +261,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const len = outE - outS;
     const text = b.map((w) => w.w).join(' ');
     const icon = iconForText(text, pack.icon);
-    const kw = keywordOf(b);
+    const kw = keywordOf(lineOf(b)) || keywordOf(b); // from the sentence the card quotes
     const base = { key: `w${b[0].i ?? i}`, outS, outE, text, kw };
     let shot: Shot;
     if (i === 0) {
@@ -267,7 +275,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       if (solo) shot.layout = shot.auto = 'poster';
     } else if (i === bs.length - 1 && CTA_RE.test(text)) {
       const lay: LayoutKind = ownLay() ?? (prev === 'split' || prev === 'circle' ? 'card' : 'split');
-      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: sentence(b, 6), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
+      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: line(b, 6), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
       if (lay === 'card') shot.card = 'editorial';
     } else {
       const stat = statOf(b);
@@ -288,8 +296,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
         if (prev) avoid.add(prev);
         if (!allowMG) for (const l of MG_LAYOUTS) avoid.add(l);
         const layout = pickWeighted<LayoutKind>(r, mix, avoid, G.layouts);
-        if (PANEL_LAYOUTS.has(layout)) shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'keyword', text: kw || sentence(b, 2), sub: sentence(b, 7), icon: iconForText(kw, icon) } };
-        else if (layout === 'card') shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'quote', text: sentence(b, 7), icon } };
+        if (PANEL_LAYOUTS.has(layout)) shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'keyword', text: kw || line(b, 2), sub: line(b, 7), icon: iconForText(kw, icon) } };
+        else if (layout === 'card') shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'quote', text: line(b, 7), icon } };
         else shot = { ...base, layout, auto: layout, zoom: layout === 'punch' ? 1.16 + r() * 0.08 : 1.0 };
       }
       if (shot.layout === 'card') shot.card = cardFor(shot.mg, pack, r);
@@ -352,8 +360,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       s.zoom = L === 'punch' ? 1.18 : 1;
       if (L === 'full') s.mg = s.mg?.kind === 'hook' ? s.mg : undefined;
       else if (L === 'punch') s.mg = undefined;
-      else if (PANEL_LAYOUTS.has(L)) s.mg = keepMg && keepMg.kind !== 'quote' && keepMg.kind !== 'word' ? keepMg : { kind: 'keyword', text: s.kw || sentence(b, 2), sub: sentence(b, 7), icon: iconForText(s.kw, icon) };
-      else if (L === 'card') { s.mg = keepMg && keepMg.kind !== 'word' ? keepMg : { kind: 'quote', text: sentence(b, 7), icon }; s.card = cardFor(s.mg, pack, rng(hashStr(s.key))); }
+      else if (PANEL_LAYOUTS.has(L)) s.mg = keepMg && keepMg.kind !== 'quote' && keepMg.kind !== 'word' ? keepMg : { kind: 'keyword', text: s.kw || line(b, 2), sub: line(b, 7), icon: iconForText(s.kw, icon) };
+      else if (L === 'card') { s.mg = keepMg && keepMg.kind !== 'word' ? keepMg : { kind: 'quote', text: line(b, 7), icon }; s.card = cardFor(s.mg, pack, rng(hashStr(s.key))); }
       else if (L === 'behind') { s.mg = s.mg?.kind === 'hook' ? s.mg : undefined; s.behind = s.kw || clean(b[0]?.w ?? ''); }
       else if (L === 'broll') s.mg = s.mg?.kind === 'hook' ? s.mg : undefined;
     }

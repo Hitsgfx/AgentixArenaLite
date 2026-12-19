@@ -175,7 +175,7 @@ async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   if (asrc) {
     const voice = o.audio ? buildAudio(o.audio, o.edit, o.audioFilter) : null;
     const sr = voice?.sampleRate ?? bed!.sampleRate;
-    const mixed = bed ? mixDown(voice, bed, sr, Math.max(1, Math.round(o.edit.duration * sr))) : voice!;
+    const mixed = mixDown(voice, bed ?? null, sr, Math.max(1, Math.round(o.edit.duration * sr)));
     await asrc.add(mixed);
     asrc.close();
   }

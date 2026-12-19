@@ -1,5 +1,6 @@
 // Background music + sound effects, synthesised on the device with Web Audio and mixed under the voice.
 // Nothing is downloaded and nothing is licensed: every track and effect is generated here, so it is free to use anywhere.
+import { loudness } from './loudness.ts';
 import type { Edit } from './style';
 import type { GroupId } from './looks';
 
@@ -751,7 +752,8 @@ export function voiceGain(src: AudioBuffer, edit: Edit): number {
   return Math.min(dB(-16) / rms, 0.89 / (peak || 1), 6) || 1;
 }
 
-/** Voice + bed into one stereo buffer, then a look-ahead peak limiter at -1 dBFS. */
+const TARGET_LUFS = -14;
+/** Voice + bed into one stereo buffer, raised or lowered to -14 LUFS (what Shorts and Reels play at), then a look-ahead peak limiter at -1 dBFS. */
 export function mixDown(voice: AudioBuffer | null, bed: AudioBuffer | null, sr: number, len: number): AudioBuffer {
   const out = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: sr });
   const L = out.getChannelData(0), R = out.getChannelData(1);
@@ -764,6 +766,10 @@ export function mixDown(voice: AudioBuffer | null, bed: AudioBuffer | null, sr: 
     const a = bed.getChannelData(0), b = bed.numberOfChannels > 1 ? bed.getChannelData(1) : a;
     const n = Math.min(len, a.length);
     for (let i = 0; i < n; i++) { L[i] += a[i]; R[i] += b[i]; }
+  }
+  if (voice) { // a music-only render keeps its own level
+    const g = Math.min(dB(TARGET_LUFS - loudness(L, R, sr)), 8);
+    for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g; }
   }
   limit(L, R, sr, 0.89);
   return out;

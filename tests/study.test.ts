@@ -44,9 +44,9 @@ test('phrases hold at most 6 words, break at punctuation and lose nothing', () =
   assert.deepEqual(phrases(say('a b, c d')).map((x) => x.length), [2, 2]);
   assert.deepEqual(phrases([]), []);
 });
-test('the key word is the number, else the longest word', () => {
+test('the key word is the number, else the word that says most', () => {
   assert.equal(keyIndex(['we', 'grew', '45%', 'already']), 2);
-  assert.equal(keyIndex(['a', 'simple', 'idea']), 1);
+  assert.equal(keyIndex(['a', 'simple', 'idea']), 2); // the thing, not how it is described
   assert.equal(keyIndex(['here', 'is', 'how', 'to', 'win']), 4); // never a filler word while another one is there
   assert.equal(keyIndex(['we', 'tried', '45'], false), 1);
   assert.equal(keyIndex([]), 0);

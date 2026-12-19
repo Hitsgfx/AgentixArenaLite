@@ -4,6 +4,7 @@ import type { Pack } from './packs';
 import type { Word } from './style';
 import { setText, resetTracking, layWords, hexA } from './text.ts';
 import { clamp01, outExpo } from './ease.ts';
+import { wordWeight } from './keyword.ts';
 
 export interface MixFont { font: string; weight: number; italic?: boolean; upper?: boolean }
 export interface MixStyle { key: MixFont; small: MixFont; keyColor: string; smallColor: string; glow?: string; shadow?: string }
@@ -18,10 +19,10 @@ export const mixFonts = (pack: Pack): Pick<MixStyle, 'key' | 'small'> => ({
 /** Words that carry no meaning on their own: never big, never a chip. */
 export const FILLER = /^(a|an|the|and|or|but|so|to|of|in|on|at|for|with|is|are|was|were|be|it|its|i|im|ive|we|us|our|me|my|he|she|his|her|who|how|why|about|after|again|because|before|being|could|every|first|from|have|here|heres|into|just|like|more|most|over|really|should|some|that|thats|their|them|then|there|theres|these|they|thing|things|this|those|very|want|well|what|when|where|which|while|will|with|would|you|your|youre)$/i;
 
-/** Index of the word to make big: the longest word that says something; numbers first, unless the scene already shows one. */
+/** Index of the word to make big: the one that says most (wordWeight); numbers first, unless the scene already shows one. */
 export function keyIndex(words: string[], numbers = true): number {
-  let hi = 0, best = -1;
-  words.forEach((w, i) => { const c = w.replace(/[^\p{L}\p{N}]/gu, ''); const s = /\d/.test(c) ? (numbers ? 40 : 0) : FILLER.test(c) ? c.length / 100 : c.length; if (s > best) { best = s; hi = i; } });
+  let hi = 0, best = -Infinity;
+  words.forEach((w, i) => { const c = w.replace(/[^\p{L}\p{N}]/gu, ''); const s = /\d/.test(c) ? (numbers ? 40 : -30) : FILLER.test(c) ? c.length / 100 - 20 : wordWeight(w, { start: i === 0, end: i === words.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
 }
 

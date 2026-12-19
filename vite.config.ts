@@ -37,8 +37,11 @@ const localApi = (env: AdminEnv): Plugin => {
         const ok = await signedIn(new Request('http://localhost/', { headers: { cookie: req.headers.cookie ?? '' } }), env);
         const r = ok ? await handleDrive(req.url ?? '/', env, req.headers.range) : new Response('{"error":"Sign in first"}', { status: 401 });
         res.writeHead(r.status, Object.fromEntries(r.headers));
-        if (r.body) await pipeline(Readable.fromWeb(r.body as ReadableStream), res).catch(() => {}); // the page stopped reading
-        else res.end();
+        if (!r.body) { res.end(); return; }
+        const clip = Readable.fromWeb(r.body as ReadableStream);
+        clip.on('error', () => {}); // Google dropped the clip after the page left: without a listener that ends the whole server
+        await pipeline(clip, res).catch(() => {}); // the page stopped reading, or the clip broke off
+
       } catch (e) { next(e); }
     });
   };

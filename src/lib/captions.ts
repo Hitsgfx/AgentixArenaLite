@@ -4,6 +4,7 @@ import type { CaptionStyleId, Pack } from './packs';
 import type { CapGroup } from './style';
 import { capFont, caseText, placed, setText, resetTracking, hexA, lift, lum, type Hit, type TextProps, type WordLay, layWords } from './text';
 import { clamp01, outExpo } from './ease';
+import { wordWeight } from './keyword.ts';
 import { drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
 
 export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number }
@@ -11,8 +12,8 @@ export interface CapGeo { capY: number; capSize: number; W: number; H: number; l
 const back = (t: number) => { t = clamp01(t); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
 
 function strongest(parts: string[]) {
-  let hi = -1, best = 0;
-  parts.forEach((p, i) => { const c = p.replace(/[^\p{L}\p{N}]/gu, ''); if (c.length > best && c.length > 3) { best = c.length; hi = i; } });
+  let hi = -1, best = 3;
+  parts.forEach((p, i) => { const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
 }
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };
@@ -306,7 +307,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
       const f = mixFonts(pack), hi = ov.accent ?? pack.accent;
       const st: MixStyle = {
         key: { font: ov.font ?? f.key.font, weight: ov.weight ?? f.key.weight, italic: ov.italic, upper: ov.textCase ? ov.textCase === 'upper' : f.key.upper }, small: f.small,
-        keyColor: ov.accent || light || lum(hi) >= 0.16 ? hi : lift(hi, 0.3), smallColor: fill('#FFFFFF'), glow: neon ? hi : undefined, shadow: light ? undefined : 'rgba(0,0,0,0.6)',
+        keyColor: accT(hi), smallColor: fill('#FFFFFF'), glow: neon ? hi : undefined, shadow: light ? undefined : 'rgba(0,0,0,0.6)',
       };
       const fitW = W * (W > H ? 0.42 : 0.84), say = cap.words.map((w) => w.w);
       let lay = mixLayout(ctx, say, st, fitW, base * 2.1, base * 0.95);

@@ -35,7 +35,7 @@ async function sendFile(id: string, range: string | null, get: typeof fetch): Pr
   try {
     const r = await get(`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`, { headers: range ? { Range: range } : {} });
     const type = r.headers.get('content-type') ?? '';
-    if (!r.ok || !/^(video|audio|image)\//.test(type)) { void r.body?.cancel(); return reply(404, { error: 'This clip is private or gone.' }); }
+    if (!r.ok || !/^(video|audio|image)\//.test(type)) { r.body?.cancel().catch(() => {}); return reply(404, { error: 'This clip is private or gone.' }); }
     const headers = new Headers({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
     for (const h of ['content-length', 'content-range']) { const v = r.headers.get(h); if (v) headers.set(h, v); }
     return new Response(r.body, { status: r.status, headers });

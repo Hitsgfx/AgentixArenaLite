@@ -561,7 +561,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       setText(ctx, { font: 'Instrument Serif', weight: 400, italic: true }, Math.min(X.pola.bot * 0.46, 64 * k));
       ctx.fillStyle = '#2E2925';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${pack.subject.toLowerCase()}, nº ${String(mgIndex(edit, si)).padStart(2, '0')}`, w.x + w.w / 2, w.y + w.h + X.pola.bot * 0.5);
+      ctx.fillText(`${pack.subject ? pack.subject.toLowerCase() + ', ' : ''}nº ${String(mgIndex(edit, si)).padStart(2, '0')}`, w.x + w.w / 2, w.y + w.h + X.pola.bot * 0.5);
       ctx.textAlign = 'left';
       ctx.restore();
     }
@@ -953,28 +953,40 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     ctx.restore();
   }
 
+  const cp = o.text?.caption ?? {};
+  let capY = o.capStyle === 'mixed' && H / W > 1.5 && !hasBg(shot) && shot.layout !== 'card' ? H * MIXED_Y : g.capY;
+  if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
+  if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
+  if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
+  let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
+  // 16:9: graphics own the left half, so captions sit under the speaker on the right.
+  const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
+  if (isPage(shot.layout) && cp.x == null) ov = { ...ov, x: pageRects(shot.layout, W, H).capX };
+  if (shot.layout === 'phone' && W > H && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 }; // beside the phone there is less than half the width
+  if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
+  // Captions that sit on the preset background rather than footage need dark ink on light presets.
+  const onBg = isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
+  // Over footage the words get a dark fade from the nearest edge, so they read on a white shirt too. It sits under the effects and holds for
+  // the whole shot (no flicker between captions); titles bring their own, and styles with a box don't need it.
+  if (o.captions && cp.visible !== false && !onBg && !visualOn && shot.layout !== 'poster' && shot.mg?.kind !== 'hook' && !['box', 'ticker', 'frosted'].includes(o.capStyle)) {
+    const a = lockEnd(shot) > 0 ? clamp01((lt - lockEnd(shot) + 0.15) / 0.3) : 1;
+    const cy = (ov.y ?? capY / H) * H, up = cy < H / 2, reach = g.capSize * u * (['mixed', 'one', 'stack'].includes(o.capStyle) ? 4.5 : 3.2);
+    const dark = a * (['pop', 'karaoke', 'marker', 'one', 'stack'].includes(o.capStyle) ? 0.46 : 0.62); // the first group has a dark outline already
+    const from = up ? cy + reach : cy - reach, f = ctx.createLinearGradient(0, from, 0, up ? 0 : H);
+const full = reach / Math.max(1, up ? from : H - from); // full strength at the caption line, then level
+    for (let i = 0; i <= 12; i++) { const p = clamp01(i / 12 / full); f.addColorStop(i / 12, `rgba(0,0,0,${dark * p * p * (3 - 2 * p)})`); }
+    ctx.fillStyle = f; ctx.fillRect(leftPanel ? W / 2 : 0, up ? 0 : from, leftPanel ? W / 2 : W, up ? from : H - from);
+  }
+
   if (fx.length && !visualOn) drawOverFx(ctx, W, H, fx, { t, lt, dur, edit, shot, pack, text: o.fxText, footage: !hasBg(shot) && shot.layout !== 'card', faceX: o.face.x, mixed: o.capStyle === 'mixed', page: isPage(shot.layout) ? pageTags(shot.layout, W, H) : undefined });
 
   if (o.only === 'captions') { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); }
   if (o.captions && !visualOn && shot.layout !== 'poster') {
     const hookOn = edit.shots[0]?.mg?.kind === 'hook' && hp.visible;
     const cap = edit.caps.find((c) => t >= c.outS && t < c.outE);
-    const cp = o.text?.caption ?? {};
     // A bottom lockup (main word or duotone poster) stands in for the captions while it is up.
     const lockOn = hp.visible && lockEnd(shot) > 0 && lt < lockEnd(shot) + 0.05;
     if (cap && cp.visible !== false && !lockOn && !(hookOn && cap.outS < edit.hookEnd - 1e-3)) {
-      let capY = o.capStyle === 'mixed' && H / W > 1.5 && !hasBg(shot) && shot.layout !== 'card' ? H * MIXED_Y : g.capY;
-      if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
-      if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
-      if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
-      let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
-      // 16:9: graphics own the left half, so captions sit under the speaker on the right.
-      const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
-      if (isPage(shot.layout) && cp.x == null) ov = { ...ov, x: pageRects(shot.layout, W, H).capX };
-      if (shot.layout === 'phone' && W > H && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 }; // beside the phone there is less than half the width
-      if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
-      // Captions that sit on the preset background rather than footage need dark ink on light presets.
-      const onBg = isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
       const light = onBg && !keyed && lum(pack.bg) > 0.4;
       // Text layers (graphics rules §7): one layer speaks at a time; the Normal caption is hidden, not removed.
       const layer = layerFor(o.textLayer, shot, cap, cap === edit.caps[edit.caps.length - 1]);
@@ -998,12 +1010,12 @@ function mgIndex(edit: Edit, si: number) {
 }
 
 let demoSpk: HTMLCanvasElement | null = null;
-/** The previews' speakers: small silent loops, one outfit each (private, git-ignored). Without them a demo shows a silhouette. */
+/** The previews' speakers: small silent loops, one outfit each (public/demo). Without them a demo shows a silhouette. */
 type DemoSpeaker = { src: string; face: Face; v?: HTMLVideoElement; used: number };
 let demoCast: DemoSpeaker[] = [];
 let demoUsers = 0; // the New video window can sit over the Library, both showing demos
 export function playDemoSpeakers(on: boolean) {
-  if (on && !demoCast.length) void fetch('/local/demo/cast.json').then((r) => r.json()).then((c: DemoSpeaker[]) => { demoCast = c; }).catch(() => {});
+  if (on && !demoCast.length) void fetch('/demo/cast.json').then((r) => r.json()).then((c: DemoSpeaker[]) => { demoCast = c; }).catch(() => {});
   demoUsers += on ? 1 : -1;
   if (demoUsers <= 0) demoCast.forEach((s) => s.v?.pause());
 }

@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.9.7';
+export const VERSION = '0.9.8';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Smarter edits: no big "1" from "Part 1", better key words, labels that match your topic, captions you can read on any shirt, and exports at full volume',
   'Templates by category: Editor\'s Choice, Classic and Social Media, with each theme in its own section',
   'B-roll in every template, from a library you connect with a Google Drive folder link',
   'Full-width pages on desktop',
