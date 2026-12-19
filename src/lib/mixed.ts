@@ -17,7 +17,7 @@ export const mixFonts = (pack: Pack): Pick<MixStyle, 'key' | 'small'> => ({
 });
 
 /** Words that carry no meaning on their own: never big, never a chip. */
-export const FILLER = /^(a|an|the|and|or|but|so|to|of|in|on|at|for|with|is|are|was|were|be|it|its|i|im|ive|we|us|our|me|my|he|she|his|her|who|how|why|about|after|again|because|before|being|could|every|first|from|have|here|heres|into|just|like|more|most|over|really|should|some|that|thats|their|them|then|there|theres|these|they|thing|things|this|those|very|want|well|what|when|where|which|while|will|with|would|you|your|youre)$/i;
+export const FILLER = /^(a|an|the|and|or|but|so|to|of|in|on|at|for|with|is|are|was|were|be|it|its|i|im|ive|we|us|our|me|my|he|she|his|her|who|how|why|about|after|again|because|before|being|could|every|first|from|have|here|heres|into|just|like|more|most|over|really|should|some|that|thats|their|them|then|there|theres|these|they|thing|things|this|those|very|want|well|what|when|where|which|while|will|with|would|you|your|youre|any|all|no|not|ill|youll|weve|dont|didnt|doesnt|cant|wont|can|one|each|both|than|do|does|did|done|has|had|am|as|if|up|out|off)$/i;
 
 /** Index of the word to make big: the one that says most (wordWeight); numbers first, unless the scene already shows one. */
 export function keyIndex(words: string[], numbers = true): number {

@@ -5,7 +5,7 @@ import type { CapGroup } from './style';
 import { capFont, caseText, placed, setText, resetTracking, hexA, lift, lum, type Hit, type TextProps, type WordLay, layWords } from './text';
 import { clamp01, outExpo } from './ease';
 import { wordWeight } from './keyword.ts';
-import { drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
+import { FILLER, drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
 
 export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number }
 
@@ -13,7 +13,7 @@ const back = (t: number) => { t = clamp01(t); const c1 = 1.9, c3 = c1 + 1; retur
 
 function strongest(parts: string[]) {
   let hi = -1, best = 3;
-  parts.forEach((p, i) => { const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
+  parts.forEach((p, i) => { if (FILLER.test(p.replace(/[^\p{L}\p{N}]/gu, ''))) return; const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
 }
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };

@@ -112,13 +112,15 @@ const STOP = new Set('a an the and or but so to of in on at for with from by is 
 export const clean = (w: string) => w.replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, '');
 
 const ends = (w?: Word) => /[.?!]$/.test(w?.w.trim() ?? '');
-export function keywordOf(ws: Word[]): string {
+/** dangling: the words stop mid-phrase ("…a board of colorful sticky" | "notes"), so the last one is only half of something. */
+export function keywordOf(ws: Word[], dangling = false): string {
   let best = '', score = -Infinity;
   ws.forEach((w, k) => {
     const c = clean(w.w);
     if (!c || STOP.has(c.toLowerCase()) || labelNumber(ws[k - 1] && clean(ws[k - 1].w), w.w, k < 2 || ends(ws[k - 2]))) return;
-    const sc = wordWeight(c, { start: k === 0 || ends(ws[k - 1]), end: k === ws.length - 1 || /[.?!,;:]$/.test(w.w.trim()) });
-    if (sc > score) { score = sc; best = c; }
+    const last = k === ws.length - 1;
+    const sc = wordWeight(c, { start: k === 0 || ends(ws[k - 1]), end: (last && !dangling) || /[.?!,;:]$/.test(w.w.trim()) }) - (last && dangling ? 3 : 0);
+    if (sc >= score) { score = sc; best = c; }
   });
   return best;
 }
@@ -197,6 +199,11 @@ const lineOf = (ws: Word[]) => {
   return stop < 0 ? from : from.slice(0, stop + 1);
 };
 const line = (ws: Word[], max = 6) => sentence(lineOf(ws), max);
+/** A call to action up to its first comma or "and": "Comment PROMPT", not "Comment PROMPT and I'll". */
+const ask = (ws: Word[]) => {
+  const l = lineOf(ws), stop = l.findIndex((w, i) => i > 0 && (/[,;:]$/.test(w.w.trim()) || /^(and|so|because)$/i.test(clean(l[i + 1]?.w ?? ''))));
+  return sentence(stop < 0 ? l : l.slice(0, stop + 1), 6);
+};
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
 export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that show a keyword/stat beside or above the speaker. */
@@ -261,7 +268,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const len = outE - outS;
     const text = b.map((w) => w.w).join(' ');
     const icon = iconForText(text, pack.icon);
-    const kw = keywordOf(lineOf(b)) || keywordOf(b); // from the sentence the card quotes
+    const said = lineOf(b), open = i < bs.length - 1 && said.at(-1) === b.at(-1) && !/[.?!,;:]$/.test(b.at(-1)!.w.trim());
+    const kw = keywordOf(said, open) || keywordOf(b); // from the sentence the card quotes
     const base = { key: `w${b[0].i ?? i}`, outS, outE, text, kw };
     let shot: Shot;
     if (i === 0) {
@@ -275,7 +283,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       if (solo) shot.layout = shot.auto = 'poster';
     } else if (i === bs.length - 1 && CTA_RE.test(text)) {
       const lay: LayoutKind = ownLay() ?? (prev === 'split' || prev === 'circle' ? 'card' : 'split');
-      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: line(b, 6), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
+      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: ask(b), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
       if (lay === 'card') shot.card = 'editorial';
     } else {
       const stat = statOf(b);

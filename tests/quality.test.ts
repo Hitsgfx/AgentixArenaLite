@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEdit, keywordOf } from '../src/lib/style.ts';
 import { packById, scriptSubject } from '../src/lib/packs.ts';
+import { FILLER } from '../src/lib/mixed.ts';
 import { loudness } from '../src/lib/loudness.ts';
 import { mixDown } from '../src/lib/sound.ts';
 
@@ -23,6 +24,12 @@ test('key words are the point of the line, not its longest word', () => {
   assert.equal(key('you can turn any topic into a picture you understand at a glance.'), 'glance');
   assert.equal(key('Go to ChatGPT and start a new chat.'), 'chatgpt');
   assert.notEqual(key('Part 1. Go to ChatGPT'), '1');
+});
+
+test('a phrase cut in half by the next shot does not become the title', () => {
+  assert.equal(keywordOf(say('It turns the topic into a board of colorful sticky'), true), 'board');
+  const w = say('Here is the opening line for everyone watching. Then you look at it for a while. Comment prompt, and I will send you exactly what to type.');
+  assert.equal(buildEdit(w, w.at(-1)!.e + 0.3, packById('launch'), 1, { cutout: true }).shots.flatMap((x) => (x.mg?.kind === 'cta' ? [x.mg.text] : []))[0], 'Comment prompt');
 });
 
 test('a card never quotes across "Part 1." into the next sentence', () => {
@@ -56,4 +63,9 @@ test('loudness: a 997 Hz tone at -23 dBFS in both channels reads -23 LUFS, and t
     assert.ok(Math.abs(loudness(out.getChannelData(0), out.getChannelData(1), sr) + 14) < 1.1);
     assert.ok(out.getChannelData(0).every((x) => Math.abs(x) <= 0.8901));
   } finally { g.AudioBuffer = old; }
+});
+
+test('fillers are never the coloured word', () => {
+  for (const w of ['of', 'any', 'with', 'Ill', 'the', 'your']) assert.ok(FILLER.test(w), w);
+  for (const w of ['notes', 'ChatGPT', 'image', 'glance']) assert.ok(!FILLER.test(w), w);
 });
