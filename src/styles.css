@@ -528,6 +528,13 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .tpick { display: block; width: 100%; text-align: left; padding: 0; }
 .tpick:disabled { opacity: 1; }
 .tdel { margin: auto 8px 0; }
+.wfix { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.wfix input, .wall input { width: 12em; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel); color: var(--ink); font: inherit; }
+.wmore { margin-top: 10px; } .wmore summary { cursor: pointer; font-size: 13px; }
+.wmore textarea { width: 100%; margin: 8px 0; padding: 8px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); color: var(--ink); font: inherit; resize: vertical; }
+.wall { display: flex; flex-wrap: wrap; gap: 2px; max-height: 190px; overflow: auto; margin-top: 8px; }
+.wall button { padding: 2px 5px; border-radius: 6px; color: var(--ink); font-size: 13px; } .wall button:hover { background: var(--line); }
+.wall button.on { background: var(--orange); color: #111; }
 .tcard.on { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
 .tcard.off .tpick, .tcard.off .tnote { opacity: .45; }
 .tprev { position: relative; background: #000; display: grid; place-items: center; overflow: hidden; }

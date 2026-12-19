@@ -59,6 +59,8 @@ export interface Scene {
   graphic?: Graphic;
   /** 'pack': the page and titles take the template's colours and fonts, not the paper desk's. Set from the plan. */
   look?: 'pack';
+  /** The user put the speaker back here: a new plan for the same video keeps it. */
+  kept?: true;
 }
 /** A library sound (file) or a built-in one (fx) on an exact moment. len: seconds to play; vol: 1 = as it is. */
 export interface PlanSound { at: number; file?: string; fx?: 'whoosh' | 'click' | 'capture' | 'pop'; len?: number; vol?: number; /** Its loudest point lands on the moment, not its start: a slap with a rustle before it. */ peak?: boolean }

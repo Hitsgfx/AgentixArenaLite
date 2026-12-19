@@ -44,6 +44,8 @@ import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/aut
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
+import { fixItems, moveEdits, spanOf } from '../lib/wordcheck';
+import CheckWords from '../components/CheckWords';
 import { fromHit, loudest, playable } from '../lib/plansound';
 import type { Pics } from '../lib/scenedraw';
 import PlanCard from './editor/PlanCard';
@@ -549,7 +551,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     const idx = g.words.map((w) => w.i!).filter((i) => i != null);
     if (!idx.length) return;
     const parts = text.trim().split(/\s+/).filter(Boolean);
-    const old = idx.map((i) => project.words[i]);
+    const spans = idx.map((i, k) => spanOf(project.words, i, g.words[k].w)), old = idx.map((i, k) => ({ ...project.words[i], w: g.words[k].w, e: project.words[i + spans[k] - 1].e })); // "/mindmap" stands for two heard words
     let repl: Word[];
     if (parts.length === old.length) repl = old.map((w, k) => ({ ...w, w: parts[k] }));
     else {
@@ -558,8 +560,22 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       repl = parts.map((w, k) => ({ w, s: s + k * st, e: s + (k + 1) * st - 0.01 }));
     }
     const words = [...project.words];
-    words.splice(idx[0], idx[idx.length - 1] - idx[0] + 1, ...repl);
-    upd({ words });
+    words.splice(idx[0], idx[idx.length - 1] - idx[0] + spans[spans.length - 1], ...repl);
+    void setWords(words);
+  };
+  /** Corrected words: captions follow by themselves, hand-made captions get the same fix, and a Smart AI edit is written again from the new words. One undo step. */
+  const setWords = async (words: Word[]) => {
+    if (!project || !edit) return;
+    const smart = project.plan?.by === 'smart', rows = smart ? await brollRows() : [], segs = edit.segs;
+    upd((p) => {
+      const fixed = p.timeline && fixItems(p.timeline, p.words, words), tl = fixed && { ...fixed, shotEdits: moveEdits(fixed.shotEdits, p.words, words) };
+      const now: Project = { ...p, words, ...(p.shotEdits && { shotEdits: moveEdits(p.shotEdits, p.words, words) }), ...(tl && { timeline: tl }) };
+      if (!smart || !p.plan) return now;
+      const next = smartPlan(words, p.srcDur, { rows, segs, effects: !p.noZoom }), kept = p.plan.scenes.filter((x) => x.kept);
+      const plan = { ...next, scenes: next.scenes.map((x) => (kept.some((k) => Math.abs(k.start - x.start) < 0.3) ? { start: x.start, on: 'face' as const, zoom: 1.12, kept: true as const } : x)) };
+      const cut = renderEdit({ ...now, plan }, pack, { hook: hookPick }); // from the new words, so the saved captions are the new ones too
+      return { ...withTimeline(now, cut, (t) => planClips(t, plan, cut)), plan };
+    }, false, true, true);
   };
 
   const getAudio = async () => {
@@ -640,7 +656,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     return `${plan.scenes.length} scenes: ${n} with graphics${b ? `, ${b} with B-roll` : ''}. Wrong one? Open Shots and press "Show speaker".`;
   };
   /** One scene of a smart plan back to the speaker, for when the app read the line wrong. */
-  const sceneToSpeaker = (key: string) => upd((p) => { const i = +key.slice(4); return p.plan ? { plan: { ...p.plan, scenes: p.plan.scenes.map((s, k) => (k === i ? { start: s.start, on: 'face' as const, zoom: 1.12 } : s)), sounds: p.plan.sounds?.filter((x) => x.at < p.plan!.scenes[i].start || x.at >= (p.plan!.scenes[i + 1]?.start ?? Infinity)) }, ...(p.timeline && { timeline: { ...p.timeline, tracks: p.timeline.tracks.map((t) => (t.kind === 'broll' ? { ...t, items: t.items.filter((x) => x.props.shotKey !== key) } : t)) } }) } : {}; }, false, true, true);
+  const sceneToSpeaker = (key: string) => upd((p) => { const i = +key.slice(4); return p.plan ? { plan: { ...p.plan, scenes: p.plan.scenes.map((s, k) => (k === i ? { start: s.start, on: 'face' as const, zoom: 1.12, kept: true as const } : s)), sounds: p.plan.sounds?.filter((x) => x.at < p.plan!.scenes[i].start || x.at >= (p.plan!.scenes[i + 1]?.start ?? Infinity)) }, ...(p.timeline && { timeline: { ...p.timeline, tracks: p.timeline.tracks.map((t) => (t.kind === 'broll' ? { ...t, items: t.items.filter((x) => x.props.shotKey !== key) } : t)) } }) } : {}; }, false, true, true);
   const removePlan = () => upd((p) => ({ ...(edit && p.timeline ? withTimeline(p, edit, dropPlanClips) : {}), plan: undefined }), false, true, true);
 
   const pickCanvasPhoto = async (f: File, say = toast) => {
@@ -900,7 +916,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   if (stage === 'setup' && setup) {
     const sp = setup.p;
     return <AiSetup key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words}
-      initial={aiChoicesOf(sp)} found={setup.found} rerun={setup.rerun} onBack={leaveSetup} onRun={runSetup} />;
+      initial={aiChoicesOf(sp)} found={setup.found} rerun={setup.rerun} onWords={(words) => { setSetup((x) => x && { ...x, p: { ...x.p, words } }); if (setup.rerun) void setWords(words); }} onBack={leaveSetup} onRun={runSetup} />;
   }
 
   if (stage === 'relink' && project) {
@@ -1194,6 +1210,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           )}
           {tab === 'captions' && (
             <>
+          <CheckWords words={project.words} onWords={(w) => void setWords(w)} onSeek={(t) => seekRef.current?.(toOut(edit.segs, t) + 0.01)} />
           <div className="card">
             <div className="card-h"><div className="card-t">Caption text</div><div className="card-n">{edit.caps.length} lines</div></div>
             <div className="caps">

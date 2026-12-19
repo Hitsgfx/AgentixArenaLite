@@ -3,6 +3,7 @@ import { ASPECTS, type Aspect } from '../../lib/packs';
 import { aiSegs, type AiChoices } from '../../lib/aiedit';
 import type { Word } from '../../lib/style';
 import { MorphGroup } from '../../components/Morph';
+import CheckWords from '../../components/CheckWords';
 
 type Flag = 'cuts' | 'broll' | 'cleanup' | 'effects' | 'subtitles';
 const CHIPS: { id: Flag; name: string; note: string }[] = [
@@ -24,12 +25,14 @@ interface Props {
   found: { x: number; y: number };
   /** Opened from the editor's "Re-run AI edit". */
   rerun?: boolean;
+  /** The user corrected a misheard word. */
+  onWords: (words: Word[]) => void;
   onBack: () => void;
   onRun: (c: AiChoices) => Promise<void> | void;
 }
 
 /** AI edit setup: between transcription and the editor. Nothing is saved until "Edit with AI". */
-export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, initial, found, rerun, onBack, onRun }: Props) {
+export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, initial, found, rerun, onWords, onBack, onRun }: Props) {
   const [c, setC] = useState<AiChoices>(initial);
   const drag = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -70,6 +73,7 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
           </div>
 
           <div className="ai-side">
+            <CheckWords words={words} onWords={onWords} />
             <div className="card">
               <div className="card-h"><div className="card-t">Output</div></div>
               <MorphGroup className="seg" value={c.aspect} onChange={(a) => set({ aspect: a as Aspect })} options={SHAPES.map((a) => ({ id: a, label: a }))} />

@@ -49,7 +49,7 @@ export function defaultTimeline(edit: Edit, p: Pick<Project, 'srcDur' | 'words' 
   const snd = soundOf(p.sound);
   const video = edit.segs.map((g) => ({ id: uid(), start: g.outS, end: g.outE, srcIn: g.srcS, srcOut: g.srcE, props: auto() }));
   const caption = edit.caps.map((c, i) => {
-    const ws = c.words.map((w) => ({ ...src(w), i: w.i }));
+    const ws = c.words.map((w) => ({ ...src(w), w: w.w, i: w.i })); // the words as shown: "/mindmap", not "slash"
     return { id: `auto:caption:${i}:${ws[0].s}`, start: c.outS, end: c.outE, anchor: { srcS: ws[0].s, srcE: ws[ws.length - 1].e }, props: auto({ words: ws }) };
   });
   const text = edit.shots.filter((s) => s.mg || s.behind).map((s) => ({ id: `auto:text:${s.key}`, start: s.outS, end: s.outE, anchor: shotSrc(edit.segs, s.outS, s.outE), props: auto({ shotKey: s.key, mg: s.mg, behind: s.behind }) }));
