@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { VERSION, RELEASED, WHATS_NEW } from '../lib/version';
 import { storageInfo } from '../lib/db';
-import { authConfigured, type ProUser } from '../lib/auth';
+import { type ProUser } from '../lib/auth';
 import { routeHash, type MoreSub, type Tab } from '../lib/route';
 import PlanDoc from './pro/PlanDoc';
 import StyleTrainer from './pro/StyleTrainer';
@@ -27,8 +27,7 @@ function Status({ user }: { user: ProUser }) {
   const ua = navigator.userAgent;
   const chromium = /Chrome\//.test(ua) || /Edg\//.test(ua);
   const rows: [string, string, boolean][] = [
-    ['Sign-in', authConfigured ? 'Configured' : 'Not set up yet (preview mode)', authConfigured],
-    ['Signed in as', user.email + (user.preview ? ' (preview)' : ''), !user.preview],
+    ['Signed in as', `${user.name} (admin)`, true],
     ['Browser storage', store, store !== 'Not available'],
     ['App version', `v${VERSION} · ${RELEASED}`, true],
     ['Video engine', 'VideoEncoder' in window ? 'WebCodecs ready' : 'Not supported in this browser', 'VideoEncoder' in window],

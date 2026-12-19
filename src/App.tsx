@@ -4,7 +4,7 @@ import Projects from './views/Projects';
 import Library from './views/Library';
 import StartDialog, { type StartPick } from './views/start/StartDialog';
 import { listProjects } from './lib/db';
-import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
+import { currentUser, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
@@ -54,7 +54,7 @@ export default function App() {
   const go = (tab: Tab, sub?: MoreSub) => { if (tab !== 'library') setPick(null); const h = routeHash(tab, sub); setRoute(parseRoute(h)); history.replaceState(null, '', h); };
   const logout = async () => {
     if (signOutNeedsConfirm(stage, exporting) && !window.confirm('A video is still processing. Sign out anyway?')) return;
-    await signOut(); setUser(null);
+    try { await signOut(); setUser(null); } catch { toast("Couldn't sign out. Try again."); }
   };
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
@@ -107,7 +107,6 @@ export default function App() {
   }, [exporting]);
   useEffect(() => {
     currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
-    return onAuthChange((u) => setUser(u));
   }, []);
 
   if (!authReady) return <div className="page"><p className="note">Checking sign-in…</p></div>;
@@ -131,7 +130,7 @@ export default function App() {
             options={TABS.map((t) => ({ id: t.id, label: <>{Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}</> }))} />
         </nav>
         <div className="topbar-user">
-          <span title={user?.email}>{user?.email}{user?.preview ? ' (preview)' : ''}</span>
+          <span>{user?.name}</span>
           <button className="btn btn-g btn-sm" onClick={logout}>Sign out</button>
         </div>
         <button className="btn btn-o btn-sm" onClick={newVideo}>{Icon.plus}New video</button>
@@ -156,7 +155,7 @@ export default function App() {
                 <button className="btn btn-o" onClick={() => go('projects')}>Go to Projects</button>
               </div>
             )}
-            {tab === 'library' && <Library key={user?.email ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }}
+            {tab === 'library' && <Library key={user?.name ?? ''} current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }}
               stage={stage} exporting={exporting} pick={pick} onUseAsset={(row, blob, shot) => { setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row, blob, shot })); if (pick) go('editor'); }} />}
             {tab === 'renders' && <Renders />}
             {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}

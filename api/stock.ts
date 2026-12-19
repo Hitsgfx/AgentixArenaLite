@@ -1,4 +1,5 @@
 import { normPexels, normPixabay, interleave, byOrientation, parseStockQuery, cacheHeader, type StockItem } from '../src/lib/stock.js'; // .js: Vercel compiles to JS, so a .ts specifier fails at runtime
+import { signedIn } from '../src/lib/session.js';
 
 
 // A failing provider is skipped; nothing from the provider (error body, URL, key) reaches the client.
@@ -10,6 +11,7 @@ async function ask(url: string, init: RequestInit, norm: (j: unknown) => StockIt
 }
 
 export async function GET(req: Request): Promise<Response> {
+  if (!(await signedIn(req, process.env))) return new Response(JSON.stringify({ error: 'Sign in first' }), { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   const u = new URL(req.url);
   const p = parseStockQuery(u.searchParams.get('q'), u.searchParams.get('orientation'));
   if (!p) return new Response(JSON.stringify({ error: 'Bad query' }), { status: 400, headers: { 'Content-Type': 'application/json' } });

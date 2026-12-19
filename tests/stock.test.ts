@@ -76,8 +76,8 @@ test('normPexels uses the shorter side for the 720 cut', () => {
   assert.equal(v.file, 'https://videos.pexels.com/p720.mp4');
 });
 test('cacheHeader caches only when every keyed provider answered', () => {
-  assert.equal(cacheHeader([true, true]), 's-maxage=3600');
-  assert.equal(cacheHeader([true]), 's-maxage=3600');
+  assert.equal(cacheHeader([true, true]), 'private, max-age=3600');
+  assert.equal(cacheHeader([true]), 'private, max-age=3600');
   assert.equal(cacheHeader([true, false]), 'no-store');
   assert.equal(cacheHeader([false]), 'no-store');
   assert.equal(cacheHeader([]), 'no-store');

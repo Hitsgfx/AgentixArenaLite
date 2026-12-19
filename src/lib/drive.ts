@@ -1,11 +1,20 @@
 // Per-user Google Drive (read-only) client: Connect Drive redirect, cached index, asset + thumbnail blobs.
 // Never log tokens, file names or ids.
 import { get, set, keys, delMany, clear, createStore } from 'idb-keyval';
-import { sb, authConfigured } from './auth';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { rowsFromCsv, type LibRow } from './libindex';
 import { stateFromStatus, cacheFresh, cachedFor, shouldCache, tokenValid, type DriveState } from './drivecore';
 
 export type { DriveState };
+
+// Supabase only carries the Google consent for Drive. It never signs anyone into the app (that is src/lib/auth.ts).
+const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+let client: SupabaseClient | null = null;
+function sb(): SupabaseClient | null {
+  if (!URL_ || !KEY) return null;
+  return client ??= createClient(URL_, KEY, { auth: { persistSession: true, detectSessionInUrl: true, flowType: 'pkce' } });
+}
 
 const API = 'https://www.googleapis.com/drive/v3';
 const TOKEN_KEY = 'aal.drive';
@@ -42,6 +51,13 @@ function capture(token: string | null | undefined) {
 /** Why there is no usable token: a stored one has timed out, or there never was one. */
 const noToken = (): DriveError => new DriveError(stored() ? 'expired' : 'disconnected');
 
+/** Signing out of the app: shared browser, so the next person must not see this library. */
+export async function disconnectDrive() {
+  clearToken();
+  await clearLibraryCache();
+  await sb()?.auth.signOut();
+}
+
 let subscribed = false;
 let uid: string | null = null; // signed-in user the cached index belongs to
 /** Async (not sync as the brief had it): the provider token is read from the session. */
@@ -64,7 +80,7 @@ export async function driveToken(): Promise<string | null> {
  *  `busy`: a video is processing or exporting; the reload would stop it, so ask first. */
 export async function connectDrive(busy = false): Promise<string | null> {
   const c = sb();
-  if (!c) return 'Sign-in is not set up on this deploy yet.';
+  if (!c) return 'Google Drive is not set up on this site yet.';
   if (busy && !window.confirm('A video is still processing. Connecting Drive reloads the page and stops it. Continue?')) return null;
   try { sessionStorage.setItem(PENDING_KEY, '1'); } catch { /* private mode */ }
   const { error } = await c.auth.signInWithOAuth({
@@ -108,7 +124,7 @@ export async function cachedIndex(): Promise<LibRow[] | null> {
 }
 
 export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
-  if (!authConfigured) return { state: 'disconnected', rows: [] };
+  if (!sb()) return { state: 'disconnected', rows: [] };
   const token = await driveToken();
   if (!token) return { state: noToken().state, rows: [] };
   if (!DRIVE_ID) return { state: 'error', rows: [] };

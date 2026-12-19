@@ -62,6 +62,7 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
     setBusy(true); setNote(''); setSel(null);
     try {
       const res = await fetch(`/api/stock?${new URLSearchParams({ q: q.trim(), orientation: o })}`, { signal: c.signal });
+      if (res.status === 401) { setItems([]); setNote('Your login has ended. Reload the page and sign in again.'); setBusy(false); return; }
       if (!res.ok) throw new Error('http');
       const { items: l } = await res.json() as { items: StockItem[] };
       setItems(l); if (!l.length) setNote('No stock clips found.');

@@ -57,5 +57,5 @@ export function parseStockQuery(q: string | null, orientation: string | null): {
 export const byOrientation = (l: StockItem[], o: Orientation): StockItem[] =>
   o === 'portrait' ? l.filter((x) => x.h > x.w) : o === 'landscape' ? l.filter((x) => x.w >= x.h) : l;
 
-/** Cache for an hour only when every keyed provider answered; a failure must not stick at the CDN. */
-export const cacheHeader = (ok: boolean[]): string => (ok.length > 0 && ok.every(Boolean) ? 's-maxage=3600' : 'no-store');
+/** Cache for an hour only when every keyed provider answered; a failure must not stick. Private: the CDN must not answer for signed-out visitors. */
+export const cacheHeader = (ok: boolean[]): string => (ok.length > 0 && ok.every(Boolean) ? 'private, max-age=3600' : 'no-store');

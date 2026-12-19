@@ -430,18 +430,10 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .note { font-size: 13px; color: var(--mute); line-height: 1.55; }
 
 /* login */
-.login { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 100%; }
-.login-l { padding: 56px; display: flex; flex-direction: column; justify-content: center; gap: 28px; border-right: 1px solid var(--line); background: radial-gradient(120% 80% at 0% 100%, #141a08 0%, var(--bg) 60%); }
-.login-l h1 { font-family: var(--disp); font-weight: 700; font-size: 52px; line-height: 1.03; letter-spacing: -0.025em; margin: 0; max-width: 560px; }
-.login-r { padding: 56px; display: flex; align-items: center; justify-content: center; }
-.login-form { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
-.login-form h2 { font-family: var(--disp); font-size: 28px; margin: 0; }
-.or { display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: 12px; }
-.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 560px; }
-.roles div { padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); font-size: 12.5px; color: var(--mute); }
-.roles b { display: block; color: var(--ink); margin-bottom: 4px; font-size: 13.5px; }
-@media (max-width: 900px) { .login { grid-template-columns: 1fr; } .login-l { border-right: 0; border-bottom: 1px solid var(--line); padding: 36px 24px; } .login-l h1 { font-size: 38px; } .login-r { padding: 36px 24px; } .roles { grid-template-columns: 1fr; } }
+.login { min-height: 100%; display: grid; place-items: center; padding: 24px; background: radial-gradient(90% 70% at 50% 100%, #141a08 0%, var(--bg) 65%); }
+.login-form { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 18px; padding: 36px 32px; border-radius: var(--r); background: linear-gradient(var(--glass-fill), var(--glass-fill)), rgb(15 18 22 / .9); box-shadow: var(--glass-edge), var(--glass-depth); }
+.login-form h1 { font-family: var(--disp); font-size: 28px; letter-spacing: -0.02em; margin: 6px 0 0; }
+.login-form .err { margin: 0; padding: 10px 14px; }
 
 /* pro flow strip */
 .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 26px; }

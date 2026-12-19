@@ -1,13 +1,13 @@
-# Set up sign-in (Supabase + Google)
+# Set up the Google Drive library (Supabase + Google)
 
-Do these once. Sign-in stays off (preview mode) until step 5 is done.
+Do these once. This only connects the Library to Google Drive; it does not sign anyone into the app. The admin login is in the README.
 
 ## 1. Create the Supabase project
 Go to supabase.com, create a new project, and wait for it to finish starting. Then open **Settings → API** and keep two values: the **Project URL** and the **anon public key**.
 
-## 2. Turn on Google and email links
+## 2. Turn on Google
 In Supabase, open **Authentication → Providers**.
-- **Email**: on (this is the magic link).
+- **Email**: off.
 - **Google**: on. It asks for a Client ID and Secret; you get them in step 3.
 
 ## 3. Create a Google Cloud OAuth client
@@ -32,18 +32,7 @@ In the Vercel project, **Settings → Environment Variables**. Add each one for 
 - `PEXELS_API_KEY`
 - `PIXABAY_API_KEY`
 
-Keep **Automatically expose System Environment Variables** turned on (Project → Settings → Environment Variables): the preview-mode bypass relies on `VITE_VERCEL_ENV` to stay off in production.
-
-Then redeploy the preview. `.env.example` lists the same names (plus `VITE_TEAM_ONLY`) for local use; copy it to `.env.local` and fill it in.
+Then redeploy the preview. `.env.example` lists the same names (plus the admin login) for local use; copy it to `.env.local` and fill it in.
 
 ## 6. Mark the app Trusted (Workspace admin)
 In the Google Admin console: **Security → Access and data control → API controls → App access control**. Add the OAuth client from step 3 and mark it **Trusted** for both `ugenticai.com` and `soaringmedia.in`, so team accounts are never blocked from giving Drive read-only access.
-
-## Turn team-only on later
-Right now any Google account or email link can sign in. To limit it to the team:
-1. In Vercel, set `VITE_TEAM_ONLY=true` and redeploy.
-2. In the Supabase SQL editor, run `supabase/team-only.sql`.
-3. In Supabase, **Authentication → Hooks → Before User Created**, choose `public.team_only_before_user_created` and enable it.
-4. To let a specific outside person in, add their email to the `public.team_invites` table (and to `VITE_PRO_INVITES`).
-
-Turn it back off by setting `VITE_TEAM_ONLY=false` and disabling the hook.
