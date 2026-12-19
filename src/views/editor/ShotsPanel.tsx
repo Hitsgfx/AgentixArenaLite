@@ -48,7 +48,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
             <button className="shot-n" onClick={() => onSeek((s.outS + s.outE) / 2)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
             <span className="shot-t" onClick={() => onSeek((s.outS + s.outE) / 2)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
             <span className="note">{s.text}</span>
-            {onSpeaker && s.scene && (s.scene.on !== 'face' || s.scene.title) && !s.scene.comment && <button className="btn btn-g btn-sm" style={{ marginLeft: 'auto', flex: 'none' }} onClick={() => onSpeaker(s.key)}>Show speaker</button>}
+            {onSpeaker && (!s.scene || s.scene.on !== 'face' || s.scene.title) && !s.scene?.comment && <button className="btn btn-g btn-sm" style={{ marginLeft: 'auto', flex: 'none' }} onClick={() => onSpeaker(s.key)}>Show speaker</button>}
           </div>
         </div>
       ))}

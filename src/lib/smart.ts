@@ -6,7 +6,7 @@ import type { NameFields } from './brollname.ts';
 import type { Seg, Word } from './style.ts';
 import { iconFor } from './icons.ts';
 import { stem } from './automatch.ts';
-import { joinSlash, wordWeight } from './keyword.ts';
+import { FILL, joinSlash, wordWeight } from './keyword.ts';
 
 type Row = LibRow & { fields: NameFields };
 interface Tok { t: string; low: string; s: number; e: number; /** The mark after it: , . ? ! : ; */ p: string; /** Opens a quote. */ q: boolean }
@@ -14,7 +14,6 @@ interface Hit { i: number; j: number; rank: number; scene: (start: number) => Pa
 
 const set = (s: string) => new Set(s.split(' '));
 const DET = set('a an the your my our their his her its this that these those some any every each');
-const FILL = set('a an the and or but so to of in on at for with from into is are was were be been it its this that these those you your i my we our us me they them their he she his her will can could would should just then if as by do does did get got than still any each some how what when where which who why there here have has had not no even also too very really actually about up out only more most all now one ever let lets gonna going want like okay well because while before after many much tells tell exactly really');
 const NOT = /(n't|^not|^never|^no|^nobody|^nothing)$/;
 /** Real words that never carry a line on their own. */
 const WEAK = set('know find see get gets give gives thing things way lot lots inside works work working right need needs says means start starts come comes goes put makes take takes feel feels');
@@ -297,9 +296,10 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
       const clip = exactClip(ws.map((x) => x.low), o.rows ?? [], used); if (clip) { used.add(clip.id); clips[clip.name] = clip; return add(ws[0], { on: 'clip', clip: clip.name }); }
       if (ic && g.length > 1) return add(ws[0], page({ kind: 'idea', icon: ic, text: cap(say(g)), at: g[0].s }));
     }
+    const best = g.length ? whole(ws, punch(ws, g)) : [];
     // two plain speaker shots in a row would stall: the second line goes up as big type
     const big = scenes.length > 1 && scenes.at(-1)!.on === 'face' && ws.at(-1)!.e - ws[0].s > 1.4 && ws.filter(strong).length > 1 ? type(ws) : null; if (big) return add(ws[0], big);
-    add(ws[0], { on: 'face', zoom: zoom(), ...(g.length && { title: { pos: 'middle', lines: lines(whole(ws, punch(ws, g)), 3) } }) });
+    add(ws[0], { on: 'face', zoom: zoom(), ...(best.length && { title: { pos: 'middle', lines: lines(best, 3) } }) });
   };
   const points = sents.filter((x) => ORDINAL.test(x[0]?.low ?? '') && x.length > 3).map((x) => ({ x, text: cap(say(name(gist(x.slice(1).filter((y, i) => i > 1 || !/^(i|we|you|just|then)$/.test(y.low)), 5), 5, true))) }));
   sents.filter((s) => s.length).forEach((w, n) => {
@@ -364,6 +364,7 @@ function whole(ws: Tok[], g: Tok[]): Tok[] {
   const i = ws.indexOf(g[0]), after = ws.slice(i + 1).findIndex((x) => /[,.?!:;]/.test(x.p)), end = /[,.?!:;]/.test(g[0].p) ? i + 1 : after < 0 ? ws.length : i + 2 + after;
   if (end - i > 1 && end - i <= 7) { let e = end; while (e - i > 1 && !strong(ws[e - 1])) e--; if (e - i > 1) return ws.slice(i, e); }
   let a = i; while (a > 0 && i - a < 2 && !/[,.?!:;]/.test(ws[a - 1].p)) a--;
+  while (a < i && /^(is|are|was|were|be|to|of|and|or|that|it|this)$/.test(ws[a].low)) a++;
   return ws.slice(a, i + 1);
 }
 /** A word at the very end of its scene would leave its graphic no time on screen, so the graphic leads the word a little. */

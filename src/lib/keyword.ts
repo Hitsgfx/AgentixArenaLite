@@ -44,3 +44,6 @@ export function joinSlash<T extends { w: string; e: number }>(words: T[]): T[] {
   }
   return out;
 }
+
+/** Little words that never stand for a line on their own. */
+export const FILL = new Set('a an the and or but so to of in on at for with from into is are was were be been it its this that these those you your i my we our us me they them their he she his her will can could would should just then if as by do does did get got than still any each some how what when where which who why there here have has had not no even also too very really actually about up out only more most all now one ever let lets gonna going want like okay well because while before after many much tells tell exactly really'.split(' '));

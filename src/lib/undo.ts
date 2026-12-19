@@ -4,7 +4,7 @@ import { CARD_LAYOUTS, showsBroll } from './layouts.ts';
 import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, autoLive, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
-import type { HookStyle } from './looks.ts';
+import { groupById, type HookStyle } from './looks.ts';
 import { planEdit } from './director.ts';
 
 const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CARD_LAYOUTS]);
@@ -79,8 +79,9 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
 /** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits, its hand captions and its track flags (R15). */
 export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom' | 'plan'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
   const base = { cutout: p.cutout !== false, hook: o.hook, ...(hasWeights(p.layoutMix) && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
+  const look = { layouts: hasWeights(p.layoutMix) ? p.layoutMix! : groupById(pack.group).layouts, cutout: p.cutout !== false, seed: p.seed };
   const tl = p.timeline;
-  if (!tl) return planEdit(buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base }), p.plan);
+  if (!tl) return planEdit(buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base }), p.plan, look);
   const segs = timelineSegs(tl);
   const auto = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits: tl.shotEdits });
   const live = autoLive(tl);
@@ -95,7 +96,7 @@ export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotE
   }));
   const e = buildEdit(p.words, p.srcDur, pack, p.seed, { ...base, segs, edits });
   // R24: live hand captions replace the auto ones; with none, the auto captions show only while their track is live
-  return planEdit({ ...e, caps: capsFromTimeline(tl, e.segs) ?? (live.captions ? e.caps : []) }, p.plan);
+  return planEdit({ ...e, caps: capsFromTimeline(tl, e.segs) ?? (live.captions ? e.caps : []) }, p.plan, look);
 }
 
 /** Focus is in a text field, so Cmd/Ctrl+Z belongs to it. Sliders, colour pickers and buttons don't count. */

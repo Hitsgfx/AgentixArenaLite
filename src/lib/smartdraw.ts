@@ -146,7 +146,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       if (s.head) fit(g, T, s.head, CX, y0 - 70, 900, 90, 76, T.soft);
       s.items.forEach((c, i) => { const odd = cols === 2 && n % 2 === 1 && i === n - 1, x = odd ? CX : cols === 1 ? CX : CX + (i % 2 ? 1 : -1) * (w / 2 + gap / 2), y = y0 + Math.floor(i / cols) * (h + gap) + h / 2;
         g.save(); g.globalAlpha *= 0.35 * e; g.strokeStyle = T.line; g.lineWidth = 4; g.setLineDash([16, 16]); rr(g, x - w / 2, y - h / 2, w, h, 36); g.stroke(); g.restore(); // where the next ones will land
-        pop(g, t, c.at - 0.05, x, y, () => { card(g, T, -w / 2, -h / 2, w, h, 36, T.card, i === live ? T.accent : T.line); if (cols === 1) { badge(g, T, c, -w / 2 + 130, 0, Math.min(78, h * 0.32), t); fit(g, T, c.text, -w / 2 + 245, 0, w - 290, h - 50, 86, T.ink, { left: true }); } else { badge(g, T, c, 0, -h * 0.17, h * 0.22, t); fit(g, T, c.text, 0, h * 0.27, w - 50, h * 0.36, 58, T.ink); } }); });
+        pop(g, t, c.at - 0.05, x, y, () => { card(g, T, -w / 2, -h / 2, w, h, 36, T.card, i === live ? T.accent : T.line); if (cols === 1) { badge(g, T, c, -w / 2 + 130, 0, Math.min(78, h * 0.32), t); fit(g, T, c.text, -w / 2 + 245, 0, w - 290, h - 50, 112, T.ink, { left: true }); } else { badge(g, T, c, 0, -h * 0.17, h * 0.22, t); fit(g, T, c.text, 0, h * 0.27, w - 50, h * 0.36, 58, T.ink); } }); });
       break;
     }
     case 'hub': {

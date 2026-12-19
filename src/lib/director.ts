@@ -1,7 +1,11 @@
 // The Director: a scene plan written for one script. Claude writes it (a JSON file plus its pictures), the user loads it in the editor, and it
 // takes the place of the rule-made shots. Every time in a plan is in seconds of the raw video, on the word it belongs to, so cutting pauses
 // never moves a cue off its word. Pure: no DOM. Drawing is in scenedraw.ts.
-import type { CapGroup, Edit, Seg, Shot } from './style.ts';
+import { NEEDS_CUT, pickWeighted, rng, type CapGroup, type Edit, type Seg, type Shot } from './style.ts';
+import { lockupFromWords } from './kinetic.ts';
+import { iconForText } from './icons.ts';
+import { FILL, wordWeight } from './keyword.ts';
+import type { LayoutKind } from './packs';
 import type { LibRow } from './libindex.ts';
 import { placeAuto } from './automatch.ts';
 import type { Timeline } from './tracks.ts';
@@ -107,13 +111,48 @@ function texts(s: Scene): { text: string; at: number }[] {
 }
 /** A caption that only repeats what the graphic already says. One word missing from the graphic, and the caption stays: nothing spoken is lost. */
 function repeated(c: CapGroup, shots: Shot[]): boolean {
-  const s = shots.find((x) => c.outS >= x.outS - 1e-6 && c.outS < x.outE)?.scene; if (!s) return false;
-  const seen = texts(s).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
+  const s = shots.find((x) => c.outS >= x.outS - 1e-6 && c.outS < x.outE); if (!s) return false;
+  const own = s.mg?.kind === 'word' ? `${s.mg.small} ${s.mg.big}` : s.mg?.kind === 'keyword' ? s.mg.text : '';
+  const seen = (s.scene ? texts(s.scene) : [{ text: own, at: s.outS }]).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
   return c.words.length > 0 && c.words.every((w) => bare(w.w).every((b) => seen.some((x) => x.w === b && x.at <= w.s + 0.45)));
 }
 
+/** The look's own layouts and their weights, so a smart plan is laid out like the rest of its template. */
+export interface LookMix { layouts: Partial<Record<LayoutKind, number>>; cutout: boolean; seed: number }
+/** Layouts that can hold a drawn graphic beside the speaker. The others keep their graphics on a full page. */
+const SHARES = new Set<LayoutKind>(['split', 'stacked', 'circle', 'arch', 'polaroid', 'frame', 'page', 'phone', 'compare', 'band']);
+/** Half a screen is too small for a long list or a mind map. */
+const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.kind !== 'hub' && g.items.length <= (g.kind === 'checks' ? 3 : 4) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
+/**
+ * A smart plan in the look's layouts: a speaker scene with a title becomes that layout, drawn exactly as the look draws it; a graphic shares the
+ * frame with him where the layout has room. The opening, the comment box and the phone keep their own scenes. Picked live, so another template
+ * lays the same plan out its own way.
+ */
+function dress(shots: Shot[], look: LookMix): void {
+  const mix = { ...look.layouts }, r = rng(look.seed);
+  if (!look.cutout) for (const [k, to] of Object.entries({ ...NEEDS_CUT, behind: 'full' }) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
+  if (mix.broll) { mix.full = (mix.full ?? 0) + mix.broll; delete mix.broll; } // clips come from exact matches only
+  // a short video has few scenes: full frame takes at most half of them, so the look's own layouts are really seen
+  const own = Object.entries(mix).reduce((n, [k, v]) => n + (k === 'full' || k === 'punch' ? 0 : v ?? 0), 0), wide = (mix.full ?? 0) + (mix.punch ?? 0);
+  if (own && wide > own) { if (mix.full) mix.full *= own / wide; if (mix.punch) mix.punch *= own / wide; }
+  let before: LayoutKind | undefined;
+  shots.forEach((s, i) => {
+    const c = s.scene!, L = pickWeighted<LayoutKind>(r, mix, new Set(before && before !== 'full' && before !== 'punch' && before !== 'poster' ? [before] : []), { full: 1 }); // drawn for every scene, so one scene never reshuffles the rest
+    if (i === 0 || c.comment || c.tag || c.phone || c.on === 'clip') { before = undefined; return; }
+    before = undefined; // only a layout that was really used is skipped next time
+    if (c.graphic) { if (SHARES.has(L) && fitsHalf(c.graphic)) { s.panel = L; before = L; } return; }
+    if (c.on !== 'face' || !c.title?.lines.length || L === 'full' || L === 'punch') return;
+    before = L;
+    const ws = c.title.lines.map((l) => l.text).join(' ').split(' '), say = ws.join(' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()), score = (w: string) => wordWeight(w) - (FILL.has(w.toLowerCase()) ? 20 : 0), big = [...ws].sort((a, b) => score(b) - score(a))[0];
+    if (L === 'poster') { if (s.outE - s.outS > 1.1) s.scene = { start: c.start, on: 'page', look: c.look, graphic: { kind: 'text', words: c.title.lines.flatMap((l) => l.text.split(' ').map((w) => ({ text: w, at: l.at, ...(w === big && { key: true as const }) }))) } }; return; }
+    const no = /^(NOT|NEVER|NO|NOBODY|NOTHING)$|N['’]T$/, at = ws.indexOf(big); if (L === 'behind' && ws.some((w) => no.test(w))) return; // one big word alone would say the opposite
+    const end = ws.at(-1)!, lock = ws.length > 5 || (at > 0 && at < ws.length - 1 && score(end) < 1) ? { small: '', big: say, order: undefined } : lockupFromWords(say.split(' '), at > 0 ? end : big); // every word of the title stays: the big one is its first or its last
+    Object.assign(s, { scene: undefined, layout: L, auto: L, zoom: 1, kw: big, text: s.text, ...(L === 'behind' ? { behind: big } : { mg: L === 'split' || L === 'circle' || L === 'card' ? { kind: 'keyword', text: say, sub: '', icon: iconForText(say, 'star') } : { kind: 'word', small: lock.small, big: lock.big, order: lock.order } }), ...(L === 'card' && { card: 'editorial' }) });
+  });
+}
+
 /** The edit with the plan's scenes as its shots. Cuts, words and sound stay the edit's own. */
-export function planEdit(e: Edit, plan: Plan | undefined): Edit {
+export function planEdit(e: Edit, plan: Plan | undefined, look?: LookMix): Edit {
   if (!plan) return e;
   const at = plan.scenes.map((s) => toOut(e.segs, s.start));
   const shots: Shot[] = plan.scenes.flatMap((s, i) => {
@@ -123,6 +162,7 @@ export function planEdit(e: Edit, plan: Plan | undefined): Edit {
     return [{ key: `plan${i}`, outS, outE, layout, auto: layout, zoom, text: e.words.filter((w) => w.s >= outS && w.s < outE).map((w) => w.w.trim()).join(' '), kw: '', scene: { ...retime(s, e.segs), ...(plan.look && { look: plan.look }) } }];
   });
   if (!shots.length) return e;
+  if (plan.by === 'smart' && look) dress(shots, look);
   // A caption never crosses a scene change: it splits there, and the one before it is gone by the cut.
   const cuts = shots.slice(1).map((s) => s.outS), part = (t: number) => cuts.filter((c) => c <= t + 0.12).length; // a word a hair before the cut belongs to the new scene
   const caps = e.caps.flatMap((c) => {

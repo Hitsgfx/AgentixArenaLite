@@ -32,6 +32,8 @@ export interface Shot {
   text: string; kw: string;
   /** Set only by a scene plan (director.ts), its times on the edit's clock: the scene is drawn in place of the layout. */
   scene?: import('./director').Scene;
+  /** Smart AI edit: this scene's graphic shares the frame with the speaker, in this layout of the look (render.ts panelGeo). */
+  panel?: LayoutKind;
 }
 export interface CapGroup { outS: number; outE: number; words: Word[];
   /** Every one of its words is already on screen in the scene's graphic: not drawn, but kept for subtitle files. */
@@ -213,7 +215,7 @@ export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch'
 /** Layouts that show a keyword/stat beside or above the speaker. */
 const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that need the subject cut-out, and what they become without it. */
-const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
+export const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
 
 function cardFor(mg: MG | undefined, pack: Pack, r: () => number): CardKind {
   if (mg?.kind === 'stat') return r() < 0.7 ? 'data' : 'object3d';

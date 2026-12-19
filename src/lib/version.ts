@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.12.0';
+export const VERSION = '0.13.0';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Smart AI edit now uses each look\'s own layouts: circle, arch, split, phone, cards and more, with the speaker beside the graphics. Wide videos fill the whole frame',
   'Smarter captions: "slash" becomes / in commands, key words in bold capitals, and no caption that only repeats the graphic',
   'Smart AI edit: problems, results, comparisons and first / second / third lists get their own scenes, with big animated text where no graphic fits',
   'Who edits: choose Smart AI edit, which reads your script and draws motion graphics for it in your template\'s colours, or Claude, with a plan written for your video',

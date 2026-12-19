@@ -5,6 +5,8 @@ import { readPlan, type Scene } from '../src/lib/director.ts';
 import { themeOf } from '../src/lib/smartdraw.ts';
 import { contrast } from '../src/lib/basebg.ts';
 import { PACKS } from '../src/lib/packs.ts';
+import { renderEdit } from '../src/lib/undo.ts';
+import { packById } from '../src/lib/packs.ts';
 import { runAiEdit, AI_DEFAULTS } from '../src/lib/aiedit.ts';
 
 /** Words of a line, 0.3 s each, from t = 0. */
@@ -83,4 +85,14 @@ test('orders in a row are steps, and "First… Second… Third…" is one list t
 test('a chart only for things a chart can show', () => {
   assert.ok(!kinds(plan(OPEN + 'When the chest falls, the weight moves to your spine.').scenes).includes('trend'));
   assert.ok(kinds(plan(OPEN + 'After that our sales doubled in a week.').scenes).includes('trend'));
+});
+test('a smart plan is laid out in the look\'s own layouts, live, and never loses or reorders a title\'s words', () => {
+  const words = say(OPEN + 'I did not earn more. You are dropping your chest. It works with PDFs, website links, spreadsheets, and Notion pages. My rich dad never bought lottery tickets. Comment BOT now.'), end = words.at(-1)!.e + 0.4;
+  const p = { words, srcDur: end, seed: 3, shotEdits: {}, cutout: true, plan: smartPlan(words, end) } as any, pack = packById('mint');
+  const of = (layoutMix: any, o = {}) => renderEdit({ ...p, layoutMix, ...o }, pack, {}).shots, used = (s: any[]) => new Set(s.map((x) => x.panel ?? (x.scene ? 'scene' : x.layout)));
+  assert.ok(used(of({ circle: 3, full: 1 })).has('circle')); assert.ok(used(of({ split: 1 })).has('split')); assert.ok(!used(of({ split: 1 })).has('circle'));
+  assert.deepEqual([...used(of({ full: 1 }))], ['scene']);
+  assert.ok(!used(of({ frame: 1 }, { cutout: false })).has('frame') && used(of({ frame: 1 }, { cutout: false })).has('arch'));
+  for (const L of ['arch', 'card', 'page', 'float', 'polaroid']) { const s = of({ [L]: 1 }); assert.equal(s[0].scene?.on, 'face'); assert.ok(s.at(-1)!.scene?.comment);
+    for (const x of s) if (x.mg) { const m = x.mg as any, t = (m.kind === 'keyword' ? m.text : m.order === 'big-small' ? `${m.big} ${m.small}` : `${m.small} ${m.big}`).trim().toLowerCase(); const title = p.plan.scenes[+x.key.slice(4)].title.lines.map((l: any) => l.text).join(' ').toLowerCase(); assert.equal(t, title); } }
 });

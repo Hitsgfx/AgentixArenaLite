@@ -248,15 +248,16 @@ export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, s
     for (let i = 0; i <= 8; i++) { const p = i / 8; f.addColorStop(p, `rgba(0,0,0,${a * p * p * (3 - 2 * p)})`); }
     g.fillStyle = f; g.fillRect(0, H * 0.4, W, H * 0.6);
   }
-  const k = Math.min(W / 1080, H / 1920);
-  g.save(); g.translate((W - 1080 * k) / 2, (H - 1920 * k) / 2); g.scale(k, k);
+  // wide video: titles and the comment box are drawn larger and sit on the line above the captions; the tag goes to the corner
+  const wide = W > H, k = wide ? (H / 1080) * 0.74 : Math.min(W / 1080, H / 1920);
+  g.save(); g.translate((W - 1080 * k) / 2, wide ? H * 0.735 - 1440 * k : (H - 1920 * k) / 2); g.scale(k, k);
   if (s.title) {
     const mid = s.title.pos === 'middle', lines = s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16), last = 1440;
     lines.forEach((l, i) => titleLine(g, l, mid ? 540 : 70, last - (lines.length - 1 - i) * gap, size, t, { align: mid ? 'center' : 'left', ink: '#FFF' }));
   }
   if (s.tag) {
     const p = since(t, s.tag.at, 0.34);
-    if (p > 0) { const q = slap(p); at(g, 856, 205, 0.09 + 0.1 * q.lift, q.s, () => {
+    if (p > 0) { const q = slap(p); at(g, wide ? (W * 0.84 - (W - 1080 * k) / 2) / k : 856, wide ? (H * 0.17 - (H * 0.735 - 1440 * k)) / k : 205, 0.09 + 0.1 * q.lift, q.s, () => {
       g.globalAlpha *= q.a; font(g, HAND, 700, 104); const w = g.measureText(s.tag!.text).width + 96;
       shadow(g, 40, 18, 0.4); g.fillStyle = '#FFF'; g.fillRect(-w / 2, -84, w, 168); clear(g); g.fillStyle = INK; g.fillText(s.tag!.text, -w / 2 + 48, 34); tape(g, 0, -86, -0.07, 170, 48);
     }); }
