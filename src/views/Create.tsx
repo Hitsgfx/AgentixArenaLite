@@ -769,7 +769,10 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <div className="drop-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4M6 10l6-6 6 6" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg></div>
             <h2>Drop your raw video here</h2>
             <p>or pick it from your computer</p>
-            <button className="btn btn-o btn-lg" onClick={() => inputRef.current?.click()}>Choose video</button>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="btn btn-o btn-lg" onClick={() => inputRef.current?.click()}>Choose video</button>
+              {onRestart && <button className="btn btn-g btn-lg" onClick={onRestart}>Browse templates</button>}
+            </div>
             <input ref={inputRef} type="file" accept="video/*,.mov,.mp4,.m4v,.webm,.mkv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f); e.target.value = ''; }} />
             <div className="specs"><span>MP4 · MOV · WebM</span><span>Up to 5 minutes</span><span>One person speaking</span><span>Green screen OK</span></div>
           </div>
