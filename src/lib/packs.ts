@@ -41,7 +41,7 @@ export interface Pack {
   objects?: ObjLook;
 }
 export type ObjStyle = 'auto' | 'big' | 'top' | 'bottom' | 'behind' | 'inline';
-export interface ObjLook { color?: 'real' | 'theme'; style?: ObjStyle }
+export interface ObjLook { style?: ObjStyle }
 export const OBJ_STYLES: { id: ObjStyle; name: string }[] = [{ id: 'auto', name: 'Auto' }, { id: 'big', name: 'Big object' }, { id: 'top', name: 'On top' }, { id: 'bottom', name: 'Below' }, { id: 'behind', name: 'Behind' }, { id: 'inline', name: 'In the words' }];
 
 export type PackBase =

@@ -45,7 +45,6 @@ import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
 import { withFonts } from '../lib/theme';
-import { objectsIn, preloadObjects } from '../lib/icons';
 import { fixItems, moveEdits, spanOf } from '../lib/wordcheck';
 import CheckWords from '../components/CheckWords';
 import { fromHit, loudest, playable } from '../lib/plansound';
@@ -329,7 +328,6 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), ...(project?.objects && { objects: project.objects }), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (edit) void preloadObjects(objectsIn(edit.shots.map((s) => s.scene))); }, [edit]); // real objects ready before they play
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -1038,11 +1036,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           {project.plan?.by === 'smart' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Icons and objects</div></div>
-              <div className="lk-l">Colour</div>
-              <div className="seg">{([['real', 'Real colours'], ['theme', "The look's colours"]] as const).map(([id, name]) => <button key={id} className={(project.objects?.color ?? 'real') === id ? 'on' : ''} onClick={() => upd({ objects: { ...project.objects, color: id } })}>{name}</button>)}</div>
               <div className="lk-l">Where it sits</div>
               <div className="seg" style={{ flexWrap: 'wrap' }}>{OBJ_STYLES.map((o) => <button key={o.id} className={(project.objects?.style ?? 'auto') === o.id ? 'on' : ''} onClick={() => upd({ objects: { ...project.objects, style: o.id } })}>{o.name}</button>)}</div>
-              <div className="hint">Auto mixes them through the video. Applies to graphics with one icon or object and a line of words.</div>
+              <div className="hint">Auto mixes them through the video. Objects always take the look's colours. Applies to graphics with one icon or object and a line of words.</div>
             </div>
           )}
           <div className="card">

@@ -1,11 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { objectFor } from '../src/lib/objects.ts';
+import { objectFor, WORK } from '../src/lib/objects.ts';
+import { DRAWN } from '../src/lib/drawn.data.ts';
+import { DRAWN_NAMES, parsedForTest, slotsFor } from '../src/lib/drawn.ts';
 import { smartPlan } from '../src/lib/smart.ts';
 
-test('a word names the real thing: our work words first, plurals too, ideas keep their line icons', () => {
-  assert.deepEqual(['strawberries', 'mushrooms', 'lettuce', 'AI', 'video', 'notes', 'email', 'tomatoes'].map(objectFor), ['strawberry', 'mushroom', 'leafy-green', 'robot', 'movie-camera', 'spiral-notepad', 'e-mail', 'tomato']);
-  assert.deepEqual(['farming', 'light', 'time', 'water', 'grid', 'people'].map(objectFor), [null, null, null, null, null, null]);
+test('a work word names our drawn object, plurals too; other words keep their line icons', () => {
+  assert.deepEqual(['AI', 'videos', 'notes', 'emails', 'deadlines', 'companies'].map(objectFor), ['robot', 'video', 'notes', 'email', 'hourglass', 'office']);
+  assert.deepEqual(['farming', 'light', 'time', 'water', 'strawberries', 'people'].map(objectFor), [null, null, null, null, null, null]);
+});
+test('every work word points at a drawing we have, and every drawing parses into shapes with only our five colours', () => {
+  for (const [w, o] of Object.entries(WORK)) assert.ok(DRAWN_NAMES.includes(o), w + ' -> ' + o);
+  for (const n of DRAWN_NAMES) {
+    const svg = DRAWN[n]; assert.ok(parsedForTest(n).length > 0, n);
+    const cols = new Set((svg.match(/#[0-9A-Fa-f]{6}/g) ?? []).map((c) => c.toUpperCase()));
+    for (const c of cols) assert.ok(['#FF0A01', '#B30A01', '#0A0A01', '#FAFAF1', '#8A8A81'].includes(c), n + ' ' + c);
+    assert.ok(!/<(script|image|text|use)\b/.test(svg), n);
+  }
+});
+test('a look turns the slots into its colours: dark details stay visible on dark looks', () => {
+  const d = slotsFor('#111214', '#F2F2F2', '#FF6A1A'), l = slotsFor('#F4F3EC', '#141414', '#E8432E');
+  assert.equal(d.accent, '#FF6A1A'); assert.equal(l.ink, '#141414');
+  assert.ok(d.surface !== d.ink && l.surface !== l.ink);
 });
 test('two different things in a list never share one picture, and a place name stays a place', () => {
   const say = (t: string) => t.split(' ').map((w, i) => ({ w, s: i * 0.3, e: i * 0.3 + 0.28 }));

@@ -1,3 +1,4 @@
+import { drawDrawn, hasDrawn, type Slots } from './drawn.ts';
 // Icons: the Lucide set (ISC licence), converted to path strings so the same icon renders
 // in the UI (SVG) and on the video canvas (Path2D) with a stroke draw-on animation.
 import {
@@ -124,42 +125,18 @@ const path = (name: string) => {
   return p;
 };
 
-// Real objects (obj:file:fallback): Fluent Emoji flat SVGs from public/local/emoji (MIT), loaded once and kept.
-const objImgs = new Map<string, HTMLImageElement>();
-/** Emoji pictures are off (they looked cheap): an object draws as its line icon until our own drawn library takes their place. */
-export const OBJECTS_ON = false;
-export const isObject = (name?: string) => OBJECTS_ON && !!name?.startsWith('obj:');
-function objectImage(file: string): HTMLImageElement | null {
-  if (typeof document === 'undefined') return null;
-  let im = objImgs.get(file);
-  if (!im) { im = document.createElement('img'); im.decoding = 'async'; im.src = `/local/emoji/flat/${file}.svg`; objImgs.set(file, im); } // flat SVG: a few KB of drawing code each
-  return im.complete && im.naturalWidth ? im : null;
-}
-/** Every object an edit shows (obj:file:fallback names anywhere in its scenes). */
-export const objectsIn = (x: unknown): string[] => JSON.stringify(x ?? null).match(/obj:[a-z0-9-]+:[A-Za-z0-9]+/g) ?? [];
-/** Loads every object a plan shows before it plays or exports, so none is missing on its first frame. */
-export async function preloadObjects(names: string[]): Promise<void> {
-  if (typeof document === 'undefined') return;
-  await Promise.all([...new Set(names.filter(isObject).map((n) => n.split(':')[1]))].map((f) => { objectImage(f); const im = objImgs.get(f)!; return im.decode().catch(() => {}); }));
-}
+// Our own drawn objects (obj:name:fallback line icon): drawn straight onto the canvas in the look's colours, so nothing loads.
+export const OBJECTS_ON = true;
+export const isObject = (name?: string) => OBJECTS_ON && !!name?.startsWith('obj:') && hasDrawn(name.split(':')[1]);
 
-/** Draw an icon with a stroke draw-on animation (progress 0..1). A real object pops in instead; with its picture missing, its line icon draws. */
-/** An object in one colour of a look, keeping its own light and shade: made once per object and colour. */
-const tints = new Map<string, HTMLCanvasElement>();
-function tinted(file: string, tint: string, im: HTMLImageElement): HTMLCanvasElement {
-  const k = file + tint; let c = tints.get(k); if (c) return c;
-  c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
-  g.drawImage(im, 0, 0, 256, 256); g.globalCompositeOperation = 'color'; g.fillStyle = tint; g.fillRect(0, 0, 256, 256); g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0, 256, 256);
-  tints.set(k, c); return c;
-}
-export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2, tint?: string) {
+/** Draw an icon with a stroke draw-on animation (progress 0..1). An object pops in instead, in the look's colours; without them it draws as its line icon. */
+export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2, look?: Slots) {
   if (progress <= 0) return;
-  if (!OBJECTS_ON && name.startsWith('obj:')) name = name.split(':')[2] || 'star'; // its line icon
-  if (isObject(name)) {
-    const [, file, fb] = name.split(':'), im = objectImage(file);
-    if (!im) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
+  if (name.startsWith('obj:')) {
+    const [, file, fb] = name.split(':');
+    if (!look || !isObject(name)) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
     const p = Math.min(1, progress), z = size * (0.86 + 0.14 * p) * 1.18;
-    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); ctx.drawImage(tint ? tinted(file, tint, im) : im, x + size / 2 - z / 2, y + size / 2 - z / 2, z, z); ctx.restore();
+    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); drawDrawn(ctx, file, x + size / 2 - z / 2, y + size / 2 - z / 2, z, look); ctx.restore();
     return;
   }
   const s = size / 24;
