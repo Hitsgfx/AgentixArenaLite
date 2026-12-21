@@ -5,7 +5,7 @@ import type { Cue, Graphic, MockId } from './director.ts';
 import type { Pack } from './packs';
 import { contrast, mix } from './basebg.ts';
 import { clamp01, inOut, lerp, outExpo, popIn } from './ease.ts';
-import { drawIcon } from './icons.ts';
+import { drawIcon, isObject } from './icons.ts';
 import { layWords, resetTracking, setText } from './text.ts';
 
 type C = CanvasRenderingContext2D;
@@ -46,6 +46,7 @@ function fit(g: C, T: Theme, text: string, x: number, y: number, w: number, h: n
 const tick = (g: C, x: number, y: number, r: number, p: number, c: string, w: number) => { const a: [number, number] = [x - r * 0.45, y + r * 0.02], b: [number, number] = [x - r * 0.1, y + r * 0.36], d: [number, number] = [x + r * 0.48, y - r * 0.34], q = clamp01(p * 2.4), z = clamp01(p * 1.7 - 0.7); if (p > 0) line(g, [a, [lerp(a[0], b[0], q), lerp(a[1], b[1], q)], ...(z > 0 ? [[lerp(b[0], d[0], z), lerp(b[1], d[1], z)] as [number, number]] : [])], w, c); };
 /** An icon, or the first letter for a name that has none. */
 function badge(g: C, T: Theme, c: Cue, x: number, y: number, r: number, t: number, on = true) {
+  if (isObject(c.icon)) { dot(g, x, y, r * 1.08, on ? T.accent : T.line); dot(g, x, y, r * 0.96, mix(T.card, '#ffffff', 0.5)); drawIcon(g, c.icon!, x - r * 0.62, y - r * 0.62, r * 1.24, T.ink, outExpo(since(t, c.at - 0.1, 0.35)), 2); return; }
   dot(g, x, y, r, on ? T.accent : T.line);
   if (c.icon && !c.icon.startsWith('mock:')) drawIcon(g, c.icon, x - r * 0.56, y - r * 0.56, r * 1.12, on ? T.on : T.ink, outExpo(since(t, c.at + 0.08, 0.6)), 2);
   else fit(g, T, c.text.replace(/^(No|The|A) /, '').charAt(0).toUpperCase(), x, y, r * 1.5, r * 1.5, r * 1.15, on ? T.on : T.ink);
@@ -252,7 +253,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       pop(g, t, Math.min(s.at, start + 0.4), CX, 800, () => { card(g, T, -440, -190, 880, 380, 48, T.accent, T.accent); fit(g, T, s.text, 0, 0, 780, 300, 120, T.on); }); break;
     }
     case 'mock': pop(g, t, start + 0.05, CX, 740, () => mock(g, T, s.what, 840, 700, 0.35 + 0.65 * since(t, start, 1.4), t)); caption(g, T, s.text, Math.min(s.at, start), t, 1270); break;
-    case 'idea': pop(g, t, start + 0.05, CX, 660, () => { [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, 300 + i * 70 + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); }); dot(g, 0, 0, 230, T.accent); drawIcon(g, s.icon, -125, -125, 250, T.on, 0.6 + 0.4 * since(t, start, 0.35), 1.8); }); caption(g, T, s.text, Math.min(s.at, start), t, 1180);
+    case 'idea': pop(g, t, start + 0.05, CX, 660, () => { [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, 300 + i * 70 + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); }); const obj = isObject(s.icon); dot(g, 0, 0, 230, obj ? mix(T.card, '#ffffff', 0.5) : T.accent); if (obj) { g.strokeStyle = T.accent; g.lineWidth = 14; g.beginPath(); g.arc(0, 0, 230, 0, 7); g.stroke(); } drawIcon(g, s.icon, obj ? -170 : -125, obj ? -170 : -125, obj ? 340 : 250, T.on, 0.6 + 0.4 * since(t, start, 0.35), 1.8); }); caption(g, T, s.text, Math.min(s.at, start), t, 1180);
   }
   g.restore();
 }

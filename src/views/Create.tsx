@@ -45,6 +45,7 @@ import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
 import { withFonts } from '../lib/theme';
+import { objectsIn, preloadObjects } from '../lib/icons';
 import { fixItems, moveEdits, spanOf } from '../lib/wordcheck';
 import CheckWords from '../components/CheckWords';
 import { fromHit, loudest, playable } from '../lib/plansound';
@@ -328,6 +329,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (edit) void preloadObjects(objectsIn(edit.shots.map((s) => s.scene))); }, [edit]); // real objects ready before they play
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

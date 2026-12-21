@@ -124,9 +124,33 @@ const path = (name: string) => {
   return p;
 };
 
-/** Draw an icon with a stroke draw-on animation (progress 0..1). */
+// Real objects (obj:file:fallback): Fluent Emoji flat SVGs from public/local/emoji (MIT), loaded once and kept.
+const objImgs = new Map<string, HTMLImageElement>();
+export const isObject = (name?: string) => !!name?.startsWith('obj:');
+function objectImage(file: string): HTMLImageElement | null {
+  if (typeof document === 'undefined') return null;
+  let im = objImgs.get(file);
+  if (!im) { im = document.createElement('img'); im.decoding = 'async'; im.src = `/local/emoji/flat/${file}.svg`; objImgs.set(file, im); } // flat SVG: a few KB of drawing code each
+  return im.complete && im.naturalWidth ? im : null;
+}
+/** Every object an edit shows (obj:file:fallback names anywhere in its scenes). */
+export const objectsIn = (x: unknown): string[] => JSON.stringify(x ?? null).match(/obj:[a-z0-9-]+:[A-Za-z0-9]+/g) ?? [];
+/** Loads every object a plan shows before it plays or exports, so none is missing on its first frame. */
+export async function preloadObjects(names: string[]): Promise<void> {
+  if (typeof document === 'undefined') return;
+  await Promise.all([...new Set(names.filter(isObject).map((n) => n.split(':')[1]))].map((f) => { objectImage(f); const im = objImgs.get(f)!; return im.decode().catch(() => {}); }));
+}
+
+/** Draw an icon with a stroke draw-on animation (progress 0..1). A real object pops in instead; with its picture missing, its line icon draws. */
 export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2) {
   if (progress <= 0) return;
+  if (isObject(name)) {
+    const [, file, fb] = name.split(':'), im = objectImage(file);
+    if (!im) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
+    const p = Math.min(1, progress), z = size * (0.86 + 0.14 * p) * 1.18;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); ctx.drawImage(im, x + size / 2 - z / 2, y + size / 2 - z / 2, z, z); ctx.restore();
+    return;
+  }
   const s = size / 24;
   ctx.save();
   ctx.translate(x, y);

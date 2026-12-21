@@ -1,4 +1,5 @@
 import { motionBlurred, cutsOf } from './motion';
+import { objectsIn, preloadObjects } from './icons.ts';
 import {
   Input, BlobSource, ALL_FORMATS, CanvasSink, Output, Mp4OutputFormat, BufferTarget,
   CanvasSource, AudioBufferSource, QUALITY_HIGH, canEncodeVideo, canEncodeAudio,
@@ -106,6 +107,7 @@ export function textFonts(t?: TextOverrides) {
 export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   try {
     await o.prepare?.(o.signal);
+    await preloadObjects(objectsIn(o.edit.shots.map((s) => s.scene))); // real objects drawn from their first frame
     return await run(o);
   } finally {
     o.cleanup?.();
