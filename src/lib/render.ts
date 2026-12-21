@@ -15,7 +15,7 @@ import { personMask, segState } from './segment';
 import { drawMotif } from './motifs';
 import { groupById, type LockupFonts } from './looks';
 import { covers } from './director';
-import { drawSceneBase, drawSceneOver, PAPER, PLAN_CAP_Y, TALL_CAP_Y, type Pics } from './scenedraw';
+import { drawSceneBase, drawSceneOver, FEED_CAP_Y, isFeed, PAPER, PLAN_CAP_Y, TALL_CAP_Y, type Pics } from './scenedraw';
 import { drawGraphic, themeOf } from './smartdraw';
 import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic';
 import { hashStr } from './style';
@@ -505,6 +505,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const fit = src ? { w: src.w, h: src.h, face: o.face } : undefined;
   const cur = winFor(shot, g, X, landscapeSrc, lt, dur, cutOK, fit, edit.noZoom);
   if (shot.scene?.look === 'pack' && shot.scene.on === 'face' && X.tall && cur.zoom > 1) cur.ay = 0.34; // face high, so titles and captions have the room below it
+  else if (shot.scene?.on === 'face' && isFeed(W, H)) { cur.zoom *= 1.1; cur.ay = Math.min(cur.ay, 0.38); } // 4:5: a little closer on him
   let win = cur;
   let morph = 1;
   if (prevShot && shapeOf(prevShot) !== shapeOf(shot) && shapeOf(prevShot) !== 'cut' && shapeOf(shot) !== 'cut') {
@@ -646,7 +647,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k);
     const inBox = (r: Rect) => {
       if (!scene.graphic) { const z = Math.min(r.w / 1060, r.h / 1300); ctx.save(); ctx.globalAlpha *= clamp01((p - 0.3) / 0.5); ctx.beginPath(); ctx.rect(r.x, 0, r.w, H); ctx.clip(); ctx.translate(r.x + r.w / 2 - 540 * z, r.y + r.h / 2 - 775 * z); ctx.scale(z, z); drawSceneBase(ctx, 1080, 1920, scene, t, shot.outS, o.pics ?? {}, () => {}, () => {}, theme); ctx.restore(); return; } // the phone and its notes
-      const tall = (scene.graphic!.kind === 'text' && !!scene.graphic!.tone) || scene.graphic!.kind === 'flow' || scene.graphic!.kind === 'mock' || scene.graphic!.kind === 'many', z = Math.min(r.w / 1000, r.h / (tall ? 1215 : 1020)); ctx.save(); ctx.globalAlpha *= clamp01((p - 0.3) / 0.5); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(z, z); ctx.translate(-540, -838); drawGraphic(ctx, theme!, scene.graphic!, t, shot.outS, X.tall); ctx.restore(); };
+      const tall = (scene.graphic!.kind === 'text' && !!scene.graphic!.tone) || scene.graphic!.kind === 'flow' || scene.graphic!.kind === 'mock' || scene.graphic!.kind === 'many', z = Math.min(r.w / 1000, r.h / (tall ? 1215 : 1020)); ctx.save(); ctx.globalAlpha *= clamp01((p - 0.3) / 0.5); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(z, z); ctx.translate(-540, -838); drawGraphic(ctx, theme!, scene.graphic!, t, shot.outS, X.tall, isFeed(W, H)); ctx.restore(); };
     if (kind === 'polaroid') polaroid(w, p); else {
       if (kind !== 'split' && kind !== 'band' && kind !== 'arch') { const z = kind === 'phone' ? 14 * k * p : 0; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.34)'; ctx.shadowBlur = 46 * k; ctx.shadowOffsetY = 18 * k; ctx.fillStyle = '#101010'; winPath(ctx, { ...w, x: w.x - z, y: w.y - z, w: w.w + 2 * z, h: w.h + 2 * z, rt: w.rt + z, rb: w.rb + z }); ctx.fill(); ctx.restore(); }
       speaker(w);
@@ -1015,7 +1016,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
   if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
   if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
-  if (scene) capY = H * (share?.capY ?? (X.tall ? TALL_CAP_Y : PLAN_CAP_Y));
+  if (scene) capY = H * (share?.capY ?? (X.tall ? TALL_CAP_Y : isFeed(W, H) ? FEED_CAP_Y : PLAN_CAP_Y));
   else if (X.tall && edit.shots[0]?.scene) capY = Math.min(capY, H * (shot.layout === 'page' || shot.layout === 'polaroid' ? 0.825 : 0.8)); // the look's own layouts inside a plan
   let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
   // 16:9: graphics own the left half, so captions sit under the speaker on the right.

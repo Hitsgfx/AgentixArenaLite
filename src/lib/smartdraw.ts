@@ -132,16 +132,16 @@ function pointer(g: C, x: number, y: number, t: number, at: number) {
 
 /** How many lines of a long list have rolled off the top: four show at a time, and the next one pushes the first out. */
 const SHOW = 4;
-const rolled = (items: Cue[], t: number) => items.slice(SHOW).reduce((n, c) => n + inOut(since(t, c.at - 0.12, 0.4)), 0);
+const rolled = (items: Cue[], t: number, show = SHOW) => items.slice(show).reduce((n, c) => n + inOut(since(t, c.at - 0.12, 0.4)), 0);
 /** Upright video: a list is one column, up to four lines, big enough to read on a phone. */
-function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, start: number) {
-  const n = Math.min(SHOW, s.items.length), gap = 28, top = s.head ? 110 : 0, h = Math.min(270, (1170 - top - gap * (n - 1)) / n), y0 = CY + 20 - (n * h + (n - 1) * gap - top) / 2, up = rolled(s.items, t), live = s.items.reduce((a, c, i) => (t >= c.at ? i : a), -1), e = outExpo(since(t, start, 0.55));
+function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, start: number, show = SHOW) {
+  const n = Math.min(show, s.items.length), gap = 28, top = s.head ? 110 : 0, h = Math.min(270, (1170 - top - gap * (n - 1)) / n), y0 = CY + 20 - (n * h + (n - 1) * gap - top) / 2, up = rolled(s.items, t, show), live = s.items.reduce((a, c, i) => (t >= c.at ? i : a), -1), e = outExpo(since(t, start, 0.55));
   g.save(); g.translate(0, Math.sin((t - start) * 1.1) * 6);
   if (s.head) { g.save(); g.globalAlpha *= e; fit(g, T, s.head, CX, y0 - 78, 900, 100, 84, T.soft); g.restore(); }
   s.items.forEach((c, i) => {
-    const at = i - up, y = y0 + at * (h + gap) + h / 2, a = clamp01(1 + at) * clamp01(SHOW - at); if (a <= 0) return; // rolled out, or not its turn
+    const at = i - up, y = y0 + at * (h + gap) + h / 2, a = clamp01(1 + at) * clamp01(show - at); if (a <= 0) return; // rolled out, or not its turn
     g.save(); g.globalAlpha *= a;
-    if (i < SHOW) { g.save(); g.globalAlpha *= 0.35 * e; g.strokeStyle = T.line; g.lineWidth = 4; g.setLineDash([16, 16]); rr(g, CX - 450, y - h / 2, 900, h, 36); g.stroke(); g.restore(); }
+    if (i < show) { g.save(); g.globalAlpha *= 0.35 * e; g.strokeStyle = T.line; g.lineWidth = 4; g.setLineDash([16, 16]); rr(g, CX - 450, y - h / 2, 900, h, 36); g.stroke(); g.restore(); }
     pop(g, t, c.at - 0.05, CX, y, () => { card(g, T, -450, -h / 2, 900, h, 36, T.card, i === live ? T.accent : T.line); badge(g, T, c, -320, 0, Math.min(76, h * 0.33), t); fit(g, T, c.text, -205, 0, 620, h - 44, 108, T.ink, { left: true }); });
     g.restore();
   });
@@ -149,8 +149,11 @@ function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, sta
 }
 
 /** What every graphic does first: the scene's own start, its words and times already on the edit's clock. */
-export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number, tall = false) {
+/** feed: 4:5, where a list shows three lines at a time and two answers are smaller cards. */
+export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number, tall = false, feed = false) {
+  const show = tall ? SHOW : feed ? 3 : Infinity;
   if (tall && (s.kind === 'tiles' || s.kind === 'hub')) return stack(g, T, s, t, start - 0.14);
+  if (feed && s.kind === 'tiles' && s.items.length > 3) return stack(g, T, s, t, start - 0.14, 3);
   start -= 0.14; // already landing on the first frame: a cut never shows an empty page
   const e = outExpo(since(t, start, 0.55)), float = Math.sin((t - start) * 1.1) * 7;
   g.save(); g.translate(0, float);
@@ -193,7 +196,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       break;
     }
     case 'steps': {
-      const all = s.items.length, n = tall ? Math.min(SHOW, all) : all, up = n < all ? rolled(s.items, t) : 0, h = Math.min(280, 1120 / n), y0 = CY + 20 - ((n - 1) * h) / 2 - up * h, live = s.items.reduce((a, c, i) => (t >= c.at - 0.05 ? i : a), -1);
+      const all = s.items.length, n = Math.min(show, all), up = n < all ? rolled(s.items, t, show) : 0, h = Math.min(280, 1120 / n), y0 = CY + 20 - ((n - 1) * h) / 2 - up * h, live = s.items.reduce((a, c, i) => (t >= c.at - 0.05 ? i : a), -1);
       const yt = y0 + up * h; if (n > 1) { line(g, [[170, yt], [170, yt + (n - 1) * h * e]], 12, T.line); if (live > 0) { const p = inOut(since(t, s.items[live].at - 0.2, 0.35)); line(g, [[170, yt], [170, Math.max(yt, y0 + (live - 1 + p) * h)]], 12, T.accent); } }
       s.items.forEach((c, i) => { const y = y0 + i * h, on = i <= live, seen = clamp01(1 + i - up) * clamp01(n - i + up); if (seen <= 0) return; g.save(); g.globalAlpha *= seen; g.save(); g.globalAlpha *= e; dot(g, 170, y, 66, on ? T.accent : T.card); g.strokeStyle = on ? T.accent : T.line; g.lineWidth = 6; g.beginPath(); g.arc(170, y, 66, 0, 7); g.stroke(); if (i < live) tick(g, 170, y, 56, since(t, s.items[i + 1].at, 0.35), T.on, 13); else fit(g, T, String(i + 1), 170, y, 90, 90, 72, on ? T.on : T.soft); g.restore();
         const p = outExpo(since(t, c.at - 0.05, 0.45)); if (p > 0) { g.save(); g.globalAlpha *= clamp01(p * 3) * (i === live ? 1 : 0.62); g.translate(90 * (1 - p), 0); fit(g, T, c.text, 280, y, 730, h - 30, 96, T.ink, { left: true }); g.restore(); } g.restore(); });
@@ -232,7 +235,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
         [s.a, s.b].forEach((c, i) => pop(g, t, i ? c.at - 0.05 : Math.min(c.at, start + 0.2), CX, i ? 1060 : 510, () => { card(g, T, -450, -215, 900, 430, 48, i ? T.accent : T.card, i ? T.accent : T.line); fit(g, T, c.text, 0, 0, 800, 340, 130, i ? T.on : T.ink); })); pop(g, t, s.b.at, CX, 785, () => { dot(g, 0, 0, 84, T.bg); dot(g, 0, 0, 70, T.ink); fit(g, T, 'VS', 0, 0, 100, 70, 58, T.bg); }); break; }
       if (s.b && tall) { // two answers, one above the other
         [s.a, s.b].forEach((c, i) => pop(g, t, c.at - 0.05, CX, i ? 1075 : 525, () => { card(g, T, -450, -235, 900, 470, 44, T.card, i ? T.accent : T.line); dot(g, -320, -120, 72, i ? T.accent : T.ink); fit(g, T, c.text, -320, -120, 120, 100, 78, i ? T.on : T.bg); for (let k = 0; k < 4; k++) box(g, k ? -390 : -205, k ? -20 + (k - 1) * 66 : -132, (k ? 780 : 560) * [1, 1, 0.86, 0.55][k] * since(t, c.at + 0.1 + k * 0.14, 0.35), 24, 12, i ? T.soft : T.faint); })); pop(g, t, s.b.at + 0.15, CX, 800, () => { dot(g, 0, 0, 88, T.bg); dot(g, 0, 0, 74, T.accent); fit(g, T, 'VS', 0, 0, 104, 76, 62, T.on); }); break; }
-      if (s.b) { [s.a, s.b].forEach((c, i) => pop(g, t, c.at - 0.05, i ? 785 : 295, 780, () => { card(g, T, -225, -400, 450, 800, 44, T.card, i ? T.accent : T.line); dot(g, 0, -270, 78, i ? T.accent : T.ink); fit(g, T, c.text, 0, -270, 130, 110, 84, i ? T.on : T.bg); for (let k = 0; k < 7; k++) box(g, -165, -130 + k * 66, 330 * [1, 0.85, 0.95, 0.6, 1, 0.8, 0.45][(k + i * 2) % 7] * since(t, c.at + 0.1 + k * 0.12, 0.35), 24, 12, i ? T.soft : T.faint); })); pop(g, t, s.b.at + 0.15, CX, 780, () => { dot(g, 0, 0, 92, T.bg); dot(g, 0, 0, 78, T.accent); fit(g, T, 'VS', 0, 0, 110, 80, 66, T.on); }); break; }
+      if (s.b) { const ch = feed ? 290 : 400; [s.a, s.b].forEach((c, i) => pop(g, t, c.at - 0.05, i ? 785 : 295, 780, () => { card(g, T, -225, -ch, 450, 2 * ch, 44, T.card, i ? T.accent : T.line); dot(g, 0, 130 - ch, 78, i ? T.accent : T.ink); fit(g, T, c.text, 0, 130 - ch, 130, 110, 84, i ? T.on : T.bg); for (let k = 0; k < (feed ? 4 : 7); k++) box(g, -165, 270 - ch + k * 66, 330 * [1, 0.85, 0.95, 0.6, 1, 0.8, 0.45][(k + i * 2) % 7] * since(t, c.at + 0.1 + k * 0.12, 0.35), 24, 12, i ? T.soft : T.faint); })); pop(g, t, s.b.at + 0.15, CX, 780, () => { dot(g, 0, 0, 92, T.bg); dot(g, 0, 0, 78, T.accent); fit(g, T, 'VS', 0, 0, 110, 80, 66, T.on); }); break; }
       const k = s.strike != null ? inOut(since(t, s.strike, 0.35)) : 0;
       pop(g, t, Math.min(s.a.at, start + 0.2), CX, 760, () => { g.rotate(-0.03 * k); card(g, T, -450, -290, 900, 580, 52); g.globalAlpha *= 1 - 0.45 * k; fit(g, T, s.a.text, 0, 0, 780, 460, 260, T.ink); }); if (k > 0) { const W = 520; line(g, [[CX - W, 930], [lerp(CX - W, CX + W, Math.min(1, k * 2)), lerp(930, 590, Math.min(1, k * 2))]], 34, RED); if (k > 0.5) line(g, [[CX - W, 590], [lerp(CX - W, CX + W, k * 2 - 1), lerp(590, 930, k * 2 - 1)]], 34, RED); } break;
     }
