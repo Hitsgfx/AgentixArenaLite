@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.21.0';
+export const VERSION = '0.21.1';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Emoji objects switched off: line icons are back until our own drawn object library is ready',
   'Style > Icons and objects: real colours or the look\'s own, and where the picture sits (big, on top, below, behind, in the words, or Auto); one line weight for every icon',
   'Real objects: 1,195 Fluent Emoji objects (flat SVG, MIT) take the place of icons when the script names a thing; work words (AI, video, email, money…) first',
   'Cuts: never mid-sentence, no stray word from the next line under a graphic, and every graphic is complete on its first frame',

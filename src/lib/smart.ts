@@ -4,7 +4,7 @@ import type { Cue, Graphic, MockId, Plan, PlanSound, Scene, TitleLine } from './
 import type { LibRow } from './libindex.ts';
 import type { NameFields } from './brollname.ts';
 import type { Seg, Word } from './style.ts';
-import { iconFor } from './icons.ts';
+import { iconFor, OBJECTS_ON } from './icons.ts';
 import { objectFor } from './objects.ts';
 import { toOut } from './director.ts';
 import { stem } from './automatch.ts';
@@ -89,7 +89,7 @@ const LOOSE = /^(time|people)$/, VAGUE = /^(grow|grows|growing|build|built|works
 /** The icon of the last thing named. Vague words get none; loose ones ("time", "people") only when nothing better is there. */
 const iconOf = (ws: Tok[]): string | undefined => {
   // a thing named is shown as that thing (obj:file:line icon for when the picture is missing); a capitalised name mid-line is a place or brand
-  const line = lineIcon(ws); if (!line) return undefined; // an object takes the place of an icon; it never adds a graphic of its own
+  const line = lineIcon(ws); if (!line || !OBJECTS_ON) return line; // an object takes the place of an icon; it never adds a graphic of its own
   for (const x of [...ws].reverse()) { const o = !VAGUE.test(x.low) && (x === ws[0] || !/^\p{Lu}/u.test(x.t) || x.low === 'ai') ? objectFor(x.low) : null; if (o) return `obj:${o}:${line}`; }
   return line;
 };

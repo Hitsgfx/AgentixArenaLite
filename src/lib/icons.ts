@@ -126,7 +126,9 @@ const path = (name: string) => {
 
 // Real objects (obj:file:fallback): Fluent Emoji flat SVGs from public/local/emoji (MIT), loaded once and kept.
 const objImgs = new Map<string, HTMLImageElement>();
-export const isObject = (name?: string) => !!name?.startsWith('obj:');
+/** Emoji pictures are off (they looked cheap): an object draws as its line icon until our own drawn library takes their place. */
+export const OBJECTS_ON = false;
+export const isObject = (name?: string) => OBJECTS_ON && !!name?.startsWith('obj:');
 function objectImage(file: string): HTMLImageElement | null {
   if (typeof document === 'undefined') return null;
   let im = objImgs.get(file);
@@ -152,6 +154,7 @@ function tinted(file: string, tint: string, im: HTMLImageElement): HTMLCanvasEle
 }
 export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2, tint?: string) {
   if (progress <= 0) return;
+  if (!OBJECTS_ON && name.startsWith('obj:')) name = name.split(':')[2] || 'star'; // its line icon
   if (isObject(name)) {
     const [, file, fb] = name.split(':'), im = objectImage(file);
     if (!im) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
