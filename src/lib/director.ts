@@ -118,7 +118,7 @@ function repeated(c: CapGroup, shots: Shot[]): boolean {
   const seen = (s.scene ? texts(s.scene) : [{ text: own, at: s.outS }]).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
   const on = (b: string, w: { s: number }) => seen.some((x) => x.w === b && x.at <= w.s + 0.45), small = (b: string) => FILL.has(b);
   // every real word is already on screen: little words (the, is, a) don't make it news
-  return c.words.some((w) => bare(w.w).some((b) => !small(b) && on(b, w))) && c.words.every((w) => bare(w.w).every((b) => small(b) || on(b, w)));
+  return c.words.some((w) => bare(w.w).some((b) => on(b, w))) && c.words.every((w) => bare(w.w).every((b) => small(b) || on(b, w))); // a lone \u201cthe\u201d the graphic already shows is hidden too
 }
 
 /** The look's own layouts and their weights, so a smart plan is laid out like the rest of its template. */

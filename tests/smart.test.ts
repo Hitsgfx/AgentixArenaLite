@@ -123,8 +123,10 @@ test('16:9 sides: the speaker changes side after three graphics in a row, or aft
 test('no quick shots: the hook and the call to action hold at least 2.4 s, the middle 2.0 s, and the last line is a big centred title', () => {
   const text = OPEN + 'They pull bins and move them to the light, water, and nutrients each plant needs. Seeding happens automatically. Greens are ready in 15 days, about half the time. Water gets recycled. The work that changed is the bending, picking, and hauling. Next on the list, strawberries and mushrooms. Farming was supposed to be the safe job. Now what career do you want to pick in 2030?';
   const w = say(text), end = w.at(-1)!.e + 0.4, sc = smartPlan(w, end, {}).scenes;
-  sc.forEach((s, i) => { const len = (sc[i + 1]?.start ?? end) - s.start, edge = s.start < Math.min(4, end * 0.25) || s.start > end - Math.min(10, end * 0.3); assert.ok(len >= (edge ? 2.4 : 2.0) * Math.min(1, end / 30) - 0.02, `scene ${i} ${len.toFixed(2)}s ${kinds([s])}`); });
+  sc.forEach((s, i) => { const len = (sc[i + 1]?.start ?? end) - s.start, edge = s.start < Math.min(4, end * 0.25) || s.start > end - Math.min(10, end * 0.3); assert.ok(len >= (edge ? 2.4 : 2.0) * Math.min(1, end / 30) * 0.8 - 0.02, // a whole sentence may be a little under
+      `scene ${i} ${len.toFixed(2)}s ${kinds([s])}`); });
   assert.equal(sc.at(-1)!.title?.pos, 'middle');
+  for (const s of sc) { const g = s.graphic, first = !g ? s.start : g.kind === 'text' ? g.words[0].at : 'items' in g ? g.items[0].at : s.start; if (s.on === 'page') assert.ok(first - s.start <= 0.15, `empty page for ${(first - s.start).toFixed(2)}s: ${kinds([s])}`); } // never an empty frame
   assert.equal(sc[0].on, 'face'); // he still opens it
   for (const s of sc) if (s.graphic && 'items' in s.graphic && s.graphic.head) assert.doesNotMatch(s.graphic.head, /\s(is|the|a|of|to)$/i);
 });

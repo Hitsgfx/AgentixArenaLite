@@ -151,6 +151,9 @@ function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, sta
 /** What every graphic does first: the scene's own start, its words and times already on the edit's clock. */
 /** feed: 4:5, where a list shows three lines at a time and two answers are smaller cards. */
 export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number, tall = false, feed = false) {
+  // what is due at the cut is already in place on its first frame: a cut never lands on an empty page (later items still come in on their words)
+  const landed = <X extends { at: number }>(c: X) => (c.at <= start + 0.2 ? { ...c, at: c.at - 0.6 } : c);
+  if (s.kind === 'text') s = { ...s, words: s.words.map(landed) }; else if ('items' in s && s.items.length) s = { ...s, items: [landed(s.items[0]), ...s.items.slice(1)] };
   const show = tall ? SHOW : feed ? 3 : Infinity;
   if (tall && (s.kind === 'tiles' || s.kind === 'hub')) return stack(g, T, s, t, start - 0.14);
   if (feed && s.kind === 'tiles' && s.items.length > 3) return stack(g, T, s, t, start - 0.14, 3);
@@ -248,8 +251,8 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) { const d = Math.hypot(c - 2, r - 3), p = popIn(since(t, start + 0.05 + d * 0.09, 0.45)); if (p <= 0) continue; g.save(); g.translate(CX + (c - 2) * 196, 800 + (r - 3) * 180); g.scale(p, p); box(g, -80, -74, 160, 148, 32, (c * 3 + r) % 5 === 0 ? mix(T.bg, T.accent, 0.5) : T.card); drawIcon(g, ['layers', 'image', 'code', 'film', 'mic', 'letter', 'chart', 'palette'][(c * 5 + r * 3) % 8], -38, -38, 76, T.soft, 1, 1.8); g.restore(); }
       pop(g, t, Math.min(s.at, start + 0.4), CX, 800, () => { card(g, T, -440, -190, 880, 380, 48, T.accent, T.accent); fit(g, T, s.text, 0, 0, 780, 300, 120, T.on); }); break;
     }
-    case 'mock': pop(g, t, start + 0.05, CX, 740, () => mock(g, T, s.what, 840, 700, since(t, start + 0.15, 2), t)); caption(g, T, s.text, Math.min(s.at, start + 0.5), t, 1270); break;
-    case 'idea': pop(g, t, start + 0.05, CX, 660, () => { [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, 300 + i * 70 + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); }); dot(g, 0, 0, 230, T.accent); drawIcon(g, s.icon, -125, -125, 250, T.on, since(t, start + 0.15, 0.8), 1.8); }); caption(g, T, s.text, Math.min(s.at, start + 0.5), t, 1180);
+    case 'mock': pop(g, t, start + 0.05, CX, 740, () => mock(g, T, s.what, 840, 700, 0.35 + 0.65 * since(t, start, 1.4), t)); caption(g, T, s.text, Math.min(s.at, start), t, 1270); break;
+    case 'idea': pop(g, t, start + 0.05, CX, 660, () => { [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, 300 + i * 70 + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); }); dot(g, 0, 0, 230, T.accent); drawIcon(g, s.icon, -125, -125, 250, T.on, 0.6 + 0.4 * since(t, start, 0.35), 1.8); }); caption(g, T, s.text, Math.min(s.at, start), t, 1180);
   }
   g.restore();
 }

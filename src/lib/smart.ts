@@ -348,7 +348,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
   // a scene too short to read joins the one before it
   const end = r2(srcDur), keep: Scene[] = [];
   scenes.forEach((s, i) => { const stop = scenes[i + 1]?.start ?? end; if (keep.length && stop - s.start < 0.85) return; if (!keep.length || s.start > keep.at(-1)!.start) keep.push(s); });
-  const all = calm(fill(keep, T, zoom), end, T.map((x, i) => ({ s: x.s, clause: i > 0 && !!T[i - 1].p })), (t) => (o.segs?.length ? toOut(o.segs, t) : t)); // lengths as they play, after the pauses are cut
+  const all = calm(fill(keep, T, zoom), end, T.map((x, i) => ({ s: x.s, clause: i > 0 && /[.?!;:]/.test(T[i - 1].p) })) /* a sentence starts here; a list's commas don't count */, (t) => (o.segs?.length ? toOut(o.segs, t) : t)).map((s) => (s.on === 'page' && s.graphic ? early(s, s) : s)); // lengths as they play, after the pauses are cut; a graphic's first item is there from its first frame
   all.forEach((s, i) => { const stop = all[i + 1]?.start ?? end; seen(s, stop); fit(s, s.start, stop); });
   return { name: 'Smart AI edit', by: 'smart', look: 'pack', end, scenes: all, sounds: o.effects === false ? [] : sounds(all), clips, pics: {}, files: {} };
 }
@@ -394,7 +394,13 @@ const HOLD = { edge: 2.4, mid: 2.0 };
 function calm(list: Scene[], end: number, starts: { s: number; clause: boolean }[], clock: (t: number) => number = (t) => t): Scene[] {
   const weight = (s: Scene) => { const g = s.graphic; if (s.comment || s.phone) return 6; if (!g) return s.title ? 1.5 : 1; return ['count', 'versus', 'trend', 'flow'].includes(g.kind) ? 5 : 'items' in g ? 4 : g.kind === 'text' ? 3 : 2; };
   const fin0 = clock(end), min = (s: Scene) => (clock(s.start) < Math.min(4, fin0 * 0.25) || clock(s.start) > fin0 - Math.min(10, fin0 * 0.3) ? HOLD.edge : HOLD.mid) * Math.min(1, fin0 / 30); // a short video's hook and ending are short too, and so are its scenes
-  const out = [...list], len = (k: number) => clock(out[k + 1]?.start ?? end) - clock(out[k].start), short = (k: number) => len(k) < min(out[k]) - 0.01;
+  const clauseAt = (t: number) => t <= 0.01 || !!starts.find((x) => Math.abs(x.s - 0.08 - t) < 0.03)?.clause;
+  const out = [...list], len = (k: number) => clock(out[k + 1]?.start ?? end) - clock(out[k].start);
+  // one whole sentence or clause, a little under the minimum, stays: cutting into it would put its words under another picture
+  const ends = (k: number) => k + 1 >= out.length || clauseAt(out[k + 1].start);
+  // a whole sentence stays (cutting it would put its words under another picture), and so does the payoff graphic just before the closing line
+  const whole = (k: number) => len(k) >= min(out[k]) * 0.8 && ends(k) && (clauseAt(out[k].start) || (!!out[k].graphic && k + 2 === out.length));
+  const short = (k: number) => len(k) < min(out[k]) - 0.01 && !whole(k);
   for (let guard = 0; guard < 300; guard++) {
     const i = out.findIndex((_, k) => out.length > 1 && short(k));
     if (i < 0) break;
@@ -404,7 +410,7 @@ function calm(list: Scene[], end: number, starts: { s: number; clause: boolean }
     // 1. borrow: move a cut to just before a word, when the neighbour stays long enough; the closing line is never shortened
     // where a cut may go: just before a word, best of all where a clause begins (after a comma or a full stop), if one is near
     const fwd = next ? starts.filter((x) => x.s - 0.08 >= next.start + need - 0.001) : [], back = starts.filter((x) => x.s - 0.08 <= out[i].start - need + 0.001).reverse();
-    const after = (fwd.find((x) => x.clause && x.s - fwd[0].s <= 0.7) ?? fwd[0])?.s, before = (back.find((x) => x.clause && back[0].s - x.s <= 0.7) ?? back[0])?.s;
+    const after = fwd.find((x) => x.clause && x.s - (fwd[0]?.s ?? 0) <= 0.7)?.s, before = back.find((x) => x.clause && (back[0]?.s ?? 0) - x.s <= 0.7)?.s; // a clause start, or no move
     if (next && i + 1 !== last && after != null && clock(out[i + 2]?.start ?? end) - clock(after - 0.08) >= min(next)) { out[i + 1] = { ...next, start: r2(after - 0.08) }; continue; }
     if (i > 0 && before != null && clock(before - 0.08) - clock(prev.start) >= min(prev)) { out[i] = early(out[i], { ...out[i], start: r2(before - 0.08) }); continue; }
     // 2. merge with a neighbour: a lead-in goes with the graphic after it, him with him, else the stronger scene stays
