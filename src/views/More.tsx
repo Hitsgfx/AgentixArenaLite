@@ -3,12 +3,9 @@ import { VERSION, RELEASED, WHATS_NEW } from '../lib/version';
 import { storageInfo } from '../lib/db';
 import { type ProUser } from '../lib/auth';
 import { routeHash, type MoreSub, type Tab } from '../lib/route';
-import PlanDoc from './pro/PlanDoc';
-import StyleTrainer from './pro/StyleTrainer';
 
 const ITEMS: { id: MoreSub; name: string }[] = [
   { id: 'new', name: "What's new" }, { id: 'help', name: 'Help' }, { id: 'status', name: 'System status' },
-  { id: 'plan', name: 'Plan Doc' }, { id: 'trainer', name: 'Style Trainer' },
 ];
 
 const STEPS = [
@@ -67,8 +64,6 @@ export default function More({ sub, user, toast, go }: { sub: MoreSub; user: Pro
           <h1 className="h1">System status</h1>
           <Status user={user} />
         </>)}
-        {sub === 'plan' && <PlanDoc toast={toast} onLite={() => go('projects')} />}
-        {sub === 'trainer' && <StyleTrainer toast={toast} />}
       </section>
     </div>
   );

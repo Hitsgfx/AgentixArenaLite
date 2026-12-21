@@ -125,6 +125,31 @@ const path = (name: string) => {
   return p;
 };
 
+// Draw-in: each stroke of the icon is measured and drawn on in turn, so short and long strokes finish together.
+const NODES = SRC as Record<string, Node>;
+let probe: SVGPathElement | undefined;
+const lengthOf = (d: string) => {
+  if (typeof document === 'undefined') return 90;
+  probe ??= document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  probe.setAttribute('d', d);
+  return probe.getTotalLength() || 90;
+};
+const pieceCache = new Map<string, { p: Path2D; len: number }[]>();
+const pieces = (name: string) => {
+  let a = pieceCache.get(name);
+  if (!a) {
+    a = (NODES[name] ?? NODES.star).map((e) => toPath([e])).filter(Boolean).map((d) => ({ p: new Path2D(d), len: lengthOf(d) + 1 }));
+    pieceCache.set(name, a);
+  }
+  return a;
+};
+/** Progress of stroke i of n: strokes start one after another across the first 40% of the animation. */
+export const pieceProgress = (p: number, i: number, n: number) => {
+  if (p >= 1) return 1;
+  const start = n > 1 ? (0.4 * i) / (n - 1) : 0;
+  return Math.max(0, Math.min(1, (p - start) / (n > 1 ? 0.6 : 1)));
+};
+
 // Our own drawn objects (obj:name:fallback line icon): drawn straight onto the canvas in the look's colours, so nothing loads.
 export const OBJECTS_ON = true;
 export const isObject = (name?: string) => OBJECTS_ON && !!name?.startsWith('obj:') && hasDrawn(name.split(':')[1]);
@@ -147,7 +172,11 @@ export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number,
   ctx.lineWidth = weight;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (progress < 1) { ctx.setLineDash([90, 90]); ctx.lineDashOffset = 90 * (1 - progress); }
-  ctx.stroke(path(name));
+  if (progress >= 1) ctx.stroke(path(name));
+  else pieces(name).forEach(({ p, len }, i, all) => {
+    const q = pieceProgress(progress, i, all.length);
+    if (q <= 0) return;
+    ctx.setLineDash(q < 1 ? [len, len] : []); ctx.lineDashOffset = len * (1 - q); ctx.stroke(p);
+  });
   ctx.restore();
 }
