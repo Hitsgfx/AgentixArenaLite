@@ -37,3 +37,9 @@ test('the same drawn object never comes back in the next few scenes: the next th
   const objs = smartPlan(w, w.at(-1)!.e + 0.4, {}).scenes.map((s) => (s.graphic && 'icon' in s.graphic ? s.graphic.icon : '')).filter((i) => i?.startsWith('obj:')).map((i) => i.split(':')[1]);
   for (let i = 1; i < objs.length; i++) assert.notEqual(objs[i], objs[i - 1], String(objs));
 });
+test('a line icon we have drawn shows as the drawing: "a time machine" keeps the robot, "learn" the book', () => {
+  const say = (t: string) => t.split(' ').map((w, i) => ({ w, s: i * 0.3, e: i * 0.3 + 0.28 }));
+  const w = say('Here is the strange part. They built a time machine and only AI is allowed inside. Nobody else gets in.');
+  const icons = smartPlan(w, w.at(-1)!.e + 0.4, {}).scenes.map((s) => (s.graphic && 'icon' in s.graphic ? s.graphic.icon : '')).filter(Boolean);
+  assert.ok(icons.every((i) => !/^(bot|book|bulb|mail|globe)$/.test(i!)), String(icons));
+});

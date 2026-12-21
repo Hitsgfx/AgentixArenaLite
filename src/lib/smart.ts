@@ -91,8 +91,10 @@ const iconOf = (ws: Tok[], avoid: string[] = []): string | undefined => {
   // a thing named is shown as that thing (obj:file:line icon for when the picture is missing); a capitalised name mid-line is a place or brand
   const line = lineIcon(ws); if (!line || !OBJECTS_ON) return line; // an object takes the place of an icon; it never adds a graphic of its own
   for (const x of [...ws].reverse()) { const o = !VAGUE.test(x.low) && (x === ws[0] || !/^\p{Lu}/u.test(x.t) || x.low === 'ai') ? objectFor(x.low) : null; if (o && !avoid.includes(o)) return `obj:${o}:${line}`; } // an object just shown gives way to the next thing named
-  return line;
+  const twin = TWIN[line]; return twin && !avoid.includes(twin) ? `obj:${twin}:${line}` : line; // a line icon we have drawn shows as the drawing
 };
+/** Line icons that show the same thing as one of our drawn objects. */
+const TWIN: Record<string, string> = { cpu: 'chip', briefcase: 'briefcase', dollar: 'money', mic: 'mic', book: 'book', rocket: 'rocket', megaphone: 'megaphone', code: 'code', up: 'growth', clock: 'clock', users: 'team', bulb: 'idea', target: 'target', lock: 'lock', globe: 'globe', calendar: 'calendar', mail: 'email', chart: 'chart', phone: 'phone', bell: 'bell', link: 'link', message: 'chat', cart: 'cart', camera: 'camera', image: 'picture', brain: 'brain', school: 'grad-cap', film: 'video', clap: 'video', music: 'music', trophy: 'trophy', bot: 'robot', gem: 'gem', handshake: 'handshake', listChecks: 'clipboard' };
 /** The thing an icon shows: the object's name for a drawn object, else the icon itself. */
 const objOf = (ic: string) => (ic.startsWith('obj:') ? ic.split(':')[1] : ic);
 const lineIcon = (ws: Tok[]): string | undefined => {
