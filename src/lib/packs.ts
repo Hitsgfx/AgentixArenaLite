@@ -37,7 +37,12 @@ export interface Pack {
   lex: string[];
   /** Runtime only (Look → Background): the last layer under the design when it is not a flat colour. */
   base?: PackBase;
+  /** Runtime only (Style → Icons and objects): real colours or the look's own, and where the picture sits. */
+  objects?: ObjLook;
 }
+export type ObjStyle = 'auto' | 'big' | 'top' | 'bottom' | 'behind' | 'inline';
+export interface ObjLook { color?: 'real' | 'theme'; style?: ObjStyle }
+export const OBJ_STYLES: { id: ObjStyle; name: string }[] = [{ id: 'auto', name: 'Auto' }, { id: 'big', name: 'Big object' }, { id: 'top', name: 'On top' }, { id: 'bottom', name: 'Below' }, { id: 'behind', name: 'Behind' }, { id: 'inline', name: 'In the words' }];
 
 export type PackBase =
   | { kind: 'gradient'; a: string; b: string; angle: number }

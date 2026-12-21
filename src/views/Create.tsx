@@ -1,6 +1,6 @@
 import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { scriptSubject, PACKS, packById, detectTheme, ASPECTS, NO_WIDE, canMake, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
+import { scriptSubject, PACKS, packById, detectTheme, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
@@ -326,7 +326,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   // The Look card's Background can also swap the last layer (colour, gradient or photo); the preset recolours to fit it.
   const canvasBg = project?.canvas;
   const subject = useMemo(() => scriptSubject(project?.words.map((w) => w.w).join(' ') ?? ''), [project?.words]); // labels name the video's subject, not the look's
-  const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
+  const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), ...(project?.objects && { objects: project.objects }), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (edit) void preloadObjects(objectsIn(edit.shots.map((s) => s.scene))); }, [edit]); // real objects ready before they play
@@ -1035,6 +1035,16 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
               {cut > 0.5 && <> · {cut.toFixed(1)}s of pauses removed</>}
             </div>
           </div>
+          {project.plan?.by === 'smart' && (
+            <div className="card">
+              <div className="card-h"><div className="card-t">Icons and objects</div></div>
+              <div className="lk-l">Colour</div>
+              <div className="seg">{([['real', 'Real colours'], ['theme', "The look's colours"]] as const).map(([id, name]) => <button key={id} className={(project.objects?.color ?? 'real') === id ? 'on' : ''} onClick={() => upd({ objects: { ...project.objects, color: id } })}>{name}</button>)}</div>
+              <div className="lk-l">Where it sits</div>
+              <div className="seg" style={{ flexWrap: 'wrap' }}>{OBJ_STYLES.map((o) => <button key={o.id} className={(project.objects?.style ?? 'auto') === o.id ? 'on' : ''} onClick={() => upd({ objects: { ...project.objects, style: o.id } })}>{o.name}</button>)}</div>
+              <div className="hint">Auto mixes them through the video. Applies to graphics with one icon or object and a line of words.</div>
+            </div>
+          )}
           <div className="card">
             <div className="card-h"><div className="card-t">Look</div><div className="card-n">{groupById(pack.group).name} · {MOTIFS.find((m) => m.id === pack.motif)?.name}</div></div>
             <div className="lk-l">Layout style</div>

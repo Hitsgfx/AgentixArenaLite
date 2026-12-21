@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.20.0';
+export const VERSION = '0.21.0';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Style > Icons and objects: real colours or the look\'s own, and where the picture sits (big, on top, below, behind, in the words, or Auto); one line weight for every icon',
   'Real objects: 1,195 Fluent Emoji objects (flat SVG, MIT) take the place of icons when the script names a thing; work words (AI, video, email, money…) first',
   'Cuts: never mid-sentence, no stray word from the next line under a graphic, and every graphic is complete on its first frame',
   'Smart AI edit pacing: no quick shots (at least 2 s, 2.4 s at the hook and the ending, after pauses are cut); a short scene borrows time or joins its neighbour, the stronger one stays; the closing line is a big centred title',

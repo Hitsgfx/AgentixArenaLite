@@ -142,13 +142,21 @@ export async function preloadObjects(names: string[]): Promise<void> {
 }
 
 /** Draw an icon with a stroke draw-on animation (progress 0..1). A real object pops in instead; with its picture missing, its line icon draws. */
-export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2) {
+/** An object in one colour of a look, keeping its own light and shade: made once per object and colour. */
+const tints = new Map<string, HTMLCanvasElement>();
+function tinted(file: string, tint: string, im: HTMLImageElement): HTMLCanvasElement {
+  const k = file + tint; let c = tints.get(k); if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
+  g.drawImage(im, 0, 0, 256, 256); g.globalCompositeOperation = 'color'; g.fillStyle = tint; g.fillRect(0, 0, 256, 256); g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0, 256, 256);
+  tints.set(k, c); return c;
+}
+export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2, tint?: string) {
   if (progress <= 0) return;
   if (isObject(name)) {
     const [, file, fb] = name.split(':'), im = objectImage(file);
     if (!im) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
     const p = Math.min(1, progress), z = size * (0.86 + 0.14 * p) * 1.18;
-    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); ctx.drawImage(im, x + size / 2 - z / 2, y + size / 2 - z / 2, z, z); ctx.restore();
+    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); ctx.drawImage(tint ? tinted(file, tint, im) : im, x + size / 2 - z / 2, y + size / 2 - z / 2, z, z); ctx.restore();
     return;
   }
   const s = size / 24;

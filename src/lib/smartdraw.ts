@@ -9,12 +9,12 @@ import { drawIcon, isObject } from './icons.ts';
 import { layWords, resetTracking, setText } from './text.ts';
 
 type C = CanvasRenderingContext2D;
-export interface Theme { bg: string; ink: string; accent: string; on: string; card: string; line: string; soft: string; faint: string; display: string; weight: number; upper: boolean; body: string }
+export interface Theme { bg: string; ink: string; accent: string; on: string; card: string; line: string; soft: string; faint: string; display: string; weight: number; upper: boolean; body: string; obj?: import('./packs').ObjLook }
 export function themeOf(p: Pack): Theme {
   const accent = contrast(p.accent, p.bg) >= 1.6 ? p.accent : p.ink, darkInk = contrast(p.ink, '#ffffff') > contrast(p.ink, '#000000');
   return { bg: p.bg, ink: p.ink, accent, on: contrast(accent, '#111111') > contrast(accent, '#ffffff') ? '#111111' : '#ffffff', // a card always moves away from the ink, so its words stay readable on a mid-tone colour too
     card: darkInk ? mix(p.bg, '#ffffff', 0.72) : contrast(p.bg, '#000000') > 2.2 ? mix(p.bg, '#000000', 0.32) : mix(p.bg, p.ink, 0.1),
-    line: mix(p.bg, p.ink, 0.18), soft: mix(p.bg, p.ink, 0.66), faint: mix(p.bg, p.ink, 0.3), display: p.display, weight: p.displayWeight, upper: p.displayCase === 'upper', body: p.body };
+    line: mix(p.bg, p.ink, 0.18), soft: mix(p.bg, p.ink, 0.66), faint: mix(p.bg, p.ink, 0.3), display: p.display, weight: p.displayWeight, upper: p.displayCase === 'upper', body: p.body, ...(p.objects && { obj: p.objects }) };
 }
 
 const CX = 540, CY = 800, RED = '#E8432E';
@@ -44,11 +44,30 @@ function fit(g: C, T: Theme, text: string, x: number, y: number, w: number, h: n
   resetTracking(g);
 }
 const tick = (g: C, x: number, y: number, r: number, p: number, c: string, w: number) => { const a: [number, number] = [x - r * 0.45, y + r * 0.02], b: [number, number] = [x - r * 0.1, y + r * 0.36], d: [number, number] = [x + r * 0.48, y - r * 0.34], q = clamp01(p * 2.4), z = clamp01(p * 1.7 - 0.7); if (p > 0) line(g, [a, [lerp(a[0], b[0], q), lerp(a[1], b[1], q)], ...(z > 0 ? [[lerp(b[0], d[0], z), lerp(b[1], d[1], z)] as [number, number]] : [])], w, c); };
+/** One line weight for every icon in these graphics. */
+const ICON_W = 2;
+const tintOf = (T: Theme) => (T.obj?.color === 'theme' ? T.accent : undefined);
+/** One icon or object with its line: big object and small words, object on top or below big words, a huge faded object behind them, or the object in the line. Auto varies it by the line, the same each time. */
+function idea(g: C, T: Theme, s: { icon: string; text: string; at: number }, t: number, start: number) {
+  const pick = T.obj?.style && T.obj.style !== 'auto' ? T.obj.style : (['big', 'top', 'bottom', 'behind', 'inline'] as const)[[...s.text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5];
+  const obj = isObject(s.icon), prog = 0.6 + 0.4 * since(t, start, 0.35), at = Math.min(s.at, start), tint = tintOf(T);
+  const medal = (x: number, y: number, r: number) => pop(g, t, start + 0.05, x, y, () => {
+    [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, r * (1.3 + i * 0.3) + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); });
+    dot(g, 0, 0, r, obj ? mix(T.card, '#ffffff', 0.5) : T.accent); if (obj) { g.strokeStyle = T.accent; g.lineWidth = r * 0.06; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); }
+    const z = r * (obj ? 1.48 : 1.08); drawIcon(g, s.icon, -z / 2, -z / 2, z, T.on, prog, ICON_W, tint);
+  });
+  const words = (x: number, y: number, w: number, h: number, size: number, left = false) => { const p = since(t, at, 0.45); if (p <= 0) return; g.save(); g.globalAlpha *= clamp01(p * 3); g.translate(0, 50 * (1 - outExpo(p))); fit(g, T, s.text, x, y, w, h, size, T.ink, left ? { left: true } : undefined); g.restore(); };
+  if (pick === 'top') { medal(CX, 540, 160); words(CX, 940, 920, 420, 150); }
+  else if (pick === 'bottom') { words(CX, 560, 920, 420, 150); medal(CX, 1040, 160); }
+  else if (pick === 'behind') { g.save(); g.globalAlpha *= 0.2 * outExpo(since(t, start, 0.5)); const z = 980; drawIcon(g, s.icon, CX - z / 2, CY - z / 2, z, T.faint, 1, ICON_W, tint); g.restore(); words(CX, CY + 20, 920, 560, 170); }
+  else if (pick === 'inline') { medal(CX - 300, CY, 120); words(CX - 150, CY, 600, 360, 120, true); }
+  else { medal(CX, 660, 230); words(CX, 1180, 920, 250, 112); }
+}
 /** An icon, or the first letter for a name that has none. */
 function badge(g: C, T: Theme, c: Cue, x: number, y: number, r: number, t: number, on = true) {
-  if (isObject(c.icon)) { dot(g, x, y, r * 1.08, on ? T.accent : T.line); dot(g, x, y, r * 0.96, mix(T.card, '#ffffff', 0.5)); drawIcon(g, c.icon!, x - r * 0.62, y - r * 0.62, r * 1.24, T.ink, outExpo(since(t, c.at - 0.1, 0.35)), 2); return; }
+  if (isObject(c.icon)) { dot(g, x, y, r * 1.08, on ? T.accent : T.line); dot(g, x, y, r * 0.96, mix(T.card, '#ffffff', 0.5)); drawIcon(g, c.icon!, x - r * 0.62, y - r * 0.62, r * 1.24, T.ink, outExpo(since(t, c.at - 0.1, 0.35)), ICON_W, tintOf(T)); return; }
   dot(g, x, y, r, on ? T.accent : T.line);
-  if (c.icon && !c.icon.startsWith('mock:')) drawIcon(g, c.icon, x - r * 0.56, y - r * 0.56, r * 1.12, on ? T.on : T.ink, outExpo(since(t, c.at + 0.08, 0.6)), 2);
+  if (c.icon && !c.icon.startsWith('mock:')) drawIcon(g, c.icon, x - r * 0.56, y - r * 0.56, r * 1.12, on ? T.on : T.ink, outExpo(since(t, c.at + 0.08, 0.6)), ICON_W);
   else fit(g, T, c.text.replace(/^(No|The|A) /, '').charAt(0).toUpperCase(), x, y, r * 1.5, r * 1.5, r * 1.15, on ? T.on : T.ink);
 }
 /** The words under a drawing: rise out of their line. */
@@ -253,7 +272,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       pop(g, t, Math.min(s.at, start + 0.4), CX, 800, () => { card(g, T, -440, -190, 880, 380, 48, T.accent, T.accent); fit(g, T, s.text, 0, 0, 780, 300, 120, T.on); }); break;
     }
     case 'mock': pop(g, t, start + 0.05, CX, 740, () => mock(g, T, s.what, 840, 700, 0.35 + 0.65 * since(t, start, 1.4), t)); caption(g, T, s.text, Math.min(s.at, start), t, 1270); break;
-    case 'idea': pop(g, t, start + 0.05, CX, 660, () => { [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, 300 + i * 70 + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); }); const obj = isObject(s.icon); dot(g, 0, 0, 230, obj ? mix(T.card, '#ffffff', 0.5) : T.accent); if (obj) { g.strokeStyle = T.accent; g.lineWidth = 14; g.beginPath(); g.arc(0, 0, 230, 0, 7); g.stroke(); } drawIcon(g, s.icon, obj ? -170 : -125, obj ? -170 : -125, obj ? 340 : 250, T.on, 0.6 + 0.4 * since(t, start, 0.35), 1.8); }); caption(g, T, s.text, Math.min(s.at, start), t, 1180);
+    case 'idea': idea(g, T, s, t, start); break;
   }
   g.restore();
 }

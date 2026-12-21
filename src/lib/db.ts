@@ -66,6 +66,8 @@ export interface Project {
   palette?: import('./basebg').Palette;
   /** An own theme's fonts in place of the look's (theme.ts). */
   fonts?: { display?: string; caption?: string };
+  /** Style → Icons and objects (packs.ts ObjLook). */
+  objects?: import('./packs').ObjLook;
   /** Style effects (fx.ts) and the words on the name tag and the end button. */
   fx?: import('./fx').FxId[];
   fxText?: import('./fx').FxText;
