@@ -14,13 +14,14 @@ import type { FxId } from './fx';
 import { LAYOUT_NAMES } from './timeline.ts';
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
-export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[] }
+export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[];
+  /** An own theme's fonts (theme.ts), one of the app's own families each. */ fonts?: { display?: string; caption?: string } }
 
 export interface Template {
   id: string;
   name: string;
   group: string;
-  family: 'preset' | 'arena' | 'clone' | 'pinterest';
+  family: 'preset' | 'arena' | 'clone' | 'pinterest' | 'mine';
   aspects: Aspect[];
   /** null = the engine can't draw it yet: shown greyed out, "Not available yet". */
   look: TemplateLook | null;
@@ -31,7 +32,7 @@ export interface Template {
 
 /** The gallery's categories, in order, and where each template comes from. */
 export const CATEGORIES: { name: string; from: Template['family'][] }[] = [
-  { name: "Editor's Choice", from: ['pinterest'] }, { name: 'Classic', from: ['arena'] }, { name: 'Social Media', from: ['clone', 'preset'] },
+  { name: 'My themes', from: ['mine'] }, { name: "Editor's Choice", from: ['pinterest'] }, { name: 'Classic', from: ['arena'] }, { name: 'Social Media', from: ['clone', 'preset'] },
 ];
 export const categoryOf = (t: Template): string => CATEGORIES.find((c) => c.from.includes(t.family))!.name;
 /** A preset's style theme: layouts and presets of one theme share a group. */
@@ -81,8 +82,8 @@ function fromOld(o: OldStyle): Template {
 }
 
 export async function allTemplates(): Promise<Template[]> {
-  const [old, pin] = await Promise.all([loadOldStyles(), loadPinterest()]);
-  return [...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()];
+  const [old, pin, mine] = await Promise.all([loadOldStyles(), loadPinterest(), import('./theme.ts').then((m) => m.loadThemes()).catch(() => [])]);
+  return [...mine, ...pin, ...old.map(fromOld), ...CLONE_LAYOUT_TEMPLATES, ...presetTemplates()];
 }
 
 /** Restyle in place: only look fields change; words, timeline and hand edits stay. A look: null template is refused.
@@ -92,7 +93,7 @@ export function applyTemplate(p: Project, t: Template): Project {
   if (!l) return p;
   return {
     ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
-    layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, ...(l.motion && { motion: l.motion }),
+    layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, fonts: l.fonts, ...(l.motion && { motion: l.motion }),
     ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }

@@ -44,6 +44,7 @@ import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/aut
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
+import { withFonts } from '../lib/theme';
 import { fixItems, moveEdits, spanOf } from '../lib/wordcheck';
 import CheckWords from '../components/CheckWords';
 import { fromHit, loudest, playable } from '../lib/plansound';
@@ -324,7 +325,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   // The Look card's Background can also swap the last layer (colour, gradient or photo); the preset recolours to fit it.
   const canvasBg = project?.canvas;
   const subject = useMemo(() => scriptSubject(project?.words.map((w) => w.w).join(' ') ?? ''), [project?.words]); // labels name the video's subject, not the look's
-  const pack = useMemo<Pack>(() => withBase({ ...withPalette(basePack, project?.palette), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
+  const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).

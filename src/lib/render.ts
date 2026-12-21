@@ -1059,7 +1059,7 @@ const full = reach / Math.max(1, up ? from : H - from); // full strength at the 
     // A bottom lockup (main word or duotone poster) stands in for the captions while it is up.
     const lockOn = hp.visible && lockEnd(shot) > 0 && lt < lockEnd(shot) + 0.05;
     if (cap && !cap.shown && cp.visible !== false && !lockOn && !(hookOn && cap.outS < edit.hookEnd - 1e-3)) {
-      const light = onBg && !keyed && lum(pack.bg) > 0.4;
+      const light = onBg && (!keyed || (covers(scene) && !share)) && lum(pack.bg) > 0.4; // a full-page graphic shows no footage, keyed or not
       // Text layers (graphics rules §7): one layer speaks at a time; the Normal caption is hidden, not removed.
       const layer = layerFor(o.textLayer, shot, cap, cap === edit.caps[edit.caps.length - 1]);
       const great = o.motion === 'great';

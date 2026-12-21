@@ -528,6 +528,10 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .tpick { display: block; width: 100%; text-align: left; padding: 0; }
 .tpick:disabled { opacity: 1; }
 .tdel { margin: auto 8px 0; }
+.theme-edit { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 18px; } .theme-form { display: grid; gap: 12px; flex: 1; }
+.theme-prev { border-radius: 12px; background: #111; display: block; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; } .theme-card { display: grid; gap: 8px; }
+.theme-form input[type=color] { width: 56px; height: 36px; border: 1px solid var(--line2); border-radius: 8px; background: none; padding: 2px; }
 .wfix { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .wfix input, .wall input { width: 12em; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel); color: var(--ink); font: inherit; }
 .wmore { margin-top: 10px; } .wmore summary { cursor: pointer; font-size: 13px; }

@@ -64,6 +64,8 @@ export interface Project {
   templateId?: string;
   /** A template's own colours in place of the preset's; missing = the preset's. */
   palette?: import('./basebg').Palette;
+  /** An own theme's fonts in place of the look's (theme.ts). */
+  fonts?: { display?: string; caption?: string };
   /** Style effects (fx.ts) and the words on the name tag and the end button. */
   fx?: import('./fx').FxId[];
   fxText?: import('./fx').FxText;

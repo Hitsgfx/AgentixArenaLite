@@ -44,7 +44,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   const art = (t: Template, k: string, who: number) => {
     const shape = shapeOf(t), prev = prevOf(t), { w, h } = ASPECTS[shape], px = 240 / Math.max(w, h);
     if (prev) return <img src={prev.still} alt="" loading="lazy" />;
-    return t.look && <canvas key={shape} ref={reg(k + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle, layout: demoLayout(t), palette: t.look.palette, fx: t.look.fx, motif: t.look.motif, who })} width={Math.round(w * px)} height={Math.round(h * px)} />;
+    return t.look && <canvas key={shape} ref={reg(k + t.id + shape, { packId: t.look.packId, cap: t.look.capStyle, layout: demoLayout(t), palette: t.look.palette, fonts: t.look.fonts, fx: t.look.fx, motif: t.look.motif, who })} width={Math.round(w * px)} height={Math.round(h * px)} />;
   };
   const card = (t: Template, who: number) => {
     const prev = prevOf(t);
