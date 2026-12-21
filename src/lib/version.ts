@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.18.0';
+export const VERSION = '0.19.0';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Smart AI edit pacing: no quick shots (at least 2 s, 2.4 s at the hook and the ending, after pauses are cut); a short scene borrows time or joins its neighbour, the stronger one stays; the closing line is a big centred title',
   'Own themes: Library > My themes makes a look from any template (colours, fonts, captions), keeps it in this browser, exports and imports it as a file, and reads a StyleRef STYLE.md',
   'Smart AI edit, 16:9: every graphic beside the speaker, who changes side every two or three graphics and at a new idea; a new idea gets another layout of the look; titles on one centred line; small captions on his side; 16:9 is off for an upright raw video',
   'Captions: a word said with ! is set bold, ? counts more, and a short last word ("it!") never stands alone',

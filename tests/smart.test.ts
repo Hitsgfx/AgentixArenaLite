@@ -80,7 +80,7 @@ test('a problem, a result and a comparison each get their own look', () => {
 test('orders in a row are steps, and "First… Second… Third…" is one list that grows', () => {
   assert.deepEqual(has('Crack three eggs into a pan, add a spoon of butter, and keep the heat low.', 'steps').items.length, 3);
   const g = plan(OPEN + 'First, I wrote down every expense. Second, I cancelled eleven subscriptions. Third, I moved the money away.').scenes.filter((s) => s.graphic?.kind === 'steps').map((s) => (s.graphic as any).items.length);
-  assert.deepEqual(g, [1, 2, 3]);
+  assert.equal(g.at(-1), 3); assert.ok(g.every((n, i) => !i || n > g[i - 1]), String(g)); // it grows; a step too quick to show alone joins the next
 });
 test('a chart only for things a chart can show', () => {
   assert.ok(!kinds(plan(OPEN + 'When the chest falls, the weight moves to your spine.').scenes).includes('trend'));
@@ -118,4 +118,13 @@ test('16:9 sides: the speaker changes side after three graphics in a row, or aft
   const ws = Array.from({ length: 24 }, (_, i) => ({ w: 'word', s: i * 0.5, e: i * 0.5 + 0.4 }));
   const e = planEdit(buildEdit(ws, 12, packById('career')!, 1), { scenes, by: 'smart' } as never, { layouts: { split: 1 }, cutout: true, seed: 1 });
   assert.deepEqual(e.shots.filter((s) => s.scene?.on === 'page').map((s) => (s.mirror ? 'L' : 'R')).join(''), 'RRRLLRRL');
+});
+
+test('no quick shots: the hook and the call to action hold at least 2.4 s, the middle 2.0 s, and the last line is a big centred title', () => {
+  const text = OPEN + 'They pull bins and move them to the light, water, and nutrients each plant needs. Seeding happens automatically. Greens are ready in 15 days, about half the time. Water gets recycled. The work that changed is the bending, picking, and hauling. Next on the list, strawberries and mushrooms. Farming was supposed to be the safe job. Now what career do you want to pick in 2030?';
+  const w = say(text), end = w.at(-1)!.e + 0.4, sc = smartPlan(w, end, {}).scenes;
+  sc.forEach((s, i) => { const len = (sc[i + 1]?.start ?? end) - s.start, edge = s.start < Math.min(4, end * 0.25) || s.start > end - Math.min(10, end * 0.3); assert.ok(len >= (edge ? 2.4 : 2.0) * Math.min(1, end / 30) - 0.02, `scene ${i} ${len.toFixed(2)}s ${kinds([s])}`); });
+  assert.equal(sc.at(-1)!.title?.pos, 'middle');
+  assert.equal(sc[0].on, 'face'); // he still opens it
+  for (const s of sc) if (s.graphic && 'items' in s.graphic && s.graphic.head) assert.doesNotMatch(s.graphic.head, /\s(is|the|a|of|to)$/i);
 });

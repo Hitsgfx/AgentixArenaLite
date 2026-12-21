@@ -116,7 +116,9 @@ function repeated(c: CapGroup, shots: Shot[]): boolean {
   const s = shots.find((x) => c.outS >= x.outS - 1e-6 && c.outS < x.outE); if (!s) return false;
   const own = s.mg?.kind === 'word' ? `${s.mg.small} ${s.mg.big}` : s.mg?.kind === 'keyword' ? s.mg.text : '';
   const seen = (s.scene ? texts(s.scene) : [{ text: own, at: s.outS }]).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
-  return c.words.length > 0 && c.words.every((w) => bare(w.w).every((b) => seen.some((x) => x.w === b && x.at <= w.s + 0.45)));
+  const on = (b: string, w: { s: number }) => seen.some((x) => x.w === b && x.at <= w.s + 0.45), small = (b: string) => FILL.has(b);
+  // every real word is already on screen: little words (the, is, a) don't make it news
+  return c.words.some((w) => bare(w.w).some((b) => !small(b) && on(b, w))) && c.words.every((w) => bare(w.w).every((b) => small(b) || on(b, w)));
 }
 
 /** The look's own layouts and their weights, so a smart plan is laid out like the rest of its template. */

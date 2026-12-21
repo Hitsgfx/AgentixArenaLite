@@ -27,3 +27,10 @@ test('a short word that ends a sentence never stands alone: the word before it c
   const caps = buildEdit(say('Then comment below, and I will send it! Now go.'), 6, packById('career')!, 1).caps.map((c) => c.words.map((w) => w.w).join(' '));
   assert.deepEqual(caps, ['Then comment below,', 'and I will', 'send it!', 'Now go.']); // still four words at most
 });
+
+test('a caption is hidden when its real words are already in the title, even if it adds a little word like "the"', () => {
+  const ws = say('The work that changed is the'), e = buildEdit(ws, 3, packById('career')!, 1);
+  const plan = { name: 't', by: 'smart', end: 3, scenes: [{ start: 0, on: 'face', title: { pos: 'bottom', lines: [{ text: 'WORK THAT CHANGED', at: 0 }] } }] } as unknown as Plan;
+  const caps = planEdit(e, plan).caps.map((c) => [c.words.map((w) => w.w).join(' '), !!c.shown]);
+  assert.deepEqual(caps, [['The work that changed', true], ['is the', false]]);
+});

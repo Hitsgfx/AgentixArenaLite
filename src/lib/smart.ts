@@ -5,6 +5,7 @@ import type { LibRow } from './libindex.ts';
 import type { NameFields } from './brollname.ts';
 import type { Seg, Word } from './style.ts';
 import { iconFor } from './icons.ts';
+import { toOut } from './director.ts';
 import { stem } from './automatch.ts';
 import { FILL, joinSlash, wordWeight } from './keyword.ts';
 
@@ -347,7 +348,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
   // a scene too short to read joins the one before it
   const end = r2(srcDur), keep: Scene[] = [];
   scenes.forEach((s, i) => { const stop = scenes[i + 1]?.start ?? end; if (keep.length && stop - s.start < 0.85) return; if (!keep.length || s.start > keep.at(-1)!.start) keep.push(s); });
-  const all = fill(keep, T, zoom);
+  const all = calm(fill(keep, T, zoom), end, T.map((x, i) => ({ s: x.s, clause: i > 0 && !!T[i - 1].p })), (t) => (o.segs?.length ? toOut(o.segs, t) : t)); // lengths as they play, after the pauses are cut
   all.forEach((s, i) => { const stop = all[i + 1]?.start ?? end; seen(s, stop); fit(s, s.start, stop); });
   return { name: 'Smart AI edit', by: 'smart', look: 'pack', end, scenes: all, sounds: o.effects === false ? [] : sounds(all), clips, pics: {}, files: {} };
 }
@@ -382,6 +383,50 @@ function fill(list: Scene[], T: Tok[], zoom: () => number): Scene[] {
     const ws = T.filter((x) => x.s >= s.start - 0.05 && x.s < at - 0.05), g = whole(ws, punch(ws, gist(ws, 4)));
     return [{ start: s.start, on: 'face' as const, zoom: zoom(), ...(g.length > 1 && { title: { pos: 'middle' as const, lines: lines(g, 3) } }) }, { ...s, start: at }];
   });
+}
+/** The hook (first seconds) and the call to action (last seconds) hold longer; the middle never cuts faster than this either. */
+const HOLD = { edge: 2.4, mid: 2.0 };
+/**
+ * No quick shots: a scene shorter than its stretch's minimum joins a neighbour, and the stronger scene stays (a comment box or phone,
+ * then a graphic, then a titled speaker, then him alone). A weaker short scene holds the one before it longer; a stronger one starts
+ * the next scene early, and that scene's first item comes in at once, so the page is never empty. He always opens the video.
+ */
+function calm(list: Scene[], end: number, starts: { s: number; clause: boolean }[], clock: (t: number) => number = (t) => t): Scene[] {
+  const weight = (s: Scene) => { const g = s.graphic; if (s.comment || s.phone) return 6; if (!g) return s.title ? 1.5 : 1; return ['count', 'versus', 'trend', 'flow'].includes(g.kind) ? 5 : 'items' in g ? 4 : g.kind === 'text' ? 3 : 2; };
+  const fin0 = clock(end), min = (s: Scene) => (clock(s.start) < Math.min(4, fin0 * 0.25) || clock(s.start) > fin0 - Math.min(10, fin0 * 0.3) ? HOLD.edge : HOLD.mid) * Math.min(1, fin0 / 30); // a short video's hook and ending are short too, and so are its scenes
+  const out = [...list], len = (k: number) => clock(out[k + 1]?.start ?? end) - clock(out[k].start), short = (k: number) => len(k) < min(out[k]) - 0.01;
+  for (let guard = 0; guard < 300; guard++) {
+    const i = out.findIndex((_, k) => out.length > 1 && short(k));
+    if (i < 0) break;
+    const need = min(out[i]) - len(i), next = out[i + 1], prev = out[i - 1], last = out.length - 1;
+    // 0. him twice in a row: one scene, so no line of his is cut in two
+    if (!out[i].graphic && !out[i].comment && i > 0 && !prev.graphic && !prev.comment) { out.splice(i, 1); continue; }
+    // 1. borrow: move a cut to just before a word, when the neighbour stays long enough; the closing line is never shortened
+    // where a cut may go: just before a word, best of all where a clause begins (after a comma or a full stop), if one is near
+    const fwd = next ? starts.filter((x) => x.s - 0.08 >= next.start + need - 0.001) : [], back = starts.filter((x) => x.s - 0.08 <= out[i].start - need + 0.001).reverse();
+    const after = (fwd.find((x) => x.clause && x.s - fwd[0].s <= 0.7) ?? fwd[0])?.s, before = (back.find((x) => x.clause && back[0].s - x.s <= 0.7) ?? back[0])?.s;
+    if (next && i + 1 !== last && after != null && clock(out[i + 2]?.start ?? end) - clock(after - 0.08) >= min(next)) { out[i + 1] = { ...next, start: r2(after - 0.08) }; continue; }
+    if (i > 0 && before != null && clock(before - 0.08) - clock(prev.start) >= min(prev)) { out[i] = early(out[i], { ...out[i], start: r2(before - 0.08) }); continue; }
+    // 2. merge with a neighbour: a lead-in goes with the graphic after it, him with him, else the stronger scene stays
+    let j: number;
+    if (!out[i].graphic) j = i === 0 ? 1 : !prev.graphic ? i - 1 : next?.graphic && i + 1 !== last ? i + 1 : i - 1;
+    else j = !next ? i - 1 : i === 0 ? 1 : len(i - 1) <= len(i + 1) ? i - 1 : i + 1;
+    const [a, b] = j < i ? [j, i] : [i, j];
+    const leadIn = a === i && !out[a].graphic && !!out[b].graphic;
+    const keepB = a !== 0 && (b === last || leadIn || weight(out[b]) > weight(out[a])); // he always opens
+    out.splice(a, 2, keepB ? early(out[b], out[a]) : out[a]);
+  }
+  const fin = out.at(-1); // the call to action: his last line, big and centred
+  if (fin && fin.on === 'face' && fin.title && !fin.comment) out[out.length - 1] = { ...fin, title: { ...fin.title, pos: 'middle' } };
+  return out;
+}
+/** A scene starting where an earlier one did: something of it is on screen from its first frame. A title it swallowed becomes a list's heading. */
+function early(s: Scene, from: Scene): Scene {
+  const at = from.start + 0.1, g = s.graphic;
+  const head = from.title && g && (g.kind === 'tiles' || g.kind === 'hub') && !g.head ? from.title.lines.map((l) => l.text).join(' ').toLowerCase().replace(/[,.:;]+$/, '').replace(/(\s+(is|are|the|a|an|of|to|and|that|be|was))+$/, '').replace(/^./, (c) => c.toUpperCase()) : undefined; // a lead-in heads its list without its last small words
+  const lead = <T extends { at: number }>(c: T) => ({ ...c, at: Math.min(c.at, at) });
+  const g2: Graphic | undefined = !g ? g : g.kind === 'text' ? { ...g, words: [lead(g.words[0]), ...g.words.slice(1)] } : 'items' in g && g.items.length ? { ...g, items: [lead(g.items[0]), ...g.items.slice(1)], ...(head && { head }) } : g.kind === 'count' ? { ...g, at: Math.min(g.at, at) } : g;
+  return { ...s, start: from.start, ...(g2 && { graphic: g2 }), ...(s.title && !g && { title: { ...s.title, lines: [lead(s.title.lines[0]), ...s.title.lines.slice(1)] } }) };
 }
 /** A title of one word says little: the rest of its clause comes with it, or the words just before it. */
 function whole(ws: Tok[], g: Tok[]): Tok[] {
