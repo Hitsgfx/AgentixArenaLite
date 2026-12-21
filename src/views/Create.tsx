@@ -1,6 +1,6 @@
 import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { scriptSubject, PACKS, packById, detectTheme, ASPECTS, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
+import { scriptSubject, PACKS, packById, detectTheme, ASPECTS, NO_WIDE, canMake, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
@@ -1159,7 +1159,8 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
             <summary>Frame</summary>
           <div className="card">
             <div className="card-h"><div className="card-t">Format</div></div>
-            <div className="seg">{(['9:16', '4:5', '1:1', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
+            <div className="seg">{(['9:16', '4:5', '1:1', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} disabled={!canMake(a, project.srcW, project.srcH)} title={canMake(a, project.srcW, project.srcH) ? undefined : NO_WIDE} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
+            {!canMake('16:9', project.srcW, project.srcH) && <div className="note">{NO_WIDE}</div>}
           </div>
           <div className="card">
             <div className="card-h"><div className="card-t">Framing</div><button className="btn btn-g btn-sm" onClick={autoFace}><Icon name="target" size={14} /> Auto-find face</button></div>

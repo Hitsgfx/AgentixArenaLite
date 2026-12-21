@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.16.1';
+export const VERSION = '0.17.0';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Smart AI edit, 16:9: every graphic beside the speaker, who changes side every two or three graphics and at a new idea; a new idea gets another layout of the look; titles on one centred line; small captions on his side; 16:9 is off for an upright raw video',
   'Captions: a word said with ! is set bold, ? counts more, and a short last word ("it!") never stands alone',
   'Smart AI edit, 4:5: titles of two even lines drawn larger, a closer crop on the speaker, lists three at a time, smaller comparison cards, captions near the bottom',
   'Check words: finds words the transcript probably misheard, compares with your script, and one fix changes captions and graphics',

@@ -251,6 +251,10 @@ export const PACKS: Pack[] = [
 
 export const packById = (id: string) => PACKS.find((p) => p.id === id) ?? PACKS[0];
 
+/** An upright raw video can't fill a wide frame without stretching or bars: it makes 9:16, 4:5 and 1:1 only. */
+export const NO_WIDE = '16:9 needs a wide raw video.';
+export const canMake = (a: Aspect, srcW: number, srcH: number) => a !== '16:9' || !(srcH > srcW);
+
 export function detectTheme(text: string): { packId: string; scores: Record<string, number> } {
   const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   const scores: Record<string, number> = {};

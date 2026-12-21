@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ASPECTS, type Aspect } from '../../lib/packs';
+import { ASPECTS, NO_WIDE, canMake, type Aspect } from '../../lib/packs';
 import { aiSegs, type AiChoices } from '../../lib/aiedit';
 import type { Word } from '../../lib/style';
 import { MorphGroup } from '../../components/Morph';
@@ -33,7 +33,7 @@ interface Props {
 
 /** AI edit setup: between transcription and the editor. Nothing is saved until "Edit with AI". */
 export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, initial, found, rerun, onWords, onBack, onRun }: Props) {
-  const [c, setC] = useState<AiChoices>(initial);
+  const [c, setC] = useState<AiChoices>(() => (canMake(initial.aspect, srcW, srcH) ? initial : { ...initial, aspect: '9:16' }));
   const drag = useRef(false);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<AiChoices>) => setC((x) => ({ ...x, ...p }));
@@ -76,7 +76,8 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
             <CheckWords words={words} onWords={onWords} />
             <div className="card">
               <div className="card-h"><div className="card-t">Output</div></div>
-              <MorphGroup className="seg" value={c.aspect} onChange={(a) => set({ aspect: a as Aspect })} options={SHAPES.map((a) => ({ id: a, label: a }))} />
+              <MorphGroup className="seg" value={c.aspect} onChange={(a) => set({ aspect: a as Aspect })} options={SHAPES.map((a) => ({ id: a, label: a, disabled: !canMake(a, srcW, srcH), ...(!canMake(a, srcW, srcH) && { title: NO_WIDE }) }))} />
+              {!canMake('16:9', srcW, srcH) && <div className="note">{NO_WIDE}</div>}
             </div>
             <div className="card">
               <div className="card-h"><div className="card-t">Who edits</div></div>

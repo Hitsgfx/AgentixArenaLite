@@ -7,7 +7,7 @@ import { clamp01, outExpo } from './ease';
 import { wordWeight } from './keyword.ts';
 import { FILLER, drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
 
-export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number }
+export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number; /** Width the words wrap in, when the caption keeps to one side (16:9 beside a graphic). */ wrap?: number }
 
 const back = (t: number) => { t = clamp01(t); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
 
@@ -84,7 +84,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
   switch (style) {
     case 'box': {
       font(pack.caption, pack.captionWeight, base);
-      const lay = layWords(ctx, words(), W * 0.8);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.8);
       const padX = 34 * u * k, padY = 22 * u * k, lh = 1.12;
       const bw = Math.max(...lay.lineW) + padX * 2;
       const bh = lay.lines.length * base * lh + padY * 2 - base * (lh - 1.05);
@@ -108,7 +108,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'pop': {
       const size = base * 1.12;
       font(def.font, 900, size, false);
-      const lay = layWords(ctx, words(true), W * 0.8, 1.45);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.8, 1.45);
       const y0 = -(lay.lines.length - 1) * size * 0.55;
       draw(boxOf(lay, size, y0, 1.1), () => flow(lay, size, y0, 1.1, (i, x, y) => {
         const a = fadeA(i); if (a <= 0) return;
@@ -129,7 +129,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'karaoke': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.56;
       draw(boxOf(lay, base, y0, 1.12), () => flow(lay, base, y0, 1.12, (i, x, y) => {
         const w = cap.words[i];
@@ -149,7 +149,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'marker': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.6;
       draw(boxOf(lay, base, y0, 1.2, 12 * u), () => {
         let pos: { x: number; y: number; w: number } | null = null;
@@ -228,7 +228,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'outline': {
       const size = base * 1.1;
       font(def.font, 900, size, false);
-      const lay = layWords(ctx, words(true), W * 0.84, 1.3);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.84, 1.3);
       const y0 = -(lay.lines.length - 1) * size * 0.55;
       draw(boxOf(lay, size, y0, 1.1), () => flow(lay, size, y0, 1.1, (i, x, y) => {
         ctx.lineWidth = strokeW ?? size * 0.05; ctx.strokeStyle = ov.strokeColor ?? fill('#FFFFFF');
@@ -241,7 +241,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'stack': {
       const size = base * 1.55;
       font('Anton', 400, size, false);
-      const lay = layWords(ctx, words(true), W * 0.8);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.8);
       const last = cap.words.length - 1;
       const y0 = -(lay.lines.length - 1) * size * 0.5;
       draw(boxOf(lay, size, y0, 1.0), () => flow(lay, size, y0, 1.0, (i, x, y) => {
@@ -258,7 +258,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'underline': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.6;
       draw(boxOf(lay, base, y0, 1.2), () => flow(lay, base, y0, 1.2, (i, x, y) => {
         const a = fadeA(i); if (a <= 0) return;
@@ -288,7 +288,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'frosted': {
       font(def.font, 700, base, false);
-      const lay = layWords(ctx, words(), W * 0.8);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.8);
       const padX = 36 * u * k, padY = 24 * u * k;
       const bw = Math.max(...lay.lineW) + padX * 2;
       const bh = lay.lines.length * base * 1.15 + padY * 2;
@@ -327,7 +327,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'serif': {
       const size = base * 1.15;
       font('Instrument Serif', 400, size, true);
-      const lay = layWords(ctx, words(false, true), W * 0.8);
+      const lay = layWords(ctx, words(false, true), (g.wrap ?? W) * 0.8);
       const hi = strongest(lay.words);
       const y0 = -(lay.lines.length - 1) * size * 0.5;
       draw(boxOf(lay, size, y0, 1.05), () => {

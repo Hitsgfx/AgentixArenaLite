@@ -21,6 +21,12 @@ export const TALL_CAP_Y = 0.79;
 /** 4:5 feed posts: no app buttons over the frame, so captions sit near the bottom. */
 export const FEED_CAP_Y = 0.875;
 export const isFeed = (W: number, H: number) => H / W > 1.1 && H / W <= 1.5;
+/** 16:9 titles: the whole title on one wide line, coming in on its first word, with the highlighter where it was. */
+export function oneLine(ls: TitleLine[]): TitleLine[] {
+  if (ls.length <= 1) return ls;
+  const m = ls.find((l) => l.mark != null);
+  return [{ text: ls.map((l) => l.text).join(' '), at: ls[0].at, ...(m && { mark: m.mark }) }];
+}
 /** 4:5 titles: two lines at most, split between words where the two are most even. Each line comes in with the line its first word was on. */
 export function twoLines(ls: TitleLine[]): TitleLine[] {
   if (ls.length <= 2) return ls;
@@ -269,8 +275,16 @@ export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, s
   const wide = W > H, feed = isFeed(W, H), k = wide ? (H / 1080) * 0.74 : feed ? (W / 1080) * 0.92 : Math.min(W / 1080, H / 1920), ty = wide ? H * 0.735 - 1440 * k : feed ? H * 0.8 - 1440 * k : (H - 1920 * k) / 2;
   g.save(); g.translate((W - 1080 * k) / 2, ty); g.scale(k, k);
   if (s.title) {
-    const mid = s.title.pos === 'middle', lines = feed ? twoLines(s.title.lines) : s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16), last = H / W > 1.5 ? 1404 : 1440;
-    lines.forEach((l, i) => titleLine(g, l, mid ? 540 : 70, last - (lines.length - 1 - i) * gap, size, t, { align: mid ? 'center' : 'left', ink: '#FFF' }));
+    const mid = s.title.pos === 'middle', last = H / W > 1.5 ? 1404 : 1440;
+    if (wide) { // 16:9: one centred line, the title's own lines side by side, so each keeps its moment and its highlighter
+      const ls = s.title.lines, size = fitSize(g, oneLine(ls), mid ? 190 : 124, (W * 0.86) / k), space = size * 0.28;
+      headFont(g, size); const ws = ls.map((l) => g.measureText(l.text).width); resetTracking(g);
+      let x = 540 - (ws.reduce((a, b) => a + b, 0) + space * (ls.length - 1)) / 2;
+      ls.forEach((l, i) => { titleLine(g, l, x, last, size, t, { align: 'left', ink: '#FFF' }); x += ws[i] + space; });
+    } else {
+      const lines = feed ? twoLines(s.title.lines) : s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16);
+      lines.forEach((l, i) => titleLine(g, l, mid ? 540 : 70, last - (lines.length - 1 - i) * gap, size, t, { align: mid ? 'center' : 'left', ink: '#FFF' }));
+    }
   }
   if (s.tag) {
     const p = since(t, s.tag.at, 0.34);

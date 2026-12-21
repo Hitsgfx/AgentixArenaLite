@@ -137,12 +137,14 @@ function dress(shots: Shot[], look: LookMix): void {
   // a short video has few scenes: full frame takes at most half of them, so the look's own layouts are really seen
   const own = Object.entries(mix).reduce((n, [k, v]) => n + (k === 'full' || k === 'punch' ? 0 : v ?? 0), 0), wide = (mix.full ?? 0) + (mix.punch ?? 0);
   if (own && wide > own) { if (mix.full) mix.full *= own / wide; if (mix.punch) mix.punch *= own / wide; }
-  let before: LayoutKind | undefined;
+  let before: LayoutKind | undefined, last: LayoutKind | undefined, beat = false; // beat: he came back on camera, so the next graphic starts a new idea
   shots.forEach((s, i) => {
-    const c = s.scene!, L = pickWeighted<LayoutKind>(r, mix, new Set(before && before !== 'full' && before !== 'punch' && before !== 'poster' ? [before] : []), { full: 1 }); // drawn for every scene, so one scene never reshuffles the rest
+    const c = s.scene!, skip = [before, ...(beat && c.graphic ? [last] : [])].filter((x): x is LayoutKind => !!x && x !== 'full' && x !== 'punch' && x !== 'poster');
+    const L = pickWeighted<LayoutKind>(r, mix, new Set(skip), { full: 1 }); // drawn for every scene, so one scene never reshuffles the rest; a new idea gets another layout of the look
+    if (c.on === 'face') beat = true;
     if (i === 0 || c.comment || c.tag || c.phone || c.on === 'clip') { before = undefined; return; }
     before = undefined; // only a layout that was really used is skipped next time
-    if (c.graphic) { if (SHARES.has(L) && fitsHalf(c.graphic)) { s.panel = L; before = L; } return; }
+    if (c.graphic) { beat = false; if (SHARES.has(L) && fitsHalf(c.graphic)) { s.panel = L; before = L; last = L; } return; }
     if (c.on !== 'face' || !c.title?.lines.length || L === 'full' || L === 'punch') return;
     before = L;
     const ws = c.title.lines.map((l) => l.text).join(' ').split(' '), say = ws.join(' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()), score = (w: string) => wordWeight(w) - (FILL.has(w.toLowerCase()) ? 20 : 0), big = [...ws].sort((a, b) => score(b) - score(a))[0];
@@ -151,6 +153,14 @@ function dress(shots: Shot[], look: LookMix): void {
     const end = ws.at(-1)!, lock = ws.length > 5 || ws.length < 3 || (at > 0 && at < ws.length - 1 && score(end) < 1) ? { small: '', big: say, order: undefined } : lockupFromWords(say.split(' '), at > 0 ? end : big); // every word of the title stays: the big one is its first or its last
     Object.assign(s, { scene: undefined, layout: L, auto: L, zoom: 1, kw: big, text: s.text, ...(L === 'behind' ? { behind: big } : { mg: L === 'split' || L === 'circle' || L === 'card' ? { kind: 'keyword', text: say, sub: '', icon: iconForText(say, 'star') } : { kind: 'word', small: lock.small, big: lock.big, order: lock.order } }), ...(L === 'card' && { card: 'editorial' }) });
   });
+  // 16:9 puts every graphic beside him: he changes side after three graphics in a row, or after two when a new idea starts
+  let side = false, run = 0; beat = false;
+  for (const s of shots) {
+    const c = s.scene;
+    if (!c) { beat = true; continue; } // a titled speaker scene now drawn in the look's own layout
+    if (c.on === 'page' && c.graphic && !c.comment && !c.phone) { if (run >= 3 || (beat && run >= 2)) { side = !side; run = 0; } run++; beat = false; if (side) s.mirror = true; }
+    else if (c.on === 'face') beat = true;
+  }
 }
 
 /** The edit with the plan's scenes as its shots. Cuts, words and sound stay the edit's own. */

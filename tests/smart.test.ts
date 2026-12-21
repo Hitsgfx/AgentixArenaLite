@@ -110,3 +110,12 @@ test('a title never runs past three lines, and keeps its words by using longer l
     for (const s of plan(x).scenes) assert.ok((s.title?.lines.length ?? 0) <= 3, JSON.stringify(s.title));
   assert.match(plan("Things you didn't know you can do with Claude today. " + OPEN).scenes[0].title!.lines.map((l) => l.text).join(' '), /CLAUDE/);
 });
+
+test('16:9 sides: the speaker changes side after three graphics in a row, or after two when he has been back on camera', async () => {
+  const { planEdit } = await import('../src/lib/director.ts'), { buildEdit } = await import('../src/lib/style.ts');
+  const g = { kind: 'text' as const, words: [{ text: 'Hi', at: 0 }] }, page = (start: number) => ({ start, on: 'page' as const, look: 'pack' as const, graphic: g }), face = (start: number) => ({ start, on: 'face' as const });
+  const scenes = [face(0), page(1), page(2), page(3), page(4), page(5), face(6), page(7), page(8), face(9), page(10)];
+  const ws = Array.from({ length: 24 }, (_, i) => ({ w: 'word', s: i * 0.5, e: i * 0.5 + 0.4 }));
+  const e = planEdit(buildEdit(ws, 12, packById('career')!, 1), { scenes, by: 'smart' } as never, { layouts: { split: 1 }, cutout: true, seed: 1 });
+  assert.deepEqual(e.shots.filter((s) => s.scene?.on === 'page').map((s) => (s.mirror ? 'L' : 'R')).join(''), 'RRRLLRRL');
+});

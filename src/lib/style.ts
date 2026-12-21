@@ -34,6 +34,8 @@ export interface Shot {
   scene?: import('./director').Scene;
   /** Smart AI edit: this scene's graphic shares the frame with the speaker, in this layout of the look (render.ts panelGeo). */
   panel?: LayoutKind;
+  /** Smart AI edit, 16:9: the speaker is on the left and the graphic on the right. */
+  mirror?: true;
 }
 export interface CapGroup { outS: number; outE: number; words: Word[];
   /** Every one of its words is already on screen in the scene's graphic: not drawn, but kept for subtitle files. */

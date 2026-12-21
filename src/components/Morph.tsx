@@ -6,7 +6,7 @@ export { pillRect };
 const SPRING = springLinear({ stiffness: 380, damping: 32 });
 const SPRING_VARS = { '--spring': SPRING.easing, '--spring-ms': `${SPRING.ms}ms` } as CSSProperties;
 
-type Opt = { id: string; label: ReactNode; title?: string };
+type Opt = { id: string; label: ReactNode; title?: string; disabled?: boolean };
 type Props = { value: string; onChange(v: string): void; options: Opt[]; className?: string; nav?: boolean } & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>;
 
 /** A tab or segmented group whose highlight is one pill that slides (FLIP, spring) to the picked button.
@@ -41,7 +41,7 @@ export function MorphGroup({ value, onChange, options, className = '', nav, styl
       {options.map((o) => {
         const on = o.id === value;
         return (
-          <button key={o.id} type="button" className={on ? 'on' : ''} title={o.title} onClick={() => onChange(o.id)}
+          <button key={o.id} type="button" className={on ? 'on' : ''} title={o.title} disabled={o.disabled} onClick={() => onChange(o.id)}
             {...(tabs ? { role: 'tab', 'aria-selected': on } : nav ? { 'aria-current': on ? 'page' : undefined } : { 'aria-pressed': on })}>
             {o.label}
           </button>

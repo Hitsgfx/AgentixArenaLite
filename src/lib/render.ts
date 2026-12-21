@@ -225,14 +225,19 @@ const polaRot = (s: Shot) => (hashStr(s.key) % 2 ? 1 : -1) * 0.045;
  * top; wide video keeps the layout's own window and gives the left half to the graphic. null = no room in this shape: the graphic takes the page.
  */
 interface PanelGeo { win: Win; box: Rect; capX: number; capY: number; /** Captions sit on footage. */ over: boolean }
-function panelGeo(L: LayoutKind, g: Geo, X: XGeo, W: number, H: number, landscapeSrc: boolean): PanelGeo | null {
+function panelGeo(L: LayoutKind, g: Geo, X: XGeo, W: number, H: number, landscapeSrc: boolean, mirror = false): PanelGeo | null {
+  const p = panelGeo0(L, g, X, W, H, landscapeSrc);
+  if (!p || !X.wide || !mirror) return p;
+  return { ...p, win: { ...p.win, x: W - p.win.x - p.win.w, rot: -p.win.rot }, box: { ...p.box, x: W - p.box.x - p.box.w }, capX: 1 - p.capX }; // him on the left, the graphic on the right
+}
+function panelGeo0(L: LayoutKind, g: Geo, X: XGeo, W: number, H: number, landscapeSrc: boolean): PanelGeo | null {
   const native = (): Win => winFor({ key: '', outS: 0, outE: 1, layout: L, auto: L, zoom: 1, text: '', kw: '' }, g, X, landscapeSrc, 0, 1, false, undefined, true), m = g.safe.x, k = X.k;
   if (L === 'stacked') { const c = cardRects('stacked', W, H)[0]; return { win: native(), box: c, capX: X.wide ? 0.76 : 0.5, capY: X.wide ? 0.86 : X.tall ? TALL_CAP_Y : 0.88, over: true }; }
   if (L === 'split') { const p = g.split.panel; return { win: native(), box: { x: p.x + m * 0.5, y: p.y + m * 0.6, w: p.w - m, h: p.h - m * 1.2 }, capX: X.wide ? 0.75 : 0.5, capY: g.capY / H, over: true }; }
   if (X.wide) {
     if (L === 'band' || L === 'compare') return null;
-    const win = native(), mid = (win.x + win.w / 2) / W;
-    return { win, box: { x: m * 0.6, y: H * 0.07, w: Math.min(win.x, W * 0.56) - m * 1.2, h: H * 0.86 }, capX: mid, capY: L === 'polaroid' ? 0.9 : L === 'page' ? 0.89 : 0.86, over: L === 'arch' || L === 'phone' || L === 'frame' };
+    const w0 = native(), win = { ...w0, x: Math.max(w0.x, W - m * 0.6 - w0.w) }, mid = (win.x + win.w / 2) / W; // pushed out to the edge, a clear gap before the graphic
+    return { win, box: { x: m * 0.6, y: H * 0.07, w: Math.min(win.x - m * 1.1, W * 0.6) - m * 0.6, h: H * 0.86 }, capX: mid, capY: L === 'polaroid' ? 0.9 : L === 'page' ? 0.89 : 0.86, over: L === 'arch' || L === 'phone' || L === 'frame' };
   }
   if (!X.tall) return null;
   // 9:16: graphic, then him, then the caption, all above the bottom fifth that the social apps cover with their own buttons
@@ -517,8 +522,10 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const scene = shot.scene; // a scene plan's shot: drawn by scenedraw.ts in place of the layout
   const theme = scene?.look === 'pack' ? themeOf(pack) : null;
   // Wide video has room for him beside every graphic, and a graphic alone would leave most of the frame empty: no layout picked = the plain half and half.
-  const kind = theme && covers(scene) ? shot.panel ?? (X.wide && scene!.graphic?.kind !== 'text' ? 'split' as const : undefined) : undefined;
-  const share = kind ? panelGeo(kind, g, X, W, H, landscapeSrc) ?? (X.wide ? panelGeo('split', g, X, W, H, landscapeSrc) : null) : null;
+  const kind = theme && covers(scene) ? shot.panel ?? (X.wide && scene!.graphic ? 'split' as const : undefined) : undefined;
+  const share0 = kind ? panelGeo(kind, g, X, W, H, landscapeSrc, shot.mirror) ?? (X.wide ? panelGeo('split', g, X, W, H, landscapeSrc, shot.mirror) : null) : null;
+  // 16:9: the graphic stays clear of the caption line at the bottom
+  const share = share0 && X.wide ? { ...share0, box: { ...share0.box, h: Math.min(share0.box.h, H * 0.84 - share0.box.y) } } : share0;
   const fx = scene ? [] : o.fx ?? [];
   if (bgNow && shot.layout !== 'poster') { drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); if (fx.length) drawPageFx(ctx, W, H, pack, fx, t); }
   const speaker = (w: Win) => {
@@ -1016,16 +1023,17 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
   if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
   if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
-  if (scene) capY = H * (share?.capY ?? (X.tall ? TALL_CAP_Y : isFeed(W, H) ? FEED_CAP_Y : PLAN_CAP_Y));
+  if (scene) capY = H * (X.wide && share ? 0.905 : share?.capY ?? (X.tall ? TALL_CAP_Y : isFeed(W, H) ? FEED_CAP_Y : PLAN_CAP_Y)); // 16:9: one line, bottom centre
   else if (X.tall && edit.shots[0]?.scene) capY = Math.min(capY, H * (shot.layout === 'page' || shot.layout === 'polaroid' ? 0.825 : 0.8)); // the look's own layouts inside a plan
   let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
   // 16:9: graphics own the left half, so captions sit under the speaker on the right.
   const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
-  if (share && cp.x == null) ov = { ...ov, x: share.capX };
+  if (share && cp.x == null) ov = { ...ov, x: share.capX }; // 16:9: on his side, under him
   if (scene && cp.size == null && ['mixed', 'one', 'stack'].includes(o.capStyle)) ov = { ...ov, size: g.capSize * (share?.over ? 0.8 : 0.62) }; // tall caption styles, in the strip that is left
+  if (scene && share && X.wide && cp.size == null) ov = { ...ov, size: g.capSize * 0.72 }; // 16:9 beside a graphic: small, so it never reaches the graphic
   if (isPage(shot.layout) && cp.x == null) ov = { ...ov, x: pageRects(shot.layout, W, H).capX };
   if (shot.layout === 'phone' && W > H && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 }; // beside the phone there is less than half the width
-  if (leftPanel && cp.x == null) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
+  if (leftPanel && cp.x == null && !scene) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
   // Captions that sit on the preset background rather than footage need dark ink on light presets.
   const onBg = (covers(scene) && !share?.over) || isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
   // Over footage the words get a dark fade from the nearest edge, so they read on a white shirt too. It sits under the effects and holds for
@@ -1059,7 +1067,7 @@ const full = reach / Math.max(1, up ? from : H - from); // full strength at the 
       else if (layer === 'graphics') {
         const cy = W > H ? H * 0.78 : Math.min(H * 0.76, (ov.y ?? capY / H) * H);
         drawGraphicsCaption(ctx, cap, t, W, H, pack, cy, great, !light);
-      } else drawCaption(ctx, o.capStyle, cap, t, { capY: g.capY, capSize: g.capSize, W, H, light, maxH: isPage(shot.layout) ? pageTags(shot.layout, W, H).capH : undefined }, pack, ov, o.hits, fx.includes('neon'));
+      } else drawCaption(ctx, o.capStyle, cap, t, { capY: g.capY, capSize: g.capSize, W, H, light, maxH: isPage(shot.layout) ? pageTags(shot.layout, W, H).capH : undefined, ...(scene && share && X.wide && { wrap: Math.max(share.win.w * 1.1, W * 0.4) }) }, pack, ov, o.hits, fx.includes('neon'));
     }
   }
   if (o.sel && o.hits) { const h = [...o.hits].reverse().find((x) => x.id === o.sel); if (h) drawSelection(ctx, h, W); }
