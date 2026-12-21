@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.22.3';
-export const RELEASED = '19 Dec 2026';
+export const VERSION = '0.22.4';
+export const RELEASED = '21 Dec 2026';
 
 export const WHATS_NEW = [
+  'Line icons draw themselves in stroke by stroke, and every stroke finishes together (short lines no longer pop in at once)',
   'Plan Doc and Style Trainer are hidden from the menu; Smart AI edit and the Claude scene plan do their jobs',
   'Drawn objects: a line icon we have drawn (robot, book, light bulb, mail, phone, chart…) now shows as the drawing',
   'Drawn objects: Auto never puts one faded behind the words, and the same object never shows in neighbouring scenes (the next thing named takes its place)',
