@@ -411,7 +411,10 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const w = words[i];
     const chars = g.map((x) => x.w.trim()).join(' ').length + w.w.trim().length;
     const crossesHook = g.length && g[0].s < hookEnd - 1e-3 && w.s >= hookEnd - 1e-3;
-    if (g.length && (g.length >= 4 || chars > 20 || w.s - g[g.length - 1].e > 0.3 || crossesHook)) flush();
+    const full = g.length && (g.length >= 4 || chars > 20), apart = g.length && (w.s - g[g.length - 1].e > 0.3 || crossesHook);
+    // a short word that ends the sentence never stands alone: the word before it comes down with it ("and I will / send it!")
+    if (full && !apart && g.length >= 2 && /[.?!,]$/.test(w.w.trim()) && w.w.replace(/[^\p{L}\p{N}]/gu, '').length <= 4) { const carry = g.pop()!; flush(); g.push(carry); }
+    else if (full || apart) flush();
     g.push(w);
     if (/[.?!,]$/.test(w.w.trim())) flush();
   }

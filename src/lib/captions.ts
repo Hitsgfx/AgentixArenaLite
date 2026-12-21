@@ -16,9 +16,9 @@ function strongest(parts: string[]) {
   parts.forEach((p, i) => { if (FILLER.test(p.replace(/[^\p{L}\p{N}]/gu, ''))) return; const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
 }
-/** The words set in bold capitals: the strongest, and a second only when it says as much. Commands and addresses keep their own letters. */
+/** The words set in bold capitals: the strongest, and a second only when it says as much. A word said with "!" is the loudest, one with "?" counts more. Commands and addresses keep their own letters. */
 export function loud(parts: string[]): Set<number> {
-  const s = parts.map((p, i) => ({ i, c: p.replace(/[^\p{L}\p{N}]/gu, ''), v: wordWeight(p, { start: i === 0, end: i === parts.length - 1 }), as: /^\/|\w\.\w/.test(p.trim()) })).filter((x) => x.v > 3 && !x.as && !FILLER.test(x.c)).sort((a, b) => b.v - a.v);
+  const s = parts.map((p, i) => ({ i, c: p.replace(/[^\p{L}\p{N}]/gu, ''), v: wordWeight(p, { start: i === 0, end: i === parts.length - 1 }) + (/!\??["”’]?$/.test(p.trim()) ? 8 : /\?["”’]?$/.test(p.trim()) ? 4 : 0), as: /^\/|\w\.\w/.test(p.trim()) })).filter((x) => x.v > 3 && !x.as && !FILLER.test(x.c)).sort((a, b) => b.v - a.v);
   return new Set(s.filter((x, k) => k === 0 || (k === 1 && x.v >= 7 && parts.length >= 4)).map((x) => x.i));
 }
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };

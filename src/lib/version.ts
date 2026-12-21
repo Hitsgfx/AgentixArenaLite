@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.16.0';
+export const VERSION = '0.16.1';
 export const RELEASED = '19 Dec 2026';
 
 export const WHATS_NEW = [
+  'Captions: a word said with ! is set bold, ? counts more, and a short last word ("it!") never stands alone',
   'Smart AI edit, 4:5: titles of two even lines drawn larger, a closer crop on the speaker, lists three at a time, smaller comparison cards, captions near the bottom',
   'Check words: finds words the transcript probably misheard, compares with your script, and one fix changes captions and graphics',
   'Smart AI edit, 9:16: captions above the social app buttons, lists stacked four at a time, comparisons top and bottom, titles of three lines at most',

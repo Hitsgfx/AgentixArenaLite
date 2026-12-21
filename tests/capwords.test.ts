@@ -22,3 +22,8 @@ test('a caption that only repeats the graphic is hidden; one missing word keeps 
   assert.ok(kept.includes('People') && kept.includes('day'));
   assert.equal(q.caps.flatMap((c) => c.words).length, words.length);
 });
+
+test('a short word that ends a sentence never stands alone: the word before it comes down with it', () => {
+  const caps = buildEdit(say('Then comment below, and I will send it! Now go.'), 6, packById('career')!, 1).caps.map((c) => c.words.map((w) => w.w).join(' '));
+  assert.deepEqual(caps, ['Then comment below,', 'and I will', 'send it!', 'Now go.']); // still four words at most
+});
