@@ -51,8 +51,10 @@ const ICON_W = 2;
 const tintOf = (T: Theme) => slotsFor(T.card, T.ink, T.accent);
 /** One icon or object with its line: big object and small words, object on top or below big words, a huge faded object behind them, or the object in the line. Auto varies it by the line, the same each time. */
 function idea(g: C, T: Theme, s: { icon: string; text: string; at: number }, t: number, start: number) {
-  const pick = T.obj?.style && T.obj.style !== 'auto' ? T.obj.style : (['big', 'top', 'bottom', 'behind', 'inline'] as const)[[...s.text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5];
-  const obj = isObject(s.icon), prog = 0.6 + 0.4 * since(t, start, 0.35), at = Math.min(s.at, start), tint = tintOf(T);
+  // Auto never puts a drawn object behind the words: big and faded, a solid drawing reads as a blob
+  const obj = isObject(s.icon), auto = (obj ? ['big', 'top', 'bottom', 'inline'] : ['big', 'top', 'bottom', 'behind', 'inline']) as ('big' | 'top' | 'bottom' | 'behind' | 'inline')[];
+  const pick = T.obj?.style && T.obj.style !== 'auto' ? T.obj.style : auto[[...s.text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % auto.length];
+  const prog = 0.6 + 0.4 * since(t, start, 0.35), at = Math.min(s.at, start), tint = tintOf(T);
   const medal = (x: number, y: number, r: number) => pop(g, t, start + 0.05, x, y, () => {
     [1, 0.5].forEach((o, i) => { g.save(); g.globalAlpha *= 0.16 * o; dot(g, 0, 0, r * (1.3 + i * 0.3) + 12 * Math.sin(t * 2 - i), T.accent); g.restore(); });
     dot(g, 0, 0, r, obj ? T.card : T.accent); if (obj) { g.strokeStyle = T.accent; g.lineWidth = r * 0.06; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); }

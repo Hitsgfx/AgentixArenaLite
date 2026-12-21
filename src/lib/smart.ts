@@ -87,12 +87,14 @@ function gist(ws: Tok[], n: number): Tok[] {
 }
 const LOOSE = /^(time|people)$/, VAGUE = /^(grow|grows|growing|build|built|works?|later|never|today|top|stop|best)$/;
 /** The icon of the last thing named. Vague words get none; loose ones ("time", "people") only when nothing better is there. */
-const iconOf = (ws: Tok[]): string | undefined => {
+const iconOf = (ws: Tok[], avoid: string[] = []): string | undefined => {
   // a thing named is shown as that thing (obj:file:line icon for when the picture is missing); a capitalised name mid-line is a place or brand
   const line = lineIcon(ws); if (!line || !OBJECTS_ON) return line; // an object takes the place of an icon; it never adds a graphic of its own
-  for (const x of [...ws].reverse()) { const o = !VAGUE.test(x.low) && (x === ws[0] || !/^\p{Lu}/u.test(x.t) || x.low === 'ai') ? objectFor(x.low) : null; if (o) return `obj:${o}:${line}`; }
+  for (const x of [...ws].reverse()) { const o = !VAGUE.test(x.low) && (x === ws[0] || !/^\p{Lu}/u.test(x.t) || x.low === 'ai') ? objectFor(x.low) : null; if (o && !avoid.includes(o)) return `obj:${o}:${line}`; } // an object just shown gives way to the next thing named
   return line;
 };
+/** The thing an icon shows: the object's name for a drawn object, else the icon itself. */
+const objOf = (ic: string) => (ic.startsWith('obj:') ? ic.split(':')[1] : ic);
 const lineIcon = (ws: Tok[]): string | undefined => {
   for (const loose of [false, true]) for (const x of [...ws].reverse()) { const i = VAGUE.test(x.low) || LOOSE.test(x.low) !== loose ? null : iconFor(x.low); if (i) return i; }
   return undefined;
@@ -317,7 +319,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
     const told = /^(picture|imagine)$/.test(ws[0].low) && !mockFor(say(ws.slice(1)));
     if ((tone || told) && ws.at(-1)!.e - ws[0].s > 1.2) { const x = type(ws, tone); if (x) return add(ws[0], x); }
     const see = /^(picture|image)$/.test(ws[0].low) && DET.has(ws[1]?.low ?? ''); // "Picture a giant cube": an order, not a photo
-    const what = mockFor(say(see ? ws.slice(1) : ws), drawn.slice(-3)), ic = g.length ? iconOf(g) : undefined, no = ws.some((x) => NOT.test(x.low));
+    const what = mockFor(say(see ? ws.slice(1) : ws), drawn.slice(-3)), ic = g.length ? iconOf(g, icons.slice(-3).map(objOf)) : undefined, no = ws.some((x) => NOT.test(x.low));
     if ((pages < 4 || (what && see)) && !no) {
       if (what) drawn.push(what);
       if (what) return add(ws[0], page({ kind: 'mock', what, text: cap(say(see ? gist(ws.slice(1), 4) : thing(ws, what))), at: ws[0].s }));
@@ -325,7 +327,7 @@ export function smartPlan(words: Word[], srcDur: number, o: { rows?: Row[]; segs
       if (ic && g.length > 1) {
         // the whole thought when it is short enough; the same icon twice in a few scenes gives way to big type
         const from = ws.indexOf(g[0]), mark = ws.findIndex((x, i) => i >= from && /[,.?!:;]/.test(x.p)); let to = mark < 0 ? ws.length : mark + 1; while (to > from + 1 && !strong(ws[to - 1])) to--;
-        const text = to - from <= 9 && to - from >= g.length ? ws.slice(from, to) : g, again = icons.slice(-3).includes(ic) ? type(ws) : null; icons.push(ic);
+        const text = to - from <= 9 && to - from >= g.length ? ws.slice(from, to) : g, again = icons.slice(-3).map(objOf).includes(objOf(ic)) ? type(ws) : null; icons.push(ic);
         return add(ws[0], again ?? page({ kind: 'idea', icon: ic, text: cap(say(text)), at: g[0].s }));
       }
     }
