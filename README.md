@@ -53,7 +53,7 @@ For a hand-directed edit, load a scene plan written for your script by Claude.
 | Export | What you get |
 | --- | --- |
 | MP4 | The finished video |
-| Premiere package | One ZIP with the media and an XML timeline: main video, B-roll, graphics, captions, voice, music and effects on seven named tracks |
+| Premiere package | One ZIP with a Premiere project, an XML timeline, the media and an SRT: the original video cut at each shot, B-roll, backgrounds, text and graphics, captions, voice, music and effects, each on its own named track |
 | Subtitles | SRT or VTT |
 
 ## Run it yourself

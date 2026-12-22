@@ -16,7 +16,7 @@ Editing, captions and rendering run in the browser. Three small server functions
 | Storage | Projects in IndexedDB (`src/lib/db.ts`) |
 | Smart AI edit | `src/lib/smart.ts` turns the words into scenes, `src/lib/smartdraw.ts` draws them |
 | Templates | `src/lib/templates.ts`, with the shipped looks in `public/looks/` |
-| Premiere package | `src/lib/xmlpack.ts` writes the XML, `src/lib/xmlpack.browser.ts` renders the media and zips it |
+| Premiere package | `src/lib/xmlpack.ts` writes the XML, `src/lib/prproj.ts` writes the same layers as a Premiere project, `src/lib/xmlpack.browser.ts` renders the media and zips it |
 
 ## On the server
 

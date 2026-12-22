@@ -427,6 +427,12 @@ export interface RenderOpts {
   textLayer?: TextLayer;
   /** 'captions': wipe everything else and draw only the caption layer on a transparent frame (Premiere package V4). */
   only?: 'captions';
+  /** Premiere package: what lies under everything (black), so the same frame over black and over white gives its transparency. */
+  base?: string;
+  /** Premiere package: a scene's page is its own layer, so it isn't painted here. */
+  noPage?: boolean;
+  /** Premiere package: told where the speaker's whole frame was placed. */
+  place?: (x: { dx: number; dy: number; dw: number; dh: number }) => void;
   /** The timeline's hand B-roll / media (drawOverlays): over the A-roll, cut-out and layout, under grain and captions (I1). */
   under?: (ctx: CanvasRenderingContext2D) => void;
   /** Style effects (fx.ts) and the words on their tags. */
@@ -489,7 +495,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const u = W / 1080;
   const k = X.k;
   ctx.save();
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = o.base ?? '#000';
   ctx.fillRect(0, 0, W, H);
   let si = edit.shots.findIndex((s) => t >= s.outS && t < s.outE);
   if (si < 0) si = edit.shots.length - 1;
@@ -540,6 +546,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     if (keyed) drawBg(ctx, w, bg, pack, t, o.photo?.img ?? null, o.photo ?? undefined, k);
     const x = src ? drawCover(ctx, src, w, o.face, w.zoom, w.ax, w.ay) : null;
     ctx.restore();
+    if (x) o.place?.(x);
     return x;
   };
   /** The speaker alone (green-screen key or the in-browser cut-out), aligned to transform Xc. */
@@ -672,8 +679,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     if (kind === 'stacked') contentCard(share.box, 0, 1, pack.bg, (c) => { drawBg(ctx, c, { type: 'pack' }, pack, t, null, undefined, k); inBox(pad(c)); }); else inBox(share.box);
   } else if (scene) {
     if (!covers(scene)) speaker(win);
-    else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { if (theme) return drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
-      (r) => { if (src) drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); }, theme);
+    else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { if (o.noPage) return; if (theme) return drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
+      (r) => { if (src) { const x = drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); o.place?.(x); } }, theme);
   } else switch (shot.layout) {
     case 'full': case 'punch': case 'behind': {
       const Xc = speaker(win);
@@ -894,7 +901,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       speaker(win);
       drawCard(ctx, shot, {
         T, lt, dur, t, idx: mgIndex(edit, si), last: !nextShot,
-        bubble: src ? (cx, cy, r) => { const z = landscapeSrc ? 2.2 : 1.6; drawCover(ctx, src!, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, o.face, z, 0.5, 0.5); } : undefined,
+        bubble: src ? (cx, cy, r) => { const z = landscapeSrc ? 2.2 : 1.6; const x = drawCover(ctx, src!, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, o.face, z, 0.5, 0.5); o.place?.(x); } : undefined,
       });
       break;
     }
