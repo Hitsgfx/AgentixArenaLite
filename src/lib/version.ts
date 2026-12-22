@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.24.1';
+export const VERSION = '0.24.2';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Captions land on the word: every word was timed one step late (0.2 s on average, up to 0.9 s); upload an older video again to get the new times',
   'Pause cuts listen to the voice: only real silence is cut, so the start of a word is never clipped. Older videos: press Re-run AI edit once',
   'All 240 templates work: the 35 that said "Not available yet" are built. New in the editor: 18 layouts, such as Website window, Laptop zoom, Filmstrip, Spotlight, Icon orbit, Growth line, Checklist, Glass panel and Screen takeover',
   'B-roll plays inside the new windows (website, laptop, filmstrip, three scenes, takeover, selection box) instead of covering the frame',
