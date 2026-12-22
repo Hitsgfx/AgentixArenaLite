@@ -53,7 +53,7 @@ import { fromHit, loudest, playable } from '../lib/plansound';
 import type { Pics } from '../lib/scenedraw';
 import PlanCard from './editor/PlanCard';
 import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
-import { clearPreviewPool, driveIds, driveExport, drivePreviewFrame } from '../lib/clipcache';
+import { clearPreviewPool, driveExport, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
 import { runAiEdit, aiChoicesOf, type AiChoices } from '../lib/aiedit';
 import { noiseGate } from '../lib/cleanup';
@@ -985,7 +985,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
             <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
             <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : timeline && driveIds(timeline).length ? "Drive B-roll isn't included in the Premiere package yet" : 'One ZIP: a Premiere project and XML with every layer apart (your original video cut at each shot, B-roll, backgrounds, text and graphics, captions, voice, music, SFX), its media and an SRT'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : 'One ZIP: a Premiere project and XML with every layer apart (your original video cut at each shot, B-roll, backgrounds, text and graphics, captions, voice, music, SFX), its media and an SRT'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
             {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}

@@ -5,16 +5,18 @@ import type { Edit, Shot } from './style';
 import { outToSrc } from './style';
 import type { Pack } from './packs';
 import type { Project } from './db';
-import type { BrollAsset } from './broll';
+import { makeAsset, type BrollAsset } from './broll';
+import { clearExportCache, driveIds, driveSizes, fetchForExport } from './clipcache';
+import { clipWindows } from './layouts';
 import type { FrameSrc, RenderOpts } from './render';
 import { renderFrame } from './render';
 import { covers } from './director';
-import { drawOverlays } from './overlay';
+import { drawOverlays, itemSpan } from './overlay';
 import { buildSrt, textFonts } from './export';
 import { buildBed, toWav, type SoundSettings } from './sound';
 import { loadFonts } from './text';
 import { makeZip, type ZipEntry } from './zip';
-import { buildLayeredXml, graphicStills, capStills, readme, uncut, PKG_DIRS, PKG_FPS, type PkgMedia, type PkgXmlOpts, type Place, type Still } from './xmlpack';
+import { buildLayeredXml, clipRange, coverPlace, graphicStills, capStills, readme, uncut, PKG_DIRS, PKG_FPS, type PkgMedia, type PkgXmlOpts, type Place, type Still } from './xmlpack';
 import { buildPrproj } from './prproj';
 
 export const MAC_FOLDER_KEY = 'agentix.macFolder';
@@ -48,22 +50,43 @@ export async function buildPackage(o: PackageOpts): Promise<{ zip: Blob; missing
   entries.push({ path: main.path, data: p.file });
   const whole = uncut(edit, p.srcDur), src = (t: number) => outToSrc(edit.segs, t), srcEnd = (t: number) => (t >= edit.duration - 1e-3 ? p.srcDur : outToSrc(edit.segs, t));
 
-  // V2: full-frame B-roll shots and the clips placed by hand, as their own files
+  // V2: full-frame B-roll shots and the clips placed by hand or matched from Drive, as their own files
+  const hand = (p.timeline?.tracks ?? []).filter((t) => !t.hidden).flatMap((t) => t.items.filter((i) => i.props.auto !== true).map((i) => ({ kind: t.kind, muted: t.muted, i })));
+  const placedClips = hand.filter((h) => (h.kind === 'broll' || h.kind === 'media') && !h.muted), driveClips = new Map<string, BrollAsset>();
+  const wanted = p.timeline ? driveIds(p.timeline).filter((id) => placedClips.some((h) => h.i.asset?.id === id)) : [];
+  if (wanted.length) {
+    try {
+      const got = await fetchForExport(wanted, o.signal, { sizes: driveSizes(p.timeline!), onProgress: (x) => o.onProgress(0.1 * x, 'Downloading Drive clips') });
+      for (const id of wanted) {
+        const b = got.get(id), name = String(placedClips.find((h) => h.i.asset?.id === id)!.i.props.name ?? `${id}.mp4`);
+        try { if (b) driveClips.set(id, { ...(await makeAsset(new File([b], name, { type: b.type }))), id }); } catch { /* not a clip this browser can read: listed as missing below */ }
+      }
+    } finally { clearExportCache(); }
+  }
+  const drawnAt = graphicStills(edit), stillAt = (s: Shot) => drawnAt.filter((x) => edit.shots[x.shot] === s).at(-1)!.t; // when V4 draws a shot's last picture
   const files = new Map<string, PkgMedia>(), names = new Set<string>(), brolls: PkgXmlOpts['brolls'] = [];
-  const clip = (id: string, s: number, e: number, from: number) => {
-    const a = p.brolls?.find((x) => x.id === id);
-    if (!a?.blob) { missing.push(a?.name ?? id); return; }
+  const clip = (id: string, s: number, e: number, from: number, name?: unknown, place?: (m: PkgMedia) => Place) => {
+    const a = p.brolls?.find((x) => x.id === id) ?? driveClips.get(id);
+    if (!a?.blob) { missing.push(a?.name ?? String(name ?? id)); return; }
     let m = files.get(id);
     if (!m) {
       let n = safe(a.name);
       for (let k = 2; names.has(n); k++) n = safe(a.name).replace(/(\.[^.]+)?$/, `_${k}$1`);
       names.add(n); m = { path: at(PKG_DIRS.broll, n), w: a.w, h: a.h, dur: a.dur, kind: a.kind }; files.set(id, m); entries.push({ path: m.path, data: a.blob });
     }
-    brolls.push({ media: m, s, e, in: from });
+    brolls.push({ media: m, ...clipRange(s, e, from, m), in: from, ...(place && { place: place(m) }) });
   };
   edit.shots.forEach((s, i) => { if (s.layout === 'broll' && s.broll && s.broll.mode !== 'split') clip(s.broll.id, whole.shots[i].outS, whole.shots[i].outE, 0); });
-  const hand = (p.timeline?.tracks ?? []).filter((t) => !t.hidden).flatMap((t) => t.items.filter((i) => i.props.auto !== true).map((i) => ({ kind: t.kind, i })));
-  for (const { kind, i } of hand) if ((kind === 'broll' || kind === 'media') && i.asset?.kind === 'local') clip(i.asset.id, src(i.start), srcEnd(i.end), i.srcIn ?? 0);
+  for (const { i } of placedClips) {
+    const span = i.asset && i.asset.kind !== 'gen' && itemSpan(p.timeline!, i, edit.segs); if (!span) continue; // its words were cut out
+    const shot = edit.shots.find((x) => span.start >= x.outS - 1e-3 && span.start < x.outE), n = (k: string, d: number) => (typeof i.props[k] === 'number' ? (i.props[k] as number) : d);
+    const place = typeof i.props.win === 'string' && shot ? (m: PkgMedia) => {
+      // the window as it stands in this shot's picture; a strip of them counts as one
+      const t = stillAt(shot), rs = clipWindows(i.props.win as string, W, H, t - shot.outS, t), x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
+      return coverPlace({ x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y }, m);
+    } : i.props.mode === 'pip' ? (m: PkgMedia): Place => ({ scale: ((0.4 * W) / m.w) * 100 * n('scale', 1), x: n('x', 0.72) * W, y: n('y', 0.28) * H }) : undefined;
+    clip(i.asset!.id, src(span.start), srcEnd(span.end), i.srcIn ?? 0, i.props.name, place);
+  }
   brolls.sort((a, b) => a.s - b.s);
   brolls.forEach((b, i) => { if (brolls[i + 1]) b.e = Math.min(b.e, brolls[i + 1].s); }); // one track: the next clip ends the one before
 
@@ -111,23 +134,28 @@ export async function buildPackage(o: PackageOpts): Promise<{ zip: Blob; missing
   }
 
   // V4: every title and graphic on a see-through frame
-  const graphics: Still[] = [], texts = hand.filter((h) => h.kind === 'text').flatMap(({ i }) => [i.start, i.end]);
+  // where a clip plays it is black, then white, like the speaker: what the app draws under it goes, what it draws over it stays, and V2 shows through
+  const holes = (t: number, c: FrameSrc): Partial<RenderOpts> => ({ under: (g) => { if (p.timeline) drawOverlays(g, W, H, p.timeline, t, { frame: () => c, pack, capStyle: o.look.capStyle }, ['broll', 'media']); } });
+  const graphics: Still[] = [], texts = [...hand.filter((h) => h.kind === 'text').flatMap(({ i }) => [i.start, i.end]), ...placedClips.flatMap(({ i }) => { const r = itemSpan(p.timeline!, i, edit.segs); return r ? [r.start, r.end] : []; })], clipStarts = placedClips.flatMap(({ i }) => itemSpan(p.timeline!, i, edit.segs)?.start ?? []);
   const list = graphicStills(drawn, texts);
   for (const st of list) frame(drawn, st.t, black, '#000'); // asks for every font once
   await document.fonts.ready;
   for (const [i, st] of list.entries()) {
     if (o.signal?.aborted) throw new Error('cancelled');
-    const s = drawn.shots[st.shot], card = await cardFrame(s), more = { noPage: !s.scene?.desk, broll: () => card };
-    frame(drawn, st.t, black, '#000', more); const a = ctx.getImageData(0, 0, W, H);
-    frame(drawn, st.t, white, '#fff', more); const ink = seeThrough(a.data, ctx.getImageData(0, 0, W, H).data);
+    const s = drawn.shots[st.shot], card = await cardFrame(s), more = { noPage: !s.scene?.desk, broll: () => card }, next = list[i + 1];
+    // the moment before a clip comes into its window is too short for the title to land: drawn as it will stand, without the clip
+    const early = next?.shot === st.shot && clipStarts.some((x) => Math.abs(x - st.e) < 0.01), t = early ? next.t : st.t, hole = (c: FrameSrc) => (early ? {} : holes(t, c));
+    frame(drawn, t, black, '#000', { ...more, ...hole(black) }); const a = ctx.getImageData(0, 0, W, H);
+    frame(drawn, t, white, '#fff', { ...more, ...hole(white) }); const ink = seeThrough(a.data, ctx.getImageData(0, 0, W, H).data);
     o.onProgress(0.6 * ((i + 1) / list.length), 'Text + graphics (V4)');
     if (!ink) continue;
     ctx.putImageData(a, 0, 0);
     const media: PkgMedia = { path: at(PKG_DIRS.graphics, `text_${String(graphics.length + 1).padStart(3, '0')}.png`), w: W, h: H, dur: 1, kind: 'image' };
     entries.push({ path: media.path, data: await png() });
     // drawn right to the frame's edge (a shade under a title, a window layout): scaling it in would show that edge
-    const edge = [0, W - 1, (H - 1) * W, H * W - 1].some((k) => a.data[k * 4 + 3] > 8);
-    graphics.push({ media, s: src(st.s), e: srcEnd(st.e), ...(st.first && { enter: edge ? 'fade' : 'pop' }) });
+    const corners = [0, W - 1, (H - 1) * W, H * W - 1].map((k) => a.data[k * 4 + 3]), edge = corners.some((x) => x > 8);
+    // a whole page cuts in: the speaker is already placed small in its window, so a fade would show him with black around him
+    graphics.push({ media, s: src(st.s), e: srcEnd(st.e), ...(st.first && !corners.every((x) => x > 250) && { enter: edge ? 'fade' : 'pop' }) });
   }
 
   // V5: caption stills on a transparent frame

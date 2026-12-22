@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.25.0';
+export const VERSION = '0.25.1';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Premiere package: Drive B-roll is included, clips play inside their website, phone or picture window, and full pages cut in cleanly',
   'Premiere package: opens as a real Premiere project (Premiere 27 or newer). Your original video is cut at each shot with live scale and position; backgrounds, text, captions, voice, music and effects are on their own tracks, sorted into bins',
   'Premiere package: the SRT waits in its own bin with instructions, ready to become an editable caption track',
   'Captions land on the word: every word was timed one step late (0.2 s on average, up to 0.9 s); upload an older video again to get the new times',

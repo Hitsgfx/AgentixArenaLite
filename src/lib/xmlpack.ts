@@ -23,6 +23,14 @@ export function uncut(edit: Edit, srcDur: number): Edit {
   };
 }
 
+/** A placed clip on the raw video's clock: from where it starts to where it ends, or to its last frame if that comes first (Premiere can't hold it). */
+export function clipRange(s: number, e: number, from: number, media: Pick<PkgMedia, 'kind' | 'dur'>): Range {
+  return { s, e: media.kind === 'video' ? Math.min(e, s + Math.max(0, media.dur - from)) : e };
+}
+
+/** A clip covering a rectangle, centred on it. What spills over is hidden by the layout's page above it. */
+export const coverPlace = (r: { x: number; y: number; w: number; h: number }, m: Pick<PkgMedia, 'w' | 'h'>): Place => ({ scale: Math.max(r.w / m.w, r.h / m.h) * 100, x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
 /** One see-through still per state of a shot's graphics: a new one each time a line or card comes in (or at an extra moment). t: the moment to draw it, once it has landed. */
 export function graphicStills(edit: Edit, extra: number[] = []): (Range & { t: number; shot: number; first: boolean })[] {
   return edit.shots.flatMap((s, shot) => {
@@ -73,7 +81,8 @@ export interface PkgXmlOpts {
   main: PkgMedia;
   /** One per shot: how the main video is framed at its start and at its end. */
   places: { from: Place; to: Place }[];
-  brolls: { media: PkgMedia; s: number; e: number; in: number }[];
+  /** place: where a clip that isn't full frame sits (a window of the layout, or the small corner picture). */
+  brolls: { media: PkgMedia; s: number; e: number; in: number; place?: Place }[];
   backgrounds: Still[]; graphics: Still[]; captions: Still[];
   music?: PkgMedia; sfx?: PkgMedia;
   /** The captions as text, and a picture that says how to use them: both only in the Project panel. */
@@ -114,7 +123,7 @@ export function layers(o: PkgXmlOpts): { end: number; video: PkgTrack[]; audio: 
     const start = f(c.s), stop = Math.min(end, f(c.e)), n = Math.min(8, stop - start - 1);
     return { id: `${id}-${i + 1}`, media: c.media, start, end: stop, in: 0, label, ...(c.enter && n > 2 && { scale: [{ f: 0, v: c.enter === 'pop' ? 90 : 100 }, { f: n, v: 100 }], opacity: [{ f: 0, v: 0 }, { f: n, v: 100 }] }) };
   }).filter((c) => c.end > c.start);
-  const clips = o.brolls.filter(len).map((c, i): PkgClip => ({ id: `v2-${i + 1}`, media: { ...c.media, silent: true }, start: f(c.s), end: Math.min(end, f(c.e)), in: f(c.in), label: 'Forest', scale: [{ f: 0, v: Math.max(o.W / c.media.w, o.H / c.media.h) * 100 }] }));
+  const clips = o.brolls.filter(len).map((c, i): PkgClip => ({ id: `v2-${i + 1}`, media: { ...c.media, silent: true }, start: f(c.s), end: Math.min(end, f(c.e)), in: f(c.in), label: 'Forest', scale: [{ f: 0, v: c.place?.scale ?? Math.max(o.W / c.media.w, o.H / c.media.h) * 100 }], ...(c.place && { pos: [{ f: 0, x: c.place.x, y: c.place.y }] }) }));
   const bed = (id: string, m: PkgMedia | undefined, label: string): PkgClip[] => (m ? [{ id, media: m, start: 0, end, in: 0, label }] : []);
   return {
     end,

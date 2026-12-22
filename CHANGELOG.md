@@ -2,6 +2,12 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.25.1 · 22 Dec 2026
+
+- Premiere package includes Drive B-roll (it was left out)
+- Clips play inside their website, phone or picture window, and stop at their last frame
+- Full pages cut in, so the speaker no longer flashes small with black bars
+
 ## 0.25.0 · 22 Dec 2026
 
 - Premiere package opens as a real Premiere project: the original video cut at each shot, every layer live on its own track, one bin per kind of file (Premiere 27 or newer; the XML stays for older versions)
