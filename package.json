@@ -1,7 +1,7 @@
 {
   "name": "agentix-arena-lite",
   "private": true,
-  "version": "0.24.0",
+  "version": "0.24.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,7 @@
     "test": "node --test tests/"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.2",
+    "@huggingface/transformers": "4.3.2",
     "@mediapipe/tasks-vision": "^1.2.3",
     "@supabase/supabase-js": "^2.119.1",
     "@vercel/analytics": "^2.0.1",

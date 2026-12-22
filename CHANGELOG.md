@@ -2,6 +2,14 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.24.2 · 22 Dec 2026
+
+- Captions land on the word: every word was timed one step late, 0.2 s on average and up to 0.9 s (upload an older video again to get the new times)
+
+## 0.24.1 · 22 Dec 2026
+
+- Pause cuts listen to the voice: only real silence is cut, so the start of a word is never clipped (older videos: press Re-run AI edit once)
+
 ## 0.24.0 · 22 Dec 2026
 
 - All 240 templates work: the 35 unfinished ones are built, on 18 new layouts

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { pipeline, env } from '@huggingface/transformers';
+import { onTime } from './wordtime';
 
 env.allowLocalModels = false;
 
@@ -41,6 +42,8 @@ async function getAsr(model: 'fast' | 'accurate') {
       }
     },
   });
+  const stamp = asr.model._extract_token_timestamps; // private: tests/wordtime.test.ts fails if an upgrade renames or repairs it
+  asr.model._extract_token_timestamps = function (...a: any[]) { return onTime(stamp.apply(this, a), a[4] ?? 0); };
   loaded = model;
   postMessage({ type: 'ready', device });
   return asr;

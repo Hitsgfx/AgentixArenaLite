@@ -8,6 +8,8 @@ import { hashStr, hasWeights, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
+import { quietRanges } from '../lib/waveform';
+import { settle } from '../lib/wordtime';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
@@ -288,8 +290,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       step('read', { status: 'done', p: 1, note: screen.detected ? 'green screen found' : '' });
       const id = crypto.randomUUID();
       audioRef.current = { id, buf };
+      const quiet = quietRanges(pcm, 16000); // before transcribe: it takes the samples away
       const heard = await transcribe(pcm);
-      const { words } = fixWords(heard.words);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
+      const words = settle(fixWords(heard.words).words, quiet);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
       const text = heard.text;
       step('listen', { status: 'done', p: 1, note: `${words.length} words` });
       step('design', { status: 'run' });
@@ -298,7 +301,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       const auto = detectTheme(text).packId;
       const made: Project = {
         id, name: baseName(file.name), created: Date.now(), updated: Date.now(), fileName: file.name, fileSize: file.size, file, thumb,
-        srcDur: info.duration, srcW: info.width, srcH: info.height, words, packId: 'auto', autoPackId: auto,
+        srcDur: info.duration, srcW: info.width, srcH: info.height, words, quiet, packId: 'auto', autoPackId: auto,
         capStyle: 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
         screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
       };
@@ -587,6 +590,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     return buf;
   };
 
+  /** The open project's silences, measured now if it is from before they were kept. */
+  const quietOf = async (p: Project) => p.quiet ?? (await getAudio().then(async (b) => b && quietRanges(await to16kMono(b), 16000)).catch(() => null)) ?? undefined;
+
   const rendering = useActive() > 0; // R41: the package's V3 render shares the export cache
   const openId_ = useRef<string | undefined>(undefined);
   openId_.current = project?.id;
@@ -710,14 +716,16 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     setSetup({ p: project, found: project.face, meta: `${fmt(project.srcDur)} · ${project.srcW}×${project.srcH}`, rerun: true });
     setStage('setup');
     faceOf(project).then((f) => { if (f) setSetup((s) => s && { ...s, found: f }); }).catch(() => {});
+    void quietOf(project).then((quiet) => { if (quiet) setSetup((s) => (s?.p.id === project.id ? { ...s, p: { ...s.p, quiet } } : s)); });
   };
   const runSetup = async (c: AiChoices) => {
     if (!setup) return;
     if (setup.rerun && !window.confirm(RERUN_CONFIRM)) return;
     const rows = c.broll ? await brollRows() : [];
-    const p = runAiEdit(setup.p, c, rows);
+    const quiet = c.cuts ? await quietOf(setup.p) : setup.p.quiet;
+    const p = runAiEdit({ ...setup.p, quiet }, c, rows);
     const placed = p.timeline!.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items).filter((i) => i.props.auto !== true).length;
-    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit(cur, c, rows)); setStage('editor'); } // one undo step, on the live project
+    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit({ ...cur, quiet }, c, rows)); setStage('editor'); } // one undo step, on the live project
     else {
       // R38: the setup (and the transcription behind it) stays until the project is really saved
       try {
@@ -917,7 +925,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
   if (stage === 'setup' && setup) {
     const sp = setup.p;
-    return <AiSetup key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words}
+    return <AiSetup key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words} quiet={sp.quiet}
       initial={aiChoicesOf(sp)} found={setup.found} rerun={setup.rerun} onWords={(words) => { setSetup((x) => x && { ...x, p: { ...x.p, words } }); if (setup.rerun) void setWords(words); }} onBack={leaveSetup} onRun={runSetup} />;
   }
 

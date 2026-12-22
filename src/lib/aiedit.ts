@@ -19,8 +19,8 @@ export interface AiChoices { cuts: boolean; broll: boolean; cleanup: boolean; ef
 export const AI_DEFAULTS: Omit<AiChoices, 'aspect' | 'face'> = { cuts: true, broll: true, cleanup: true, effects: true, subtitles: true, creative: false, director: 'smart' };
 
 /** Main Video cuts: pauses plus retakes, or the whole source as one piece. */
-export function aiSegs(p: Pick<Project, 'words' | 'srcDur'>, cuts: boolean): Seg[] {
-  return cuts ? cutRetakes(p.words, cutPauses(p.words, p.srcDur)) : [{ srcS: 0, srcE: p.srcDur, outS: 0, outE: p.srcDur }];
+export function aiSegs(p: Pick<Project, 'words' | 'srcDur' | 'quiet'>, cuts: boolean): Seg[] {
+  return cuts ? cutRetakes(p.words, cutPauses(p.words, p.srcDur, p.quiet)) : [{ srcS: 0, srcE: p.srcDur, outS: 0, outE: p.srcDur }];
 }
 
 /**
