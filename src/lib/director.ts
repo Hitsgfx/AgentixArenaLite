@@ -82,12 +82,12 @@ export function toOut(segs: Seg[], t: number): number {
   return segs.at(-1)?.outE ?? t;
 }
 
-const TIMES = new Set(['at', 'to', 'mark', 'strike', 'send', 'tap', 'start']);
+export const SCENE_TIMES = new Set(['at', 'to', 'mark', 'strike', 'send', 'tap', 'start']);
 /** The same scene with every moment on the edit's clock. */
 export function retime<T>(x: T, segs: Seg[]): T {
   if (Array.isArray(x)) return x.map((v) => retime(v, segs)) as T;
   if (!x || typeof x !== 'object') return x;
-  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, TIMES.has(k) && typeof v === 'number' ? toOut(segs, v) : retime(v, segs)])) as T;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, SCENE_TIMES.has(k) && typeof v === 'number' ? toOut(segs, v) : retime(v, segs)])) as T;
 }
 
 /** True when the scene paints the whole frame itself, so the speaker isn't drawn under it. */
@@ -222,7 +222,7 @@ export function readPlan(text: string): Plan {
     if (s.on === 'clip' && !s.clip) bad('no clip named');
     const walk = (x: unknown): void => {
       if (Array.isArray(x)) return x.forEach(walk);
-      if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (TIMES.has(k) && k !== 'start' && (!num(v) || (v as number) < s.start - 0.001 || (v as number) > end + 0.001)) bad(`"${k}" at ${String(v)}s is outside the scene`); walk(v); }
+      if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (SCENE_TIMES.has(k) && k !== 'start' && (!num(v) || (v as number) < s.start - 0.001 || (v as number) > end + 0.001)) bad(`"${k}" at ${String(v)}s is outside the scene`); walk(v); }
     };
     walk(s);
   });

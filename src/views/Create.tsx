@@ -985,14 +985,14 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
             <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
             <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
-              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : timeline && driveIds(timeline).length ? "Drive B-roll isn't included in the Premiere package yet" : 'One ZIP: layered XML (V1 video, V2 B-roll, V3 text + MG, V4 captions, A1 voice, A2 music, A3 SFX) with all its media'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
+              <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : timeline && driveIds(timeline).length ? "Drive B-roll isn't included in the Premiere package yet" : 'One ZIP: a Premiere project and XML with every layer apart (your original video cut at each shot, B-roll, backgrounds, text and graphics, captions, voice, music, SFX), its media and an SRT'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
               <button className="btn btn-g btn-sm" onClick={() => download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain')}>Captions only</button>
             </div>
             {pk.running && <button className="btn btn-g btn-sm w100" style={{ marginTop: 6 }} onClick={() => abortRef.current?.abort()}>Cancel package</button>}
             {pk.note && !pk.running && <div className="note">Package ready · {pk.note}</div>}
             {pk.err && <div className="err">{pk.err}</div>}
             <label className="hint" style={{ display: 'block', marginTop: 8 }}>
-              Mac folder you unzip into (so Premiere links media by itself)
+              Mac folder you unzip into (needed for Premiere to link the video and sound by itself)
               <input className="input" style={{ width: '100%', marginTop: 4 }} placeholder="/Users/you/Downloads" value={macFolder}
                 onChange={(e) => { setMacFolderState(e.target.value); setMacFolder(e.target.value); }} />
             </label>
