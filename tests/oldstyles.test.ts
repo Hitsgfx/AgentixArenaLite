@@ -36,3 +36,7 @@ test('loadOldStyles returns the harvested list', () => withFetch(async () => Res
   assert.equal(s.length, 1);
   assert.equal(s[0].look?.packId, 'signal');
 }));
+test('loadOldStyles falls back to the shipped ready set when the private file is missing', () => withFetch(async (u: RequestInfo | URL) =>
+  String(u).startsWith('/local/') ? new Response('', { status: 404 }) : new Response(JSON.stringify([{ id: 'r3-x' }])), async () => {
+  assert.deepEqual((await loadOldStyles()).map((x) => x.id), ['r3-x']);
+}));

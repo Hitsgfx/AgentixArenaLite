@@ -1,5 +1,6 @@
 // Pinterest templates (Step 3, Part 6 / Task 5.2), studied from the board into the git-ignored public/local/pinterest/.
-// Code only reads them; a clean checkout has none. Previews stay empty (R49), so the gallery draws our own demo.
+// The ready ones are also in the tracked public/looks/pinterest.json for the website. Previews stay empty (R49), so the
+// gallery draws our own demo.
 import type { Template } from './templates';
 import { ASPECTS, PACKS } from './packs.ts';
 import { isFx } from './fx.ts';
@@ -12,14 +13,15 @@ const ok = (t: any): t is Template =>
     && (t.look.fx === undefined || (Array.isArray(t.look.fx) && t.look.fx.every(isFx)))))
   && !!t.previews && typeof t.previews === 'object';
 
-/** [] when the private file is missing, unreadable, or the dev server answered with its index.html fallback. */
+/** The full private set on the Mac, else the ready set the website ships; [] when neither loads. */
 export async function loadPinterest(): Promise<Template[]> {
-  try {
-    const res = await fetch('/local/pinterest/pinterest.json');
-    if (!res.ok) return [];
-    const data: unknown = await res.json();
-    return Array.isArray(data) ? data.filter(ok).map((t) => ({ ...t, group: t.group.replace(/^Pinterest · /, '') })) : [];
-  } catch {
-    return [];
+  for (const url of ['/local/pinterest/pinterest.json', '/looks/pinterest.json']) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data: unknown = await res.json(); // the dev server's index.html fallback throws here
+      if (Array.isArray(data)) return data.filter(ok).map((t) => ({ ...t, group: t.group.replace(/^Pinterest · /, '') }));
+    } catch { /* try the next */ }
   }
+  return [];
 }

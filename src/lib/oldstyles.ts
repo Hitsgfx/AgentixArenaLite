@@ -1,5 +1,5 @@
 // The old Arena looks (67 styles + 18 locked templates), harvested from the user's old artifact into the git-ignored
-// public/local/old/. Code only reads them; a clean checkout has none and the gallery shows rendered demos instead.
+// public/local/old/. The ready ones (and their previews) are also in the tracked public/looks/classic/ for the website.
 import type { Aspect } from './packs';
 import type { TemplateLook } from './templates';
 
@@ -25,14 +25,15 @@ export function readableName(id: string): string {
     .map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
-/** [] when the private file is missing, unreadable, or the dev server answered with its index.html fallback. */
+/** The full private set on the Mac (unfinished looks too), else the ready set the website ships; [] when neither loads. */
 export async function loadOldStyles(): Promise<OldStyle[]> {
-  try {
-    const res = await fetch('/local/old/old-styles.json');
-    if (!res.ok) return [];
-    const data: unknown = await res.json();
-    return Array.isArray(data) ? (data as OldStyle[]) : [];
-  } catch {
-    return [];
+  for (const url of ['/local/old/old-styles.json', '/looks/classic/old-styles.json']) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data: unknown = await res.json(); // the dev server's index.html fallback throws here
+      if (Array.isArray(data)) return data as OldStyle[];
+    } catch { /* try the next */ }
   }
+  return [];
 }
