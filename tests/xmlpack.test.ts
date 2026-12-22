@@ -79,7 +79,7 @@ test('buildPrproj: every clip and file is written once, every reference lands, a
   const n = (t: string) => (x.match(new RegExp(`^\\t<${t} Object`, 'gm')) ?? []).length;
   assert.equal(n('VideoClipTrackItem'), L.video.flatMap((t) => t.clips).length);
   assert.equal(n('AudioClipTrackItem'), 3);
-  assert.ok(!/PSRT|PSTEREO|PSILENT|PIMG|PWAV|TPLSEQ|\/Users\/(?!me\/)|\/private\//.test(x));
+  assert.ok(!/PSRT|PSTEREO|PSILENT|PIMG|PWAV|TPLSEQ|\/Users\/(?!Shared\/)|\/private\//.test(x));
   const bins = [...x.matchAll(/^\t<BinProjectItem [^]*?^\t<\/BinProjectItem>/gm)].map((b) => [/<Name>([^<]*)/.exec(b[0])![1], b[0].match(/<Item Index/g)!.length]);
   assert.deepEqual(bins, [['01 Main video', 1], ['02 B-roll', 1], ['03 Background', 1], ['04 Text + graphics', 2], ['05 Captions', o.captions.length], ['06 Music', 1], ['07 SFX', 1], ['08 Text edit', 2]]);
   assert.equal(/<RootProjectItem Object[^]*?<\/RootProjectItem>/.exec(x)![0].match(/<Item Index/g)!.length, 9); // the sequence, alone, and the bins

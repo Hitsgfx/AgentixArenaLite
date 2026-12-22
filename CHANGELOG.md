@@ -2,6 +2,11 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.25.0 · 22 Dec 2026
+
+- Premiere package opens as a real Premiere project: the original video cut at each shot, every layer live on its own track, one bin per kind of file (Premiere 27 or newer; the XML stays for older versions)
+- The SRT is in the project, ready to become an editable caption track
+
 ## 0.24.2 · 22 Dec 2026
 
 - Captions land on the word: every word was timed one step late, 0.2 s on average and up to 0.9 s (upload an older video again to get the new times)

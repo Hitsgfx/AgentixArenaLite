@@ -1,8 +1,10 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.24.2';
+export const VERSION = '0.25.0';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Premiere package: opens as a real Premiere project (Premiere 27 or newer). Your original video is cut at each shot with live scale and position; backgrounds, text, captions, voice, music and effects are on their own tracks, sorted into bins',
+  'Premiere package: the SRT waits in its own bin with instructions, ready to become an editable caption track',
   'Captions land on the word: every word was timed one step late (0.2 s on average, up to 0.9 s); upload an older video again to get the new times',
   'Pause cuts listen to the voice: only real silence is cut, so the start of a word is never clipped. Older videos: press Re-run AI edit once',
   'All 240 templates work: the 35 that said "Not available yet" are built. New in the editor: 18 layouts, such as Website window, Laptop zoom, Filmstrip, Spotlight, Icon orbit, Growth line, Checklist, Glass panel and Screen takeover',
