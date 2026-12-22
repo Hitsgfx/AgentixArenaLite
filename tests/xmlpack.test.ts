@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEdit } from '../src/lib/style.ts';
 import { PACKS } from '../src/lib/packs.ts';
-import { buildLayeredXml, graphicStills, capStills, pathUrl, uncut, layers, type PkgMedia, type PkgXmlOpts } from '../src/lib/xmlpack.ts';
+import { buildLayeredXml, graphicStills, capStills, pathUrl, uncut, layers, type PkgMedia, type PkgXmlOpts, clipRange, coverPlace } from '../src/lib/xmlpack.ts';
 import { buildPrproj, captionText } from '../src/lib/prproj.ts';
 import { readFileSync } from 'node:fs';
 import { makeZip, crc32 } from '../src/lib/zip.ts';
@@ -107,4 +107,18 @@ test('makeZip: valid store-only archive that unzip can read', async () => {
   execFileSync('unzip', ['-q', join(dir, 't.zip'), '-d', join(dir, 'out')]);
   assert.equal(readFileSync(join(dir, 'out/Pkg/Source/a.xml'), 'utf8'), '<x/>');
   assert.deepEqual([...readFileSync(join(dir, 'out/Pkg/Raw/b.bin'))], [1, 2, 3]);
+});
+
+test('a placed clip stops at its own last frame, and a picture lasts as long as it is asked to', () => {
+  assert.deepEqual(clipRange(10, 18, 1, { kind: 'video', dur: 5 }), { s: 10, e: 14 });
+  assert.deepEqual(clipRange(10, 12, 0, { kind: 'video', dur: 5 }), { s: 10, e: 12 });
+  assert.deepEqual(clipRange(10, 18, 0, { kind: 'image', dur: 0 }), { s: 10, e: 18 });
+});
+test('a clip in a window covers it and sits on its centre, live in both files', () => {
+  const p = coverPlace({ x: 100, y: 200, w: 800, h: 450 }, { w: 1920, h: 1080 });
+  assert.deepEqual([+p.scale.toFixed(3), p.x, p.y], [41.667, 500, 425]);
+  const o = opts('/Users/me/Downloads'), v2 = (b: object) => layers({ ...o, brolls: [{ ...o.brolls[0], ...b }] }).video[1].clips[0];
+  assert.deepEqual(v2({ place: p }).pos, [{ f: 0, x: 500, y: 425 }]);
+  assert.equal(v2({ place: p }).scale![0].v, p.scale);
+  assert.equal(v2({}).pos, undefined); // full frame: centred
 });

@@ -20,6 +20,8 @@ export interface SetTools {
   /** The shot's clip (else the speaker, and always him with `him`) covering a rounded window. zoom > 1 is closer. */
   fill: (r: R & { r: number }, zoom?: number, him?: boolean) => void;
   hasClip: boolean;
+  /** Premiere package: a see-through picture can't blur what is behind it, so a glass panel is darker instead. */
+  flat?: boolean;
   /** The speaker full frame. */
   speaker: () => void;
   /** The speaker cut out, standing in a rect: draws him, or a rounded window with him when there is no cut-out. light 0..1 = how lit he is. */
@@ -267,7 +269,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
         g.save(); g.globalAlpha *= p; rr(g, r.x, r.y, r.w, r.h, rad); g.clip();
         g.filter = `blur(${(26 * k * m.a).toFixed(1)}px)`; const b = 50 * k; // the picture behind it, out of focus
         g.drawImage(g.canvas, (r.x - b) * m.a + m.e, (r.y - b) * m.d + m.f, (r.w + 2 * b) * m.a, (r.h + 2 * b) * m.d, r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b); g.filter = 'none';
-        g.fillStyle = 'rgba(16,17,20,0.58)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4 * k; rr(g, r.x, r.y, r.w, r.h, rad); g.stroke(); g.restore();
+        g.fillStyle = `rgba(16,17,20,${s.flat ? 0.8 : 0.58})`; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4 * k; rr(g, r.x, r.y, r.w, r.h, rad); g.stroke(); g.restore();
         s.title({ x: r.x + 34 * k, y: r.y + 20 * k, w: r.w - 68 * k, h: r.h - 40 * k }, true);
       };
     }
