@@ -627,3 +627,5 @@ dialog.start[open]::backdrop { animation: dlg-fade 180ms ease-out; }
 /* A 16:9-only template in the portrait grid: same card height, picture centred */
 .tprev.wide img, .tprev.wide canvas, .tprev.wide video { height: auto; object-fit: contain; }
 .tprev.wide video { inset: auto 0; top: 50%; transform: translateY(-50%); }
+/* An upright stock clip: shown whole on black, so the 9:16 shape reads at a glance */
+.lthumb.tall img, .lthumb.tall video { object-fit: contain; background: #000; }

@@ -22,9 +22,10 @@ export async function handleStock(req: Request, env: Env): Promise<Response> {
   const pk = env.PEXELS_API_KEY, xk = env.PIXABAY_API_KEY;
   const rs = await Promise.all([
     pk ? ask(`https://api.pexels.com/videos/search?${new URLSearchParams({ query: p.q, per_page: '20', ...(p.orientation && { orientation: p.orientation }) })}`, { headers: { Authorization: pk } }, normPexels) : null,
-    xk ? ask(`https://pixabay.com/api/videos/?${new URLSearchParams({ key: xk, q: p.q, per_page: '20', safesearch: 'true' })}`, {}, normPixabay) : null,
+    // Pixabay has no shape filter and few upright clips: with a shape picked, look through its 200 (one request), keep the fitting ones
+    xk ? ask(`https://pixabay.com/api/videos/?${new URLSearchParams({ key: xk, q: p.q, per_page: p.orientation ? '200' : '20', safesearch: 'true' })}`, {}, normPixabay) : null,
   ]);
   const [a, b] = rs.map((x) => x?.items ?? []);
   const keyed = rs.filter((x) => x !== null);
-  return new Response(JSON.stringify({ items: byOrientation(interleave(a, b), p.orientation), keys: keyed.length }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheHeader(keyed.map((x) => x.ok)) } });
+  return new Response(JSON.stringify({ items: byOrientation(interleave(a, b), p.orientation).slice(0, 60), keys: keyed.length }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheHeader(keyed.map((x) => x.ok)) } });
 }

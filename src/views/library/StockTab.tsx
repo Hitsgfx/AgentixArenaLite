@@ -30,7 +30,7 @@ function Cell({ it, on, onOpen }: { it: StockItem; on: boolean; onOpen: () => vo
   useEffect(() => () => clearTimeout(t.current), []);
   return (
     <button className={'lcell' + (on ? ' on' : '')} onMouseEnter={start} onMouseLeave={end} onClick={onOpen} title={it.author}>
-      <div className="lthumb">
+      <div className={'lthumb' + (it.h > it.w ? ' tall' : '')}>
         {prev ? <video ref={vid} src={prev} muted loop autoPlay playsInline /> : it.thumb ? <img src={it.thumb} alt="" loading="lazy" /> : null}
       </div>
       <span className="lcell-n"><span className="tag-on">{SRC[it.src]}</span> {it.author}</span>
@@ -61,7 +61,8 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
     const c = search.current = new AbortController();
     setBusy(true); setNote(''); setSel(null);
     try {
-      const res = await fetch(`/api/stock?${new URLSearchParams({ q: q.trim(), orientation: o })}`, { signal: c.signal });
+      // v: raise it when the server's answer changes, so a browser's 24 h cache of older results is not reused
+      const res = await fetch(`/api/stock?${new URLSearchParams({ q: q.trim(), orientation: o, v: '2' })}`, { signal: c.signal });
       if (res.status === 401) { setItems([]); setNote('Your login has ended. Reload the page and sign in again.'); setBusy(false); return; }
       if (!res.ok) throw new Error('http');
       const { items: l, keys } = await res.json() as { items: StockItem[]; keys?: number };
