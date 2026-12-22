@@ -34,6 +34,10 @@ The Library reads the team Shared Drive through an index sheet. Connect Drive as
 
 One admin login, nothing else: no Google sign-in, email links, preview mode or client access. The server checks it (`src/lib/session.ts`). Copy `.env.example` to `.env.local` and set `ADMIN_USER`, `ADMIN_PASSWORD` and `SESSION_SECRET`; on Vercel, add the same three as environment variables. Until all three are set, nobody can sign in.
 
+Three wrong passwords lock that network for 24 hours; other networks and browsers already signed in carry on. The count lives in a private Vercel Blob store connected to the project (without one, each server instance counts on its own).
+
+Forgot the password? Nobody can read the old one. In Vercel open the project → Settings → Environment Variables, set a new `ADMIN_PASSWORD` for Production and Preview, then redeploy. That also lifts any lock and signs every browser out.
+
 ## Built with
 
 React 19 · TypeScript · Vite · WebCodecs (Mediabunny) · Whisper (transformers.js) · MediaPipe · three.js · Web Audio — all running in the browser. Hosted on Vercel.
