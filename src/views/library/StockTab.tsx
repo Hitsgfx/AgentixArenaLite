@@ -65,7 +65,7 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
       if (res.status === 401) { setItems([]); setNote('Your login has ended. Reload the page and sign in again.'); setBusy(false); return; }
       if (!res.ok) throw new Error('http');
       const { items: l, keys } = await res.json() as { items: StockItem[]; keys?: number };
-      setItems(l); if (!l.length) setNote(keys === 0 ? "Stock search isn't set up yet: add a Pixabay or Pexels API key to the server settings." : 'No stock clips found.');
+      setItems(l); if (!l.length) setNote(keys === 0 ? "Stock search isn't set up yet: add a Pixabay API key to the server settings." : 'No stock clips found.');
     } catch { if (!c.signal.aborted) { setItems([]); setNote("Couldn't search stock clips. Try again."); } }
     if (!c.signal.aborted) setBusy(false);
   };
@@ -91,7 +91,7 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
   return (
     <div>
       <form className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <input className="input" style={{ width: '100%', maxWidth: 360 }} placeholder="Search Pexels and Pixabay" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" style={{ width: '100%', maxWidth: 360 }} placeholder="Search Pixabay stock videos" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn btn-o btn-sm" disabled={busy || !q.trim()}>Search</button>
       </form>
       <div className="cats" aria-label="Orientation">
