@@ -1,0 +1,23 @@
+# Tests and build on every push to the preview branch and every pull request into main.
+# The main ruleset requires this check ("Tests and build") before a merge can go live.
+name: CI
+on:
+  push:
+    branches: [main, reboot-step3]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Tests and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
