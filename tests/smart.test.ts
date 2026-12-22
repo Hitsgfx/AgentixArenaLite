@@ -96,6 +96,21 @@ test('a smart plan is laid out in the look\'s own layouts, live, and never loses
   for (const L of ['arch', 'card', 'page', 'float', 'polaroid']) { const s = of({ [L]: 1 }); assert.equal(s[0].scene?.on, 'face'); assert.ok(s.at(-1)!.scene?.comment);
     for (const x of s) if (x.mg) { const m = x.mg as any, t = (m.kind === 'keyword' ? m.text : m.order === 'big-small' ? `${m.big} ${m.small}` : `${m.small} ${m.big}`).trim().toLowerCase(); const title = p.plan.scenes[+x.key.slice(4)].title.lines.map((l: any) => l.text).join(' ').toLowerCase(); assert.equal(t, title); } }
 });
+test('a set look says the plain graphic lines itself, whole, and leaves lists, numbers and charts drawn', () => {
+  const words = say(OPEN + 'Nobody told me this about money. A good plan saves your whole week. After that our sales doubled in a week. We went from 10 to 45 customers.'), end = words.at(-1)!.e + 0.4;
+  const plan = smartPlan(words, end), of = (L: string) => renderEdit({ words, srcDur: end, seed: 3, shotEdits: {}, cutout: true, plan, layoutMix: { [L]: 1 } } as any, packById('mint'), {}).shots;
+  for (const L of ['spotlight', 'checklist', 'site']) {
+    let taken = 0;
+    for (const x of of(L)) {
+      const g = plan.scenes[+x.key.slice(4)].graphic; if (!g) continue;
+      if (g.kind !== 'idea' && g.kind !== 'text') { assert.ok(x.scene?.graphic, g.kind); continue; }
+      taken++; assert.equal(x.layout, L); const m = x.mg as any, line = g.kind === 'idea' ? g.text : g.words.map((w) => w.text).join(' ');
+      assert.equal((m.order === 'big-small' ? `${m.big} ${m.small}` : `${m.small} ${m.big}`).trim().toLowerCase(), line.toLowerCase());
+    }
+    assert.ok(taken, L);
+  }
+  assert.ok(of('sticker').some((x) => x.scene?.graphic)); // other looks keep their drawn pages
+});
 test('what the AI #659 video taught: half phrases, orders to imagine, lead-ins and near-miss clips', () => {
   const g = (x: string) => plan(OPEN + x).scenes.map((s) => JSON.stringify(s.graphic ?? s.title ?? '')).join(' ');
   assert.match(g('And the results are hard to ignore.'), /hard to ignore|HARD TO IGNORE/i);

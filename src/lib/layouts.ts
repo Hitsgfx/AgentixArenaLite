@@ -73,6 +73,8 @@ export const CUTOUT_STAGES: readonly string[] = ['spotlight', 'orbit', 'halo', '
 /** Layouts a B-roll clip can be picked for, besides the B-roll layout itself. */
 export const CLIP_LAYOUTS: readonly string[] = [...CARD_LAYOUTS, 'site', 'laptop', 'markup', 'film', 'triptych', 'glass', 'takeover', 'select'];
 /** The Pinterest study and the set layouts: drawn on a design page, and kept for a template's numbers, lists and call to action too. */
+/** The set layouts, drawn by setdraw.ts. */
+export const SET_LAYOUTS: readonly string[] = [...PAGE_LAYOUTS.filter((k) => !['page', 'phone', 'compare'].includes(k)), ...STAGE_LAYOUTS];
 export const STUDY_LAYOUTS: readonly string[] = ['poster', ...PAGE_LAYOUTS, ...STAGE_LAYOUTS];
 export interface PageRects { win: Rect; title: Rect; before?: Rect; capX: number; capY: number }
 /** Where the tags go on a page layout (centre of the end button, top-left of the name tag) and how tall a caption may be there. */

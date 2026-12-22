@@ -5,6 +5,7 @@ import { NEEDS_CUT, pickWeighted, rng, type CapGroup, type Edit, type Seg, type 
 import { lockupFromWords } from './kinetic.ts';
 import { iconForText } from './icons.ts';
 import { FILL, wordWeight } from './keyword.ts';
+import { SET_LAYOUTS } from './layouts.ts';
 import type { LayoutKind } from './packs';
 import type { LibRow } from './libindex.ts';
 import { placeAuto } from './automatch.ts';
@@ -146,11 +147,12 @@ function dress(shots: Shot[], look: LookMix): void {
     if (c.on === 'face') beat = true;
     if (i === 0 || c.comment || c.tag || c.phone || c.on === 'clip') { before = undefined; return; }
     before = undefined; // only a layout that was really used is skipped next time
-    if (c.graphic) { beat = false; if (SHARES.has(L) && fitsHalf(c.graphic)) { s.panel = L; before = L; last = L; } return; }
-    if (c.on !== 'face' || !c.title?.lines.length || L === 'full' || L === 'punch') return;
+    const g = c.graphic, own = !!g && SET_LAYOUTS.includes(L) && (g.kind === 'idea' || g.kind === 'text'); // a plain line on a page: the look's own set says it instead
+    if (g && !own) { beat = false; if (SHARES.has(L) && fitsHalf(g)) { s.panel = L; before = L; last = L; } return; }
+    if ((!own && (c.on !== 'face' || !c.title?.lines.length)) || L === 'full' || L === 'punch') return;
     before = L;
-    const ws = c.title.lines.map((l) => l.text).join(' ').split(' '), say = ws.join(' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()), score = (w: string) => wordWeight(w) - (FILL.has(w.toLowerCase()) ? 20 : 0), big = [...ws].sort((a, b) => score(b) - score(a))[0];
-    if (L === 'poster') { if (s.outE - s.outS > 1.1) s.scene = { start: c.start, on: 'page', look: c.look, graphic: { kind: 'text', words: c.title.lines.flatMap((l) => l.text.split(' ').map((w) => ({ text: w, at: l.at, ...(w === big && { key: true as const }) }))) } }; return; }
+    const ws = (g?.kind === 'idea' ? g.text : g?.kind === 'text' ? g.words.map((w) => w.text).join(' ') : c.title!.lines.map((l) => l.text).join(' ')).split(' '), say = ws.join(' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()), score = (w: string) => wordWeight(w) - (FILL.has(w.toLowerCase()) ? 20 : 0), big = [...ws].sort((a, b) => score(b) - score(a))[0];
+    if (L === 'poster') { if (s.outE - s.outS > 1.1) s.scene = { start: c.start, on: 'page', look: c.look, graphic: { kind: 'text', words: c.title!.lines.flatMap((l) => l.text.split(' ').map((w) => ({ text: w, at: l.at, ...(w === big && { key: true as const }) }))) } }; return; }
     const no = /^(NOT|NEVER|NO|NOBODY|NOTHING)$|N['’]T$/, at = ws.indexOf(big); if (L === 'behind' && ws.some((w) => no.test(w))) return; // one big word alone would say the opposite
     const end = ws.at(-1)!, lock = ws.length > 5 || ws.length < 3 || (at > 0 && at < ws.length - 1 && score(end) < 1) ? { small: '', big: say, order: undefined } : lockupFromWords(say.split(' '), at > 0 ? end : big); // every word of the title stays: the big one is its first or its last
     Object.assign(s, { scene: undefined, layout: L, auto: L, zoom: 1, kw: big, text: s.text, ...(L === 'behind' ? { behind: big } : { mg: L === 'split' || L === 'circle' || L === 'card' ? { kind: 'keyword', text: say, sub: '', icon: iconForText(say, 'star') } : { kind: 'word', small: lock.small, big: lock.big, order: lock.order } }), ...(L === 'card' && { card: 'editorial' }) });
