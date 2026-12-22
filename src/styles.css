@@ -624,3 +624,6 @@ dialog.start[open]::backdrop { animation: dlg-fade 180ms ease-out; }
 .render-row > .row:first-child b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .render-row > .row:first-child .note { flex: none; font-variant-numeric: tabular-nums; }
 .render-row .bar { margin-top: 0; }
+/* A 16:9-only template in the portrait grid: same card height, picture centred */
+.tprev.wide img, .tprev.wide canvas, .tprev.wide video { height: auto; object-fit: contain; }
+.tprev.wide video { inset: auto 0; top: 50%; transform: translateY(-50%); }

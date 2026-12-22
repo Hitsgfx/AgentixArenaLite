@@ -7,6 +7,7 @@ export const WHATS_NEW = [
   'Timeline captions: click one to open the caption settings (it opened the Hook title before), double-click to type over it, Enter to save, Esc to cancel',
   'Timeline shot names say what is drawn: Graphic and B-roll scenes no longer read Talking head',
   'Library B-roll: scrolling fast no longer blanks the page, and pictures you have seen come back at once instead of downloading again',
+  'Small fixes: player and Export show the same length, wide-only templates keep the card height, B-roll categories read cleanly ("Beauty & fashion"), storage shows in GB everywhere, one "Runs on your device" note on Projects, no category row when there is only one',
   'Line icons draw themselves in stroke by stroke, and every stroke finishes together (short lines no longer pop in at once)',
   'Plan Doc and Style Trainer are hidden from the menu; Smart AI edit and the Claude scene plan do their jobs',
   'Drawn objects: a line icon we have drawn (robot, book, light bulb, mail, phone, chart…) now shows as the drawing',

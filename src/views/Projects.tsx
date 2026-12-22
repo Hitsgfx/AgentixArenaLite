@@ -4,7 +4,6 @@ import { inView, forgetText, TRASH_DAYS_MS, type ProjectTab } from '../lib/folde
 import { renders } from '../lib/renderqueue';
 import { packById } from '../lib/packs';
 import Icon from '../components/Icon';
-import DeviceNote from '../components/DeviceNote';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 const gb = (b: number) => (b > 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`);
@@ -71,7 +70,6 @@ export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { 
     <div className="page">
       <div className="page-head">
         <h1 className="h1">Projects</h1>
-        <DeviceNote />
       </div>
       <p className="lede">Every edit is saved in this browser. Videos stay on your computer — nothing is uploaded.</p>
       {store && (

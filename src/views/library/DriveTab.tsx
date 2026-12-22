@@ -8,6 +8,8 @@ import LibraryLink from './LibraryLink';
 import AssetDetail from './AssetDetail';
 import { useGrid, ROW_H, GAP } from './useGrid';
 
+/** A Drive folder name as a chip: "Beauty : fashion" reads "Beauty & fashion", "recipes" reads "Recipes". */
+const pretty = (v: string) => v.replace(/\s*:\s*/g, ' & ').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const AUDIO = (t: LibTab) => t === 'music' || t === 'sfx';
 const WIDE = (t: LibTab) => t === 'broll' || t === 'lower' || t === 'templates';
 
@@ -85,7 +87,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
 
   const chips = (label: string, vals: string[], cur: string, set: (v: string) => void) => vals.length > 0 && (
     <div className="cats" aria-label={label}>
-      {vals.map((v) => <button key={v} className={cur === v ? 'on' : ''} onClick={() => set(cur === v ? '' : v)}>{v}</button>)}
+      {vals.map((v) => <button key={v} className={cur === v ? 'on' : ''} onClick={() => set(cur === v ? '' : v)}>{pretty(v)}</button>)}
     </div>
   );
   const range = (label: string, v: [string, string], set: (x: [string, string]) => void) => (

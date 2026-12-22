@@ -55,7 +55,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
         <button type="button" className="tpick" disabled={off} title={library && !off ? 'Use in a new video' : undefined}
           aria-pressed={library ? undefined : picked?.id === t.id} onClick={() => onPick(picked?.id === t.id ? null : t)}
           onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((x) => (x === t.id ? '' : x))}>
-          <div className="tprev" style={{ aspectRatio: `${w} / ${h}` }}>
+          <div className={'tprev' + (w > h ? ' wide' : '')} style={{ aspectRatio: w > h ? '9 / 16' : `${w} / ${h}` }}>
             {art(t, 't-', who)}
             {prev?.motion && hover === t.id && <video src={prev.motion} muted loop playsInline autoPlay preload="none" />}
             <span className="pbadge">{t.aspects.join(' · ')}</span>
@@ -70,8 +70,11 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
   };
   return (
     <div className="tgal" ref={top}>
-      <MorphGroup className="cats" role="tablist" aria-label="Template categories" value={cat} onChange={(v) => { setCat(v); setOpen(null); }}
-        options={['All', ...CATEGORIES.map((c) => c.name)].filter((n) => n === 'All' || n === cat || all.some((t) => categoryOf(t) === n)).map((n) => ({ id: n, label: <>{n} <span>{n === 'All' ? all.length : all.filter((t) => categoryOf(t) === n).length}</span></> }))} />
+      {(() => {
+        const names = ['All', ...CATEGORIES.map((c) => c.name)].filter((n) => n === 'All' || n === cat || all.some((t) => categoryOf(t) === n));
+        return names.length > 2 && <MorphGroup className="cats" role="tablist" aria-label="Template categories" value={cat} onChange={(v) => { setCat(v); setOpen(null); }}
+          options={names.map((n) => ({ id: n, label: <>{n} <span>{n === 'All' ? all.length : all.filter((t) => categoryOf(t) === n).length}</span></> }))} />;
+      })()}
       {library && <MorphGroup className="cats" style={{ marginTop: 8 }} role="tablist" aria-label="Show templates" value={show} onChange={(v) => setShow(v as Show)}
         options={filters.map((f) => ({ id: f.id, label: <>{f.name} <span>{from.filter((t) => fits(t, f.id)).length}</span></> }))} />}
       {!groups.length && <p className="note">{show === 'all' ? 'No templates in this shape yet.' : 'Nothing here.'}</p>}

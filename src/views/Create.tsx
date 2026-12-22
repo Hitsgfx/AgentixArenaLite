@@ -109,7 +109,7 @@ const STEPS: { key: StepKey; label: string }[] = [
 ];
 
 export const MAX_SEC = 300;
-const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+const fmt = (t: number) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }; // 59.6 s is 1:00, not 0:60
 const mb = (b: number) => (b / 1048576).toFixed(0);
 const baseName = (n: string) => n.replace(/\.[^.]+$/, '');
 const fileSafe = (n: string) => n.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Arena_Lite_Edit';

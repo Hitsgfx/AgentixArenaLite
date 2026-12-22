@@ -16,7 +16,7 @@ const STEPS = [
 ];
 const KEYS = [['Space', 'Play or pause'], ['Esc', 'Deselect the layer on the video']];
 
-const mb = (b: number) => `${Math.round(b / 1048576).toLocaleString()} MB`;
+const mb = (b: number) => (b > 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`); // same units as Projects
 
 function Status({ user }: { user: ProUser }) {
   const [store, setStore] = useState<string>('Checking…');

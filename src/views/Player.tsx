@@ -31,7 +31,7 @@ interface Props {
   active?: boolean;
 }
 
-const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const fmt = (t: number) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }; // rounds like the Export card
 
 export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip, active = true }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
