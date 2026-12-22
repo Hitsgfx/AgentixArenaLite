@@ -2,6 +2,7 @@
 // Nothing is downloaded and nothing is licensed: every track and effect is generated here, so it is free to use anywhere.
 import { loudness } from './loudness.ts';
 import type { Edit } from './style';
+import { STUDY_LAYOUTS } from './layouts.ts';
 import type { GroupId } from './looks';
 
 export type SfxId = 'whoosh' | 'click' | 'capture' | 'pop';
@@ -574,7 +575,7 @@ async function buildSfx(id: SfxId, sr: number): Promise<Fx> {
 
 // ---------------------------------------------------------------- placement
 export interface SfxEvent { t: number; id: SfxId }
-const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'poster', 'page', 'phone', 'compare']);
+const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', ...STUDY_LAYOUTS]);
 
 /** Where effects land: whoosh on layout changes, click when a title lands, capture on polaroids, pop on stickers. Sparse by design. */
 export function sfxEvents(edit: Edit, on: SfxId[]): SfxEvent[] {

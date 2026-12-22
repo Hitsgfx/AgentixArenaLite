@@ -2,7 +2,7 @@
 // B-roll / media go through renderFrame's `under` hook (below grain and captions); text items draw after renderFrame.
 // Auto items are skipped (renderFrame already draws them), and video/caption tracks are never drawn here (see tracks.ts).
 import { lerp, outExpo, inOut } from './ease.ts';
-import { pageRects } from './layouts.ts';
+import { CLIP_IN, clipWindows } from './layouts.ts';
 import { placed, resolveText, setText, resetTracking, caseText } from './text.ts';
 import type { TextOverrides } from './text.ts';
 import { anchoredTime, timelineSegs, type Timeline, type Track, type Item, type Keyframe, type KeyProp, type TrackKind, type Ease } from './tracks.ts';
@@ -161,15 +161,18 @@ function drawMedia(ctx: CanvasRenderingContext2D, W: number, H: number, it: Item
   // export hands drive frames in through o.frame (overlayFrames); the preview falls back to the registered source
   const fr = o.frame(a, lt) ?? (a.kind === 'drive' ? driveFrame?.(a, lt) ?? null : null);
   if (!fr) return;
-  if (it.props.win === 'phone') {
-    // Inside the phone renderFrame drew (its 'phone' layout): same window, same corners, the camera pill back on top.
-    const r = pageRects('phone', W, H).win, k = Math.min(W, H) / 1080, z = Math.max(r.w / fr.w, r.h / fr.h);
-    ctx.save();
-    ctx.globalAlpha *= Math.min(1, Math.max(0, (t - start) / 0.25));
-    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 46 * k); ctx.clip();
-    ctx.drawImage(fr.img, r.x + (r.w - fr.w * z) / 2, r.y + (r.h - fr.h * z) / 2, fr.w * z, fr.h * z);
-    ctx.fillStyle = '#101010'; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.34, r.y + 16 * k, r.w * 0.32, 30 * k, 15 * k); ctx.fill();
-    ctx.restore();
+  if (typeof it.props.win === 'string') {
+    // Inside the window(s) renderFrame drew for this layout: same place, same corners; a phone gets its camera pill back on top.
+    const k = Math.min(W, H) / 1080;
+    for (const r of clipWindows(it.props.win, W, H, t - start + CLIP_IN, t)) {
+      const z = Math.max(r.w / fr.w, r.h / fr.h);
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, Math.max(0, (t - start) / 0.25));
+      ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.r); ctx.clip();
+      ctx.drawImage(fr.img, r.x + (r.w - fr.w * z) / 2, r.y + (r.h - fr.h * z) / 2, fr.w * z, fr.h * z);
+      if (it.props.win === 'phone') { ctx.fillStyle = '#101010'; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.34, r.y + 16 * k, r.w * 0.32, 30 * k, 15 * k); ctx.fill(); }
+      ctx.restore();
+    }
     return;
   }
   const pip = it.props.mode === 'pip';

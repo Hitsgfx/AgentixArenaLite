@@ -8,7 +8,7 @@ import type { Edit, Shot, MG } from './style';
 import { drawCaption } from './captions';
 import type { Keyer, KeySettings } from './keyer';
 import { clamp01, lerp, outExpo, inOut, perceptualScale } from './ease';
-import { resolveText, setText, resetTracking, caseText, layWords, placed, drawSelection, hexA, lum, lift, type Hit, type LayerId, type TextOverrides, type TextProps } from './text';
+import { resolveText, setText, resetTracking, caseText, layWords, lineText, isRtl, placed, drawSelection, hexA, lum, lift, type Hit, type LayerId, type TextOverrides, type TextProps } from './text';
 import { drawMG, decor, fadeBlurWords, type Typo } from './mg';
 import { drawCard } from './cards';
 import { personMask, segState } from './segment';
@@ -21,7 +21,8 @@ import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic'
 import { hashStr } from './style';
 import { popIn } from './ease';
 import { windowRect, cardRects, speakerZoom, CARD_LAYOUTS, type CardLayout } from './layouts';
-import { PAGE_LAYOUTS, pageRects, pageTags, type PageLayout } from './layouts';
+import { CUTOUT_STAGES, PAGE_LAYOUTS, pageRects, pageTags, STAGE_LAYOUTS, stageRects, STUDY_LAYOUTS, type PageLayout, type StageLayout } from './layouts';
+import { drawSet } from './setdraw';
 import { drawOverFx, drawPageFx, type FxId, type FxText } from './fx';
 import { drawPoster } from './poster';
 import { MIXED_Y } from './text';
@@ -208,13 +209,16 @@ const shapeOf = (s: Shot): Shape => {
     case 'band': return 'band';
     case 'frame': return 'frame';
     case 'sticker': return 'cut';
-    case 'float': case 'gallery': case 'stacked': case 'page': case 'phone': case 'compare': return s.layout;
-    case 'poster': return 'cut'; // nobody on camera: nothing to morph
+    case 'select': return 'float'; // his face sits under the card
+    case 'float': case 'gallery': case 'stacked': case 'page': case 'phone': case 'compare': case 'markup': return s.layout;
+    case 'poster': case 'site': case 'laptop': case 'film': case 'triptych': case 'ticket': case 'rivals': case 'climb': case 'relay': return 'cut'; // nobody on camera, or in a moving window: nothing to morph
+    case 'spotlight': case 'orbit': case 'halo': case 'headlines': case 'chart': case 'checklist': return 'cut';
     case 'broll': return s.broll?.mode === 'split' ? 'split' : 'cut';
     default: return 'full';
   }
 };
-const BG_LAYOUTS = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'gallery', 'stacked', 'poster', 'page', 'phone', 'compare']);
+const BG_LAYOUTS = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'gallery', 'stacked', 'poster', ...PAGE_LAYOUTS, ...CUTOUT_STAGES]);
+const isStage = (l: string): l is StageLayout => (STAGE_LAYOUTS as readonly string[]).includes(l);
 const isPage = (l: string): l is PageLayout => (PAGE_LAYOUTS as readonly string[]).includes(l);
 const isCardLayout = (l: string) => (CARD_LAYOUTS as readonly string[]).includes(l);
 const GALLERY_TILT = [-0.06, 0.03, -0.045];
@@ -270,7 +274,7 @@ function winFor(s: Shot, g: Geo, X: XGeo, landscapeSrc: boolean, lt: number, dur
     // Floating card: full frame, pushed in a touch so the face can sit lower, under the inset card.
     case 'float': return { ...g.full, ...flat, zoom: speakerZoom(s, lt, dur, noZoom), ax: 0.5, ay: 0.55 };
     case 'gallery': case 'stacked': return { ...windowRect(s.layout as CardLayout, g.full.w, g.full.h), rt: 36 * X.k, rb: 36 * X.k, rot: 0, zoom: landscapeSrc ? 1.3 : 1, ax: 0.5, ay: 0.4 };
-    case 'page': case 'phone': case 'compare': {
+    case 'page': case 'phone': case 'compare': case 'markup': {
       const rad = (s.layout === 'phone' ? 46 : 38) * X.k;
       return { ...pageRects(s.layout as PageLayout, g.full.w, g.full.h).win, rt: rad, rb: rad, rot: 0, zoom: landscapeSrc ? 1.3 : 1, ax: 0.5, ay: 0.4 };
     }
@@ -309,7 +313,7 @@ function drawHook(ctx: CanvasRenderingContext2D, mg: Extract<MG, { kind: 'hook' 
   let lay = layWords(ctx, words, maxW);
   while (lay.lines.length > 4 && size > 28 * u) { size *= 0.9; setText(ctx, tp, size); lay = layWords(ctx, words, maxW); }
   const lh = tp.leading / 100;
-  const lines = lay.lines.map((l) => l.map((i) => words[i]).join(' '));
+  const lines = lay.lines.map((l) => lineText(lay, l));
   const blockW = Math.max(...lay.lineW), blockH = (lines.length - 1) * size * lh + size * 1.08;
   const bottom = tp.y > 0.5;
   const ax = tp.x * W, ay = tp.y * H;
@@ -386,7 +390,7 @@ function drawBehind(ctx: CanvasRenderingContext2D, word: string, W: number, H: n
   const lx = tp.align === 'left' ? -tw / 2 : tp.align === 'right' ? -tw / 2 : -tw / 2;
   placed(ctx, tp.x * W, cy, tp, { x: lx, y: -capH / 2, w: tw, h: capH }, 'behind', hits, () => {
     ctx.textBaseline = 'alphabetic';
-    const chars = [...txt];
+    const chars = isRtl(txt) ? [txt] : [...txt];
     let x = lx;
     const enter = clamp01(lt / 0.6);
     const sc = perceptualScale(outExpo(enter), 1.1, 1);
@@ -578,16 +582,19 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   };
   /** The shot's message as a centred two-font lockup in a text area. */
   const areaMax = (area: Rect) => Math.min(area.h * 0.66, 240 * u * (X.wide ? 0.72 : 1));
-  const areaLockup = (area: Rect) => {
+  const areaLockup = (area: Rect, light = false) => {
     if (!shot.mg) return;
     const lt2 = lt - 0.25;
-    const L = lockupOf(shot.mg, shot.kw || shot.text, lt2, dur);
-    drawLockup(ctx, L, F, { ink: T.head.fill, accent: T.head.accent, smallColor: T.head.accent }, area.x + area.w / 2, area.y + area.h / 2, 'center', area.w, areaMax(area), lt2, clamp01((dur - lt) / EXIT), u, area.h);
+    let L = lockupOf(shot.mg, shot.kw || shot.text, lt2, dur);
+    const uu = X.wide ? k : u, sw = (L.small ?? '').split(' '); // beside a picture there is half the width: smaller small print, then fewer words, never past the edge
+    while (sw.length > 1 && measureLockup(ctx, L, F, area.w, areaMax(area), uu, area.h).w > area.w * 1.01) { sw.pop(); L = { ...L, small: sw.join(' ') }; }
+    const accent = light ? lift(T.head.accent) : T.head.accent;
+    drawLockup(ctx, L, F, { ink: light ? '#FFFFFF' : T.head.fill, accent, smallColor: accent }, area.x + area.w / 2, area.y + area.h / 2, 'center', area.w, areaMax(area), lt2, clamp01((dur - lt) / EXIT), uu, area.h);
   };
   /** Bottom edge of the panel lockup (settled size), so nothing breaks into it. */
   const areaBottom = (area: Rect) => {
     if (!shot.mg) return area.y;
-    const m = measureLockup(ctx, lockupOf(shot.mg, shot.kw || shot.text, 9, dur), F, area.w, areaMax(area), u, area.h);
+    const m = measureLockup(ctx, lockupOf(shot.mg, shot.kw || shot.text, 9, dur), F, area.w, areaMax(area), X.wide ? k : u, area.h);
     return area.y + area.h / 2 + m.h / 2;
   };
   const polaroid = (w: Win, cardA: number) => {
@@ -637,7 +644,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     const L = lockupOf(shot.mg, shot.kw || shot.text, lt2, dur);
     // Cards are narrow: drop small-line words until the block fits (the small line stops shrinking at 26u).
     const sw = L.small.split(/\s+/).filter(Boolean);
-    while (sw.length > 1 && measureLockup(ctx, { ...L, small: sw.join(' ') }, F, a.w, areaMax(a), u, a.h).w > a.w) sw.pop();
+    while (sw.length > 1 && measureLockup(ctx, { ...L, small: sw.join(' ') }, F, a.w, areaMax(a), u, a.h).w > a.w * 1.01) sw.pop();
     drawLockup(ctx, { ...L, small: sw.join(' ') }, F, { ink: T.head.fill, accent: T.head.accent, smallColor: T.head.accent }, a.x + a.w / 2, a.y + a.h / 2, 'center', a.w, areaMax(a), lt2, clamp01((dur - lt) / EXIT), u, a.h);
   };
   const cardBroll = (): FrameSrc | null => (shot.broll ? o.broll?.(shot.broll.id, lt) ?? null : null);
@@ -648,6 +655,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const bt = resolveText('behind', pack, W, H, o.capStyle, o.text);
   const hp = resolveText('hook', pack, W, H, o.capStyle, o.text);
 
+  let late: (() => void) | undefined; // a set layout's top layer: over the clips placed on the timeline
   if (scene && share) {
     // he shrinks from the full frame into the layout's window when the shot before was him
     const p = prevShot?.panel === shot.panel && covers(prevShot?.scene) ? 1 : prevShot && !covers(prevShot.scene) ? inOut(clamp01(lt / MORPH)) : 1, w = p < 1 ? lerpWin({ ...g.full, rt: 0, rb: 0, rot: 0, zoom: 1, ax: 0.5, ay: 0.42 }, share.win, p) : share.win;
@@ -987,6 +995,26 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       areaLockup(P.title);
       break;
     }
+    case 'site': case 'laptop': case 'markup': case 'film': case 'triptych': case 'ticket': case 'rivals': case 'climb': case 'relay':
+    case 'spotlight': case 'orbit': case 'halo': case 'headlines': case 'chart': case 'checklist': case 'glass': case 'takeover': case 'select': {
+      const fr = cardBroll();
+      late = drawSet(ctx, shot.layout, {
+        W, H, k, t, lt, dur, shot, pack, T: themeOf(pack), title: areaLockup, hasClip: !!fr, speaker: () => { speaker(win); },
+        fill: (r, zoom = 1, him) => {
+          if (!fr || him) { speaker({ ...r, rt: r.r, rb: r.r, rot: 0, zoom: zoom * (landscapeSrc ? 1.3 : 1), ax: 0.5, ay: 0.42 }); return; }
+          ctx.save(); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.r); ctx.clip(); kb(r, fr, 0.5, zoom); ctx.restore();
+        },
+        stand: (r, light = 1) => {
+          const cut = cutOK && src ? cutLayer(coverXf(src, r, o.face, 1, 0.5, 0.36)) : null;
+          ctx.save();
+          if (light < 1) ctx.filter = `brightness(${light.toFixed(2)})`;
+          if (cut) { const head = headOf(cut, shot.layout); ctx.drawImage(cut, 0, head != null && head < r.y ? r.y - head : 0); } // his head stays under the drawing
+          else { const y = Math.max(r.y + H * 0.01, X.wide ? H * 0.14 : H * 0.24), w = r.w * (X.wide ? 0.7 : 0.8); speaker({ x: r.x + (r.w - w) / 2, y, w, h: H - y, rt: w / 2, rb: 0, rot: 0, zoom: landscapeSrc ? 1.15 : 1, ax: 0.5, ay: 0.34 }); }
+          ctx.restore();
+        },
+      });
+      break;
+    }
     case 'stacked': {
       speaker(win);
       // After the speaker, so the card stays on top while the window morphs down into the lower slot.
@@ -999,12 +1027,13 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   // Great: the edit itself changes. Speaker shots announce on the face, then a full visual takes over.
   let visualOn = false;
   if (o.motion === 'great' && !edit.shots[0]?.scene) {
-    const v = isPage(shot.layout) || shot.layout === 'poster' ? null : visualFor(edit, si, pack);
+    const v = STUDY_LAYOUTS.includes(shot.layout) ? null : visualFor(edit, si, pack);
     if (v && lt >= v.start) visualOn = drawVisual(ctx, v, shot, lt - v.start, dur - v.start, W, H, pack, o.frameIdx, src);
     if (!visualOn) vignette(ctx, W, H, 0.32);
     if (si > 0) lightLeak(ctx, W, H, lt, pack.accent);
   }
   o.under?.(ctx);
+  if (!visualOn) late?.();
   if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS, theme);
 
   if (pack.grain > 0) {
@@ -1021,21 +1050,23 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const cp = o.text?.caption ?? {};
   let capY = o.capStyle === 'mixed' && H / W > 1.5 && !hasBg(shot) && shot.layout !== 'card' ? H * MIXED_Y : g.capY;
   if (isPage(shot.layout)) capY = pageRects(shot.layout, W, H).capY * H;
+  if (isStage(shot.layout)) capY = stageRects(shot.layout, W, H).capY * H;
   if (shot.layout === 'circle' && W <= H) capY = Math.max(g.capY, g.circle.c.y + g.circle.r + g.capSize * u * 1.3);
   if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
   if (scene) capY = H * (X.wide && share ? 0.905 : share?.capY ?? (X.tall ? TALL_CAP_Y : isFeed(W, H) ? FEED_CAP_Y : PLAN_CAP_Y)); // 16:9: one line, bottom centre
   else if (X.tall && edit.shots[0]?.scene) capY = Math.min(capY, H * (shot.layout === 'page' || shot.layout === 'polaroid' ? 0.825 : 0.8)); // the look's own layouts inside a plan
   let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
   // 16:9: graphics own the left half, so captions sit under the speaker on the right.
-  const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked'].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
+  const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked', ...CUTOUT_STAGES].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
   if (share && cp.x == null) ov = { ...ov, x: share.capX }; // 16:9: on his side, under him
   if (scene && cp.size == null && ['mixed', 'one', 'stack'].includes(o.capStyle)) ov = { ...ov, size: g.capSize * (share?.over ? 0.8 : 0.62) }; // tall caption styles, in the strip that is left
   if (scene && share && X.wide && cp.size == null) ov = { ...ov, size: g.capSize * 0.72 }; // 16:9 beside a graphic: small, so it never reaches the graphic
   if (isPage(shot.layout) && cp.x == null) ov = { ...ov, x: pageRects(shot.layout, W, H).capX };
-  if (shot.layout === 'phone' && W > H && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 }; // beside the phone there is less than half the width
+  const half = W > H && ((isPage(shot.layout) && !['film', 'triptych'].includes(shot.layout)) || (CUTOUT_STAGES as readonly string[]).includes(shot.layout)); // the picture has one half of a 16:9 frame
+  if (half && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 };
   if (leftPanel && cp.x == null && !scene) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
   // Captions that sit on the preset background rather than footage need dark ink on light presets.
-  const onBg = (covers(scene) && !share?.over) || isPage(shot.layout) || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
+  const onBg = (covers(scene) && !share?.over) || (isPage(shot.layout) && shot.layout !== 'laptop') || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
   // Over footage the words get a dark fade from the nearest edge, so they read on a white shirt too. It sits under the effects and holds for
   // the whole shot (no flicker between captions); titles bring their own, and styles with a box don't need it.
   if (o.captions && cp.visible !== false && !onBg && (!scene || share) && !visualOn && shot.layout !== 'poster' && shot.mg?.kind !== 'hook' && !['box', 'ticker', 'frosted'].includes(o.capStyle)) {
@@ -1067,14 +1098,14 @@ const full = reach / Math.max(1, up ? from : H - from); // full strength at the 
       else if (layer === 'graphics') {
         const cy = W > H ? H * 0.78 : Math.min(H * 0.76, (ov.y ?? capY / H) * H);
         drawGraphicsCaption(ctx, cap, t, W, H, pack, cy, great, !light);
-      } else drawCaption(ctx, o.capStyle, cap, t, { capY: g.capY, capSize: g.capSize, W, H, light, maxH: isPage(shot.layout) ? pageTags(shot.layout, W, H).capH : undefined, ...(scene && share && X.wide && { wrap: Math.max(share.win.w * 1.1, W * 0.4) }) }, pack, ov, o.hits, fx.includes('neon'));
+      } else drawCaption(ctx, o.capStyle, cap, t, { capY: g.capY, capSize: g.capSize, W, H, light, maxH: isPage(shot.layout) ? pageTags(shot.layout, W, H).capH : undefined, ...(half && { wrap: W * 0.46 }), ...(scene && share && X.wide && { wrap: Math.max(share.win.w * 1.1, W * 0.4) }) }, pack, ov, o.hits, fx.includes('neon'));
     }
   }
   if (o.sel && o.hits) { const h = [...o.hits].reverse().find((x) => x.id === o.sel); if (h) drawSelection(ctx, h, W); }
   ctx.restore();
 }
 
-const MG_LAYOUTS = new Set(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
+const MG_LAYOUTS = new Set(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', ...STUDY_LAYOUTS]);
 function mgIndex(edit: Edit, si: number) {
   let n = 0;
   for (let i = 0; i <= si; i++) if (MG_LAYOUTS.has(edit.shots[i].layout)) n++;

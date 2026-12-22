@@ -2,7 +2,7 @@
 import type { Pack } from './packs';
 import type { MG } from './style';
 import { drawIcon } from './icons.ts';
-import { caseText, setText, resetTracking, type TextProps } from './text.ts';
+import { caseText, isRtl, setText, resetTracking, type TextProps } from './text.ts';
 import { clamp01, outExpo, popIn } from './ease.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -44,14 +44,16 @@ export function maskText(ctx: CanvasRenderingContext2D, lines: string[], x: numb
   ctx.textBaseline = 'alphabetic';
   const space = ctx.measureText(' ').width;
   lines.forEach((line, li) => {
+    const rtl = isRtl(line);
+    if (rtl) resetTracking(ctx); // letter spacing would pull joined letters apart
     const lw = ctx.measureText(line).width;
     let cx = align === 'center' ? x - lw / 2 : x;
     const ly = y + li * size * lh;
     ctx.save();
     ctx.beginPath(); ctx.rect(cx - size, ly - size * 1.05, lw + size * 2, size * 1.32); ctx.clip();
-    for (const w of line.split(' ')) {
-      const p = outExpo(clamp01((lt - wi * 0.07) / 0.55));
-      wi++;
+    const ws = line.split(' ');
+    for (let i = 0; i < ws.length; i++) {
+      const at = rtl ? ws.length - 1 - i : i, w = ws[at], p = outExpo(clamp01((lt - (wi + at) * 0.07) / 0.55));
       const ww = ctx.measureText(w).width;
       if (p > 0.001) {
         const col = hiWord && hiColor && norm(w) === norm(hiWord) ? hiColor : color;
@@ -67,6 +69,7 @@ export function maskText(ctx: CanvasRenderingContext2D, lines: string[], x: numb
       }
       cx += ww + space;
     }
+    wi += ws.length;
     ctx.restore();
   });
 }
@@ -77,12 +80,14 @@ export function fadeBlurWords(ctx: CanvasRenderingContext2D, lines: string[], x:
   ctx.textBaseline = 'alphabetic';
   const space = ctx.measureText(' ').width;
   lines.forEach((line, li) => {
+    const rtl = isRtl(line);
+    if (rtl) resetTracking(ctx); // letter spacing would pull joined letters apart
     const lw = ctx.measureText(line).width;
     let cx = align === 'center' ? x - lw / 2 : align === 'right' ? x - lw : x;
     const ly = y + li * size * lh;
-    for (const w of line.split(' ')) {
-      const p = outExpo(clamp01((lt - wi * 0.07) / 0.55));
-      wi++;
+    const ws = line.split(' ');
+    for (let i = 0; i < ws.length; i++) {
+      const at = rtl ? ws.length - 1 - i : i, w = ws[at], p = outExpo(clamp01((lt - (wi + at) * 0.07) / 0.55));
       const ww = ctx.measureText(w).width;
       const a = Math.min(p, out);
       if (a > 0.01) {
@@ -98,6 +103,7 @@ export function fadeBlurWords(ctx: CanvasRenderingContext2D, lines: string[], x:
       }
       cx += ww + space;
     }
+    wi += ws.length;
   });
 }
 

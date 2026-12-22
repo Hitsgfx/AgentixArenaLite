@@ -7,7 +7,7 @@ import { contrast, mix } from './basebg.ts';
 import { clamp01, inOut, lerp, outExpo, popIn } from './ease.ts';
 import { drawIcon, isObject } from './icons.ts';
 import { slotsFor } from './drawn.ts';
-import { layWords, resetTracking, setText } from './text.ts';
+import { layWords, lineText, resetTracking, setText } from './text.ts';
 
 type C = CanvasRenderingContext2D;
 export interface Theme { bg: string; ink: string; accent: string; on: string; card: string; line: string; soft: string; faint: string; display: string; weight: number; upper: boolean; body: string; obj?: import('./packs').ObjLook }
@@ -19,32 +19,33 @@ export function themeOf(p: Pack): Theme {
 }
 
 const CX = 540, CY = 800, RED = '#E8432E';
-const since = (t: number, at: number, d: number) => clamp01((t - at) / d);
-const rr = (g: C, x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); };
-const box = (g: C, x: number, y: number, w: number, h: number, r: number, fill: string) => { g.fillStyle = fill; rr(g, x, y, Math.max(0, w), Math.max(0, h), r); g.fill(); };
-const dot = (g: C, x: number, y: number, r: number, fill: string) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
-const line = (g: C, pts: [number, number][], w: number, c: string) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); };
+export const since = (t: number, at: number, d: number) => clamp01((t - at) / d);
+export const rr = (g: C, x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); };
+export const box = (g: C, x: number, y: number, w: number, h: number, r: number, fill: string) => { g.fillStyle = fill; rr(g, x, y, Math.max(0, w), Math.max(0, h), r); g.fill(); };
+export const dot = (g: C, x: number, y: number, r: number, fill: string) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
+export const line = (g: C, pts: [number, number][], w: number, c: string) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); };
 /** Lands with a small overshoot around its own centre. */
 function pop(g: C, t: number, at: number, x: number, y: number, f: () => void) {
   const p = since(t, at, 0.5); if (p <= 0) return;
   const s = 0.72 + 0.28 * popIn(p); g.save(); g.translate(x, y); g.scale(s, s); g.globalAlpha *= clamp01(p * 5); f(); g.restore();
 }
-function card(g: C, T: Theme, x: number, y: number, w: number, h: number, r = 34, fill = T.card, edge = T.line) {
+export function card(g: C, T: Theme, x: number, y: number, w: number, h: number, r = 34, fill = T.card, edge = T.line) {
   g.save(); g.shadowColor = 'rgba(0,0,0,0.22)'; g.shadowBlur = 46; g.shadowOffsetY = 18; box(g, x, y, w, h, r, fill); g.restore();
   g.strokeStyle = edge; g.lineWidth = 3; rr(g, x, y, w, h, r); g.stroke();
 }
 const big = (g: C, T: Theme, size: number) => { setText(g, { font: T.display, weight: T.weight, tracking: -10 }, size); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; };
 const small = (g: C, T: Theme, size: number, weight = 600) => { setText(g, { font: T.body, weight }, size); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; };
-/** Words wrapped and shrunk to fit a box, centred on (x, y) or left-aligned from x. */
-function fit(g: C, T: Theme, text: string, x: number, y: number, w: number, h: number, max: number, color: string, o: { left?: boolean; body?: boolean } = {}) {
-  const words = (T.upper && !o.body ? text.toUpperCase() : text).split(/\s+/).filter(Boolean); if (!words.length) return;
+/** Words wrapped and shrunk to fit a box, centred on (x, y) or left-aligned from x. Returns the middle of each line, for crossing out. */
+export function fit(g: C, T: Theme, text: string, x: number, y: number, w: number, h: number, max: number, color: string, o: { left?: boolean; body?: boolean } = {}) {
+  const words = (T.upper && !o.body ? text.toUpperCase() : text).split(/\s+/).filter(Boolean); if (!words.length) return [];
   let size = max, lay = { words, lines: [[0]], lineW: [0] } as ReturnType<typeof layWords>;
   for (; size > 22; size *= 0.92) { if (o.body) small(g, T, size); else big(g, T, size); lay = layWords(g, words, w); if (Math.max(...lay.lineW) <= w && lay.lines.length * size * 1.08 <= h && lay.lines.length <= 3) break; }
   g.fillStyle = color; const lh = size * 1.06, y0 = y - ((lay.lines.length - 1) * lh) / 2 + size * 0.35;
-  lay.lines.forEach((ln, i) => g.fillText(ln.map((k) => lay.words[k]).join(' '), o.left ? x : x - lay.lineW[i] / 2, y0 + i * lh));
+  lay.lines.forEach((ln, i) => g.fillText(lineText(lay, ln), o.left ? x : x - lay.lineW[i] / 2, y0 + i * lh));
   resetTracking(g);
+  return lay.lineW.map((lw, i) => ({ x: o.left ? x : x - lw / 2, y: y0 + i * lh - size * 0.32, w: lw }));
 }
-const tick = (g: C, x: number, y: number, r: number, p: number, c: string, w: number) => { const a: [number, number] = [x - r * 0.45, y + r * 0.02], b: [number, number] = [x - r * 0.1, y + r * 0.36], d: [number, number] = [x + r * 0.48, y - r * 0.34], q = clamp01(p * 2.4), z = clamp01(p * 1.7 - 0.7); if (p > 0) line(g, [a, [lerp(a[0], b[0], q), lerp(a[1], b[1], q)], ...(z > 0 ? [[lerp(b[0], d[0], z), lerp(b[1], d[1], z)] as [number, number]] : [])], w, c); };
+export const tick = (g: C, x: number, y: number, r: number, p: number, c: string, w: number) => { const a: [number, number] = [x - r * 0.45, y + r * 0.02], b: [number, number] = [x - r * 0.1, y + r * 0.36], d: [number, number] = [x + r * 0.48, y - r * 0.34], q = clamp01(p * 2.4), z = clamp01(p * 1.7 - 0.7); if (p > 0) line(g, [a, [lerp(a[0], b[0], q), lerp(a[1], b[1], q)], ...(z > 0 ? [[lerp(b[0], d[0], z), lerp(b[1], d[1], z)] as [number, number]] : [])], w, c); };
 /** One line weight for every icon in these graphics. */
 const ICON_W = 2;
 /** Our drawn objects in this look's colours, as they sit on a card. */

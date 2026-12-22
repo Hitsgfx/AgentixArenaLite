@@ -4,7 +4,7 @@
 import type { Scene, TitleLine, Typed, Box, PenMark } from './director.ts';
 import { drawGraphic, type Theme } from './smartdraw.ts';
 import { clamp01, inOut, lerp, outExpo } from './ease.ts';
-import { layWords, resetTracking, setText } from './text.ts';
+import { layWords, lineText, resetTracking, setText } from './text.ts';
 
 export interface Pic { img: CanvasImageSource; w: number; h: number }
 export type Pics = Record<string, Pic>;
@@ -121,7 +121,7 @@ function bubble(g: C, text: string, right: number, y: number, maxW: number) {
   font(g, UI, 500, 37);
   const lay = layWords(g, text.split(' '), maxW - 52), w = Math.max(...lay.lineW) + 52, h = lay.lines.length * 48 + 38;
   g.fillStyle = '#1D4EA8'; rr(g, right - w, y, w, h, 30); g.fill();
-  g.fillStyle = '#FFF'; lay.lines.forEach((ln, i) => g.fillText(ln.map((k) => lay.words[k]).join(' '), right - w + 26, y + 54 + i * 48));
+  g.fillStyle = '#FFF'; lay.lines.forEach((ln, i) => g.fillText(lineText(lay, ln), right - w + 26, y + 54 + i * 48));
   return h;
 }
 function phone(g: C, s: NonNullable<Scene['phone']>, t: number, start: number, pics: Pics) {
@@ -165,7 +165,7 @@ function phone(g: C, s: NonNullable<Scene['phone']>, t: number, start: number, p
   const shown = sent ? '' : text, lay = layWords(g, (shown || 'Ask anything').split(' '), PH.w - 150), bh = 66 + lay.lines.length * 54 + (lay.lines.length > 1 ? 44 : 0), by = PH.h - 52 - bh;
   g.fillStyle = '#303030'; rr(g, 36, by, PH.w - 72, bh, 40); g.fill();
   g.fillStyle = shown ? '#F4F4F4' : '#9A9A9A';
-  let lx = 0, ly = 0; lay.lines.forEach((ln, i) => { const l = ln.map((k) => lay.words[k]).join(' '); ly = by + 66 + i * 54; g.fillText(l, 70, ly); lx = 70 + g.measureText(l).width; });
+  let lx = 0, ly = 0; lay.lines.forEach((ln, i) => { const l = lineText(lay, ln); ly = by + 66 + i * 54; g.fillText(l, 70, ly); lx = 70 + g.measureText(l).width; });
   if (shown && (Math.floor(t * 2.4) % 2 === 0 || (s.type ?? []).some((c) => t > c.at && t < c.to))) { g.fillStyle = '#FFF'; g.fillRect(lx + 7, ly - 36, 5, 46); }
   const press = s.send != null ? 1 - 0.18 * Math.sin(Math.PI * since(t, s.send - 0.1, 0.25)) : 1;
   at(g, PH.w - 78, PH.h - 52 - 50, 0, press, () => { g.fillStyle = shown ? '#FFF' : '#565656'; g.beginPath(); g.arc(0, 0, 27, 0, 7); g.fill(); g.strokeStyle = shown ? '#111' : '#212121'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 13); g.lineTo(0, -12); g.moveTo(-10, -2); g.lineTo(0, -12); g.lineTo(10, -2); g.stroke(); });
@@ -182,7 +182,7 @@ function notes(g: C, list: NonNullable<Scene['notes']>, t: number) {
       g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(-150, -126, 300, 40);
       let size = 78; font(g, HAND, 700, size);
       let lay = layWords(g, n.text.split(' '), 256); const widest = Math.max(...lay.widths); if (widest > 256) { size *= 256 / widest; font(g, HAND, 700, size); lay = layWords(g, n.text.split(' '), 256); }
-      g.fillStyle = INK; lay.lines.forEach((ln, j) => g.fillText(ln.map((q) => lay.words[q]).join(' '), -126, 22 - (lay.lines.length - 1) * size * 0.42 + j * size * 0.86));
+      g.fillStyle = INK; lay.lines.forEach((ln, j) => g.fillText(lineText(lay, ln), -126, 22 - (lay.lines.length - 1) * size * 0.42 + j * size * 0.86));
     });
   });
 }

@@ -1,13 +1,13 @@
 // Undo for the look and the saved timeline, plus the small pure helpers Create wires in.
 import { buildEdit, hasWeights, MG_LAYOUTS, type Edit, type ShotEdit } from './style.ts';
-import { CARD_LAYOUTS, showsBroll } from './layouts.ts';
+import { CLIP_LAYOUTS, showsBroll } from './layouts.ts';
 import { timelineSegs, shotEditsOf, capsFromTimeline, defaultTimeline, syncAuto, autoLive, type Timeline } from './tracks.ts';
 import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { planEdit } from './director.ts';
 
-const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CARD_LAYOUTS]);
+const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CLIP_LAYOUTS]);
 // R36: captions, noZoom, layoutMix, face and cleanup too, so undoing "Re-run AI edit" restores everything it set.
 // I4: templateId and motion too, so undoing a template switch puts its row and its motion back with the look.
 const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion', 'palette', 'fonts', 'objects', 'fx', 'fxText', 'plan', 'words'] as const;

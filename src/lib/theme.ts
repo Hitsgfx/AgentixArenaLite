@@ -3,11 +3,12 @@
 import type { CaptionStyleId, LayoutKind } from './packs';
 import { CAPTION_STYLES, FONT_LOADS, PACKS } from './packs.ts';
 import { MOTIFS, type MotifId } from './looks.ts';
+import { STUDY_LAYOUTS } from './layouts.ts';
 import type { Template, TemplateLook } from './templates';
 import type { Pack } from './packs';
 
 export interface ThemeFile { agentixTheme: 1; name: string; look: TemplateLook }
-const LAYOUTS: LayoutKind[] = ['full', 'punch', 'split', 'card', 'circle', 'behind', 'broll', 'arch', 'polaroid', 'band', 'duotone', 'frame', 'sticker', 'float', 'gallery', 'stacked', 'poster', 'page', 'phone', 'compare'];
+const LAYOUTS: LayoutKind[] = ['full', 'punch', 'split', 'card', 'circle', 'behind', 'broll', 'arch', 'polaroid', 'band', 'duotone', 'frame', 'sticker', 'float', 'gallery', 'stacked', ...(STUDY_LAYOUTS as LayoutKind[])];
 /** The fonts the app has loaded, each with the weights it has. */
 export const THEME_FONTS: Record<string, number[]> = FONT_LOADS.reduce<Record<string, number[]>>((m, f) => { const x = f.match(/(\d{3}) 40px "([^"]+)"/); if (x) (m[x[2]] ??= []).includes(+x[1]) || m[x[2]].push(+x[1]); return m; }, {});
 export const heaviest = (family: string) => Math.max(...(THEME_FONTS[family] ?? [700]));

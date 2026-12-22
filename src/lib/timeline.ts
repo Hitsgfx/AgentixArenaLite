@@ -4,11 +4,15 @@ export const LAYOUT_COLORS: Record<string, string> = {
   full: '#6b655c', punch: '#a39a8c', behind: '#c9a227', split: '#4f7df3', card: '#d97757', circle: '#7fbf8e', broll: '#b08bd8',
   arch: '#e2b07a', polaroid: '#ece6da', band: '#5bb3b0', duotone: '#e0607e', frame: '#9aa7ff', sticker: '#f2d14b',
   float: '#8fc7e8', gallery: '#e89a6f', stacked: '#a8c66c', poster: '#d98fe0', page: '#8fd9c8', phone: '#b7b9f0', compare: '#e0c08f',
+  site: '#7fb4d6', laptop: '#8f9bb0', markup: '#e07a6a', film: '#a58f7a', triptych: '#c7b86a', ticket: '#c4e05a', rivals: '#9fb87a', climb: '#f0a050', relay: '#e0a070',
+  spotlight: '#b8b098', orbit: '#a8d84a', halo: '#d8505a', headlines: '#e8d48a', chart: '#5a9ad8', checklist: '#98965f', glass: '#9ac0c8', takeover: '#d08a5a', select: '#7ac050',
 };
 export const LAYOUT_NAMES: Record<string, string> = {
   full: 'Talking head', punch: 'Punch-in', behind: 'Text behind', split: 'Split', card: 'Full graphic', circle: 'Circle', broll: 'B-roll',
   arch: 'Arch window', polaroid: 'Polaroid', band: 'Cinema band', duotone: 'Duotone poster', frame: 'Frame break', sticker: 'Sticker',
   float: 'Floating card', gallery: 'Gallery cards', stacked: 'Stacked cards', poster: 'Poster scene', page: 'Card on page', phone: 'Phone frame', compare: 'Before / after',
+  site: 'Website window', laptop: 'Laptop zoom', markup: 'Red marker', film: 'Filmstrip', triptych: 'Three scenes', ticket: 'Ticket card', rivals: 'This, not that', climb: 'Rising bars', relay: 'Hand-off',
+  spotlight: 'Spotlight', orbit: 'Icon orbit', halo: 'Ring behind', headlines: 'Headline cards', chart: 'Growth line', checklist: 'Checklist', glass: 'Glass panel', takeover: 'Screen takeover', select: 'Selection box',
 };
 
 export interface TlShot { key: string; outS: number; outE: number; layout: string; kw: string; scene?: { on: string } }

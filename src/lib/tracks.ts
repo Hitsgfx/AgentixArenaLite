@@ -9,7 +9,7 @@
 // props.exactEnd on a hand caption: no 0.5 s hold — used for imported or typed timings.
 // Track flags switch auto content too (autoLive / liveSound, R15): hidden Text / B-roll, muted Music / SFX, a hidden or muted caption track (its own captions, R24).
 import { srcToOut, outToSrc, type Seg, type Edit, type ShotEdit, type CapGroup, type Word, type MG } from './style.ts';
-import { CARD_LAYOUTS } from './layouts.ts';
+import { CLIP_LAYOUTS } from './layouts.ts';
 import { sfxEvents, soundOf, resolveTrack } from './sound.ts';
 import type { Project } from './db.ts';
 import type { LayoutKind } from './packs.ts';
@@ -222,7 +222,7 @@ export function capsFromTimeline(tl: Timeline, _segs?: Seg[]): CapGroup[] | null
 export const DETACH_REFUSED = 'Edit this one in the Shots panel.';
 /** R16: can the overlay pass draw this auto item the way renderFrame does? Split or card-layout B-roll, designed MGs and behind words: no. */
 function overlayCanDraw(kind: TrackKind, it: Item): boolean {
-  if (kind === 'broll') return it.props.mode !== 'split' && !(CARD_LAYOUTS as readonly unknown[]).includes(it.props.shotLayout);
+  if (kind === 'broll') return it.props.mode !== 'split' && !(CLIP_LAYOUTS as readonly unknown[]).includes(it.props.shotLayout);
   if (kind !== 'text') return true;
   const mg = it.props.mg as MG | undefined;
   return !it.props.behind && (!mg || (mg.kind === 'hook' && mg.style !== 'lockup' && !mg.behind));

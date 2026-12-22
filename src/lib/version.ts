@@ -1,8 +1,14 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.23.4';
+export const VERSION = '0.24.0';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'All 240 templates work: the 35 that said "Not available yet" are built. New in the editor: 18 layouts, such as Website window, Laptop zoom, Filmstrip, Spotlight, Icon orbit, Growth line, Checklist, Glass panel and Screen takeover',
+  'B-roll plays inside the new windows (website, laptop, filmstrip, three scenes, takeover, selection box) instead of covering the frame',
+  'Arabic and other right-to-left titles and captions now read from the right',
+  '16:9 titles beside the speaker no longer run past the edge of the frame',
+  'Premiere package: Smart AI edits now include their drawn graphics on V3 (the track came out empty)',
+  'Login locks for 24 hours after 3 wrong passwords',
   'Stock search, portrait: looks through 200 Pixabay results and keeps the upright ones (5 to 17 for everyday words, was 0 to 2); upright clips show whole in their tiles',
   'Use on shot (stock clips, Drive B-roll) now shows on Smart AI edit videos: the clip goes on the B-roll track over that shot (it said "added" but never showed)',
   'Stock search follows Pixabay\'s API terms (results kept 24 hours, source and author on every clip) and says when no API key is set up instead of "No stock clips found"',
