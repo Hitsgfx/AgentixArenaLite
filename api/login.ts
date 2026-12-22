@@ -1,7 +1,8 @@
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { handleLogin, type LockStore } from '../src/lib/session.js'; // .js: see stock.ts
 
-const path = (key: string) => `login/${key}.json`;
+// Preview and live share the admin login and this store: a lock on one must not shut the other.
+const path = (key: string) => `login/${process.env.VERCEL_ENV ?? 'local'}/${key}.json`;
 /** Wrong guesses, in the project's private Blob store: every server instance sees the same count. */
 const store: LockStore = {
   async read(key) {
