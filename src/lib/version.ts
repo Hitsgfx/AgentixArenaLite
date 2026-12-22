@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.23.2';
+export const VERSION = '0.23.3';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Use on shot (stock clips, Drive B-roll) now shows on Smart AI edit videos: the clip goes on the B-roll track over that shot (it said "added" but never showed)',
   'Stock search follows Pixabay\'s API terms (results kept 24 hours, source and author on every clip) and says when no API key is set up instead of "No stock clips found"',
   'All 205 ready templates are online: Editor\'s Choice (98) and Classic (52) join the 55 Social Media looks; unfinished looks stay off the website',
   'Editor timeline, CapCut style: the player and timeline stay on screen while the side panel scrolls; Main Video shows frames of your clip, the voice waveform, numbered shots and a line at every shot change; the playing shot is underlined',

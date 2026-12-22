@@ -134,3 +134,10 @@ export function placeAuto(tl: Timeline, placements: Placement[], rows: LibRow[])
   const words = placements.filter((p) => p.word && added.some((i) => i.props.shotKey === p.shotKey)).map((p) => [p.shotKey, { ...tl.shotEdits[p.shotKey], mg: null }]);
   return liveTrack(words.length ? { ...tl, shotEdits: { ...tl.shotEdits, ...Object.fromEntries(words) } } : tl, 'broll', added);
 }
+
+/** One clip on the B-roll track over a shot, anchored to its speech, like placeAuto. Library → Use on a scene shot
+ *  (Smart AI edit, Claude plan): those are drawn from their scene, so a shot-edit layout would never show the clip. */
+export function placeClip(tl: Timeline, shotKey: string, start: number, end: number, asset: NonNullable<Item['asset']>, name: string): Timeline {
+  const segs = timelineSegs(tl);
+  return liveTrack(tl, 'broll', [{ id: crypto.randomUUID(), start, end, anchor: { srcS: outToSrc(segs, start), srcE: endToSrc(segs, end) }, asset, props: { mode: 'full', shotKey, name } }]);
+}

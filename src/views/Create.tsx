@@ -40,7 +40,7 @@ import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } fr
 import { shotAt } from '../lib/timeline';
 import { autoLive, syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, shotEditsOf, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
-import { autoBroll, placeAuto, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
+import { autoBroll, placeAuto, placeClip, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
 import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
@@ -809,8 +809,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           let i = shot ? edit.shots.findIndex((s) => s.key === shot) : -1;
           if (i < 0) i = shotAt(edit.shots, t);
           if (i < 0) { say('B-roll added'); return; }
-          const key = edit.shots[i].key;
-          upd((p) => withShotEdits(p, (cur) => ({ ...cur, [key]: { ...(cur[key] ?? {}), layout: 'broll', broll: { id, mode: 'full' } } })));
+          const sh = edit.shots[i], key = sh.key;
+          if (sh.scene) upd((p) => withTimeline(p, edit, (tl) => placeClip(tl, key, sh.outS, sh.outE, { kind: 'local', id }, row.name)));
+          else upd((p) => withShotEdits(p, (cur) => ({ ...cur, [key]: { ...(cur[key] ?? {}), layout: 'broll', broll: { id, mode: 'full' } } })));
           say(`B-roll added to shot ${i + 1}`);
           return;
         }

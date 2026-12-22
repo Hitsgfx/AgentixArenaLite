@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoBroll, placeAuto, NO_BROLL_INDEX, scoreRow, stem, BETTER_PICKS_ENABLED } from '../src/lib/automatch.ts';
+import { autoBroll, placeAuto, placeClip, NO_BROLL_INDEX, scoreRow, stem, BETTER_PICKS_ENABLED } from '../src/lib/automatch.ts';
 import { parseClipName } from '../src/lib/brollname.ts';
 import type { LibRow } from '../src/lib/libindex.ts';
 import type { Edit, Shot } from '../src/lib/style.ts';
@@ -97,4 +97,13 @@ test('a clip over a big-word shot drops that word (captions wait while it is up)
   const clip = b.tracks.find((t) => t.kind === 'broll')!.items[0];
   assert.equal(clip.props.win, 'phone');
   assert.ok(clip.start > 3);
+});
+
+test('placeClip puts a picked clip on a new B-roll track over the shot, anchored to its speech', () => {
+  const tl = { version: 1 as const, tracks: [{ id: 'v', kind: 'video' as const, name: '', items: [{ id: 'm', start: 0, end: 30, srcIn: 2, srcOut: 32, props: {} }], muted: false, hidden: false, locked: false }], shotEdits: {} };
+  const out = placeClip(tl, 's1', 3, 6, { kind: 'local', id: 'a1' }, 'office.mp4');
+  const br = out.tracks.find((t) => t.kind === 'broll')!;
+  assert.equal(br.items.length, 1);
+  const it = br.items[0];
+  assert.deepEqual([it.start, it.end, it.anchor, it.asset, it.props.shotKey, it.props.name], [3, 6, { srcS: 5, srcE: 8 }, { kind: 'local', id: 'a1' }, 's1', 'office.mp4']);
 });
