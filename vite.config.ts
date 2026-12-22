@@ -6,6 +6,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { handleLogin, signedIn, type AdminEnv } from './src/lib/session.ts';
 import { handleDrive } from './src/lib/drivefolder.ts';
+import { handleStock } from './api/stock.ts';
 
 // Cross-origin isolation unlocks multi-threaded WebAssembly (faster captions).
 // "credentialless" keeps Google Fonts and the Hugging Face model CDN loading.
@@ -21,7 +22,7 @@ const dropLocal = (): Plugin => ({
   closeBundle() { rmSync(new URL('./dist/local', import.meta.url), { recursive: true, force: true }); },
 });
 
-// Vercel runs api/login.ts and api/drive.ts; on this Mac the dev and preview servers answer both with the same code.
+// Vercel runs api/login.ts, api/drive.ts and api/stock.ts; on this Mac the dev and preview servers answer them with the same code.
 const localApi = (env: AdminEnv): Plugin => {
   const use = ({ middlewares }: { middlewares: Connect.Server }) => {
     middlewares.use('/api/login', async (req, res, next) => {
@@ -44,12 +45,18 @@ const localApi = (env: AdminEnv): Plugin => {
 
       } catch (e) { next(e); }
     });
+    middlewares.use('/api/stock', async (req, res, next) => {
+      try {
+        const r = await handleStock(new Request(`http://localhost/api/stock${req.url ?? ''}`, { headers: { cookie: req.headers.cookie ?? '' } }), env);
+        res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
+      } catch (e) { next(e); }
+    });
   };
   return { name: 'local-api', configureServer: use, configurePreviewServer: use };
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_']))],
+  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_', 'PIXABAY_', 'PEXELS_']))],
   worker: { format: 'es' },
   // Only the caption worker imports this, so Vite would find it at the first upload and reload the page, losing that video.
   optimizeDeps: { include: ['@huggingface/transformers'] },

@@ -10,12 +10,16 @@ async function ask(url: string, init: RequestInit, norm: (j: unknown) => StockIt
   } catch { return { ok: false, items: [] }; }
 }
 
-export async function GET(req: Request): Promise<Response> {
-  if (!(await signedIn(req, process.env))) return new Response(JSON.stringify({ error: 'Sign in first' }), { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+type Env = Record<string, string | undefined>;
+export const GET = (req: Request): Promise<Response> => handleStock(req, process.env);
+
+/** Vercel calls GET; the dev server (vite.config.ts) calls this with the settings from .env.local. */
+export async function handleStock(req: Request, env: Env): Promise<Response> {
+  if (!(await signedIn(req, env))) return new Response(JSON.stringify({ error: 'Sign in first' }), { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   const u = new URL(req.url);
   const p = parseStockQuery(u.searchParams.get('q'), u.searchParams.get('orientation'));
   if (!p) return new Response(JSON.stringify({ error: 'Bad query' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-  const pk = process.env.PEXELS_API_KEY, xk = process.env.PIXABAY_API_KEY;
+  const pk = env.PEXELS_API_KEY, xk = env.PIXABAY_API_KEY;
   const rs = await Promise.all([
     pk ? ask(`https://api.pexels.com/videos/search?${new URLSearchParams({ query: p.q, per_page: '20', ...(p.orientation && { orientation: p.orientation }) })}`, { headers: { Authorization: pk } }, normPexels) : null,
     xk ? ask(`https://pixabay.com/api/videos/?${new URLSearchParams({ key: xk, q: p.q, per_page: '20', safesearch: 'true' })}`, {}, normPixabay) : null,
