@@ -75,7 +75,7 @@ export default function Gallery({ aspect, picked, onPick, toast, library }: Prop
         return names.length > 2 && <MorphGroup className="cats" role="tablist" aria-label="Template categories" value={cat} onChange={(v) => { setCat(v); setOpen(null); }}
           options={names.map((n) => ({ id: n, label: <>{n} <span>{n === 'All' ? all.length : all.filter((t) => categoryOf(t) === n).length}</span></> }))} />;
       })()}
-      {library && <MorphGroup className="cats" style={{ marginTop: 8 }} role="tablist" aria-label="Show templates" value={show} onChange={(v) => setShow(v as Show)}
+      {library && all.some((t) => !t.look) && <MorphGroup className="cats" style={{ marginTop: 8 }} role="tablist" aria-label="Show templates" value={show} onChange={(v) => setShow(v as Show)}
         options={filters.map((f) => ({ id: f.id, label: <>{f.name} <span>{from.filter((t) => fits(t, f.id)).length}</span></> }))} />}
       {!groups.length && <p className="note">{show === 'all' ? 'No templates in this shape yet.' : 'Nothing here.'}</p>}
       {theme ? (

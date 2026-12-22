@@ -999,7 +999,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     case 'spotlight': case 'orbit': case 'halo': case 'headlines': case 'chart': case 'checklist': case 'glass': case 'takeover': case 'select': {
       const fr = cardBroll();
       late = drawSet(ctx, shot.layout, {
-        W, H, k, t, lt, dur, shot, pack, T: themeOf(pack), title: areaLockup, hasClip: !!fr, speaker: () => { speaker(win); },
+        W, H, k, t, lt, dur, shot, pack, T: themeOf(pack), title: areaLockup, hasClip: !!fr, speaker: () => { speaker(shot.layout === 'select' ? { ...win, zoom: win.zoom * 1.2, ax: X.wide ? 0.66 : 0.5 } : win); }, // closer, so his face can clear the card
         fill: (r, zoom = 1, him) => {
           if (!fr || him) { speaker({ ...r, rt: r.r, rb: r.r, rot: 0, zoom: zoom * (landscapeSrc ? 1.3 : 1), ax: 0.5, ay: 0.42 }); return; }
           ctx.save(); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.r); ctx.clip(); kb(r, fr, 0.5, zoom); ctx.restore();
