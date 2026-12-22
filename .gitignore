@@ -4,3 +4,7 @@ public/mp/
 .vercel/
 .DS_Store
 *.log
+.env
+.env*.local
+.agentix/
+public/local/

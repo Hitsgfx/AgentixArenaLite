@@ -4,20 +4,27 @@ import type { CaptionStyleId, Pack } from './packs';
 import type { CapGroup } from './style';
 import { capFont, caseText, placed, setText, resetTracking, hexA, lift, lum, type Hit, type TextProps, type WordLay, layWords } from './text';
 import { clamp01, outExpo } from './ease';
+import { wordWeight } from './keyword.ts';
+import { FILLER, drawMixed, mixFonts, mixLayout, type MixStyle } from './mixed';
 
-export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean }
+export interface CapGeo { capY: number; capSize: number; W: number; H: number; light?: boolean; /** Tallest block that fits here (Mixed only; the others are one or two lines). */ maxH?: number; /** Width the words wrap in, when the caption keeps to one side (16:9 beside a graphic). */ wrap?: number }
 
 const back = (t: number) => { t = clamp01(t); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
 
 function strongest(parts: string[]) {
-  let hi = -1, best = 0;
-  parts.forEach((p, i) => { const c = p.replace(/[^\p{L}\p{N}]/gu, ''); if (c.length > best && c.length > 3) { best = c.length; hi = i; } });
+  let hi = -1, best = 3;
+  parts.forEach((p, i) => { if (FILLER.test(p.replace(/[^\p{L}\p{N}]/gu, ''))) return; const s = wordWeight(p, { start: i === 0, end: i === parts.length - 1 }); if (s > best) { best = s; hi = i; } });
   return hi;
+}
+/** The words set in bold capitals: the strongest, and a second only when it says as much. A word said with "!" is the loudest, one with "?" counts more. Commands and addresses keep their own letters. */
+export function loud(parts: string[]): Set<number> {
+  const s = parts.map((p, i) => ({ i, c: p.replace(/[^\p{L}\p{N}]/gu, ''), v: wordWeight(p, { start: i === 0, end: i === parts.length - 1 }) + (/!\??["”’]?$/.test(p.trim()) ? 8 : /\?["”’]?$/.test(p.trim()) ? 4 : 0), as: /^\/|\w\.\w/.test(p.trim()) })).filter((x) => x.v > 3 && !x.as && !FILLER.test(x.c)).sort((a, b) => b.v - a.v);
+  return new Set(s.filter((x, k) => k === 0 || (k === 1 && x.v >= 7 && parts.length >= 4)).map((x) => x.i));
 }
 const activeIdx = (cap: CapGroup, t: number) => { let a = -1; cap.words.forEach((w, i) => { if (t >= w.s - 0.02) a = i; }); return a; };
 function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 
-export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId, cap: CapGroup, t: number, g: CapGeo, pack: Pack, ov: Partial<TextProps> = {}, hits?: Hit[]) {
+export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId, cap: CapGroup, t: number, g: CapGeo, pack: Pack, ov: Partial<TextProps> = {}, hits?: Hit[], neon = false) {
   const { W, H } = g;
   const u = W / 1080;
   const def = capFont(style, pack);
@@ -41,9 +48,10 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
   const fadeA = (i: number) => clamp01((t - cap.words[i].s + 0.04) / 0.14);
   const ax = (ov.x ?? 0.5) * W, ay = (ov.y ?? g.capY / H) * H;
   const font = (f: string, w: number, size: number, it = ital) => setText(ctx, { font: fam(f), weight: wgt(w), italic: it, tracking: trk }, size);
-  const words = (upper = false, lower = false) => cap.words.map((w) => {
+  const big = loud(cap.words.map((w) => w.w));
+  const words = (upper = false, lower = false) => cap.words.map((w, i) => {
     const s = w.w.trim();
-    return ov.textCase ? caseText(s, tcase) : upper ? s.toUpperCase() : lower ? s.toLowerCase() : s;
+    return ov.textCase ? caseText(s, tcase) : upper || big.has(i) ? s.toUpperCase() : lower ? s.toLowerCase() : s;
   });
   const lx = (lay: WordLay, li: number) => (align === 'left' ? 0 : align === 'right' ? -lay.lineW[li] : -lay.lineW[li] / 2);
   const flow = (lay: WordLay, size: number, y0: number, lh: number, each: (i: number, x: number, y: number) => void) => {
@@ -58,6 +66,8 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     const x = align === 'left' ? 0 : align === 'right' ? -w : -w / 2;
     return { x: x - pad, y: y0 - size * 0.62 - pad, w: w + pad * 2, h: (lay.lines.length - 1) * size * lh + size * 1.24 + pad * 2 };
   };
+  /** Thickens a word in its own colour, so capitals stand out without moving the words beside them. */
+  const bolder = (size: number, txt: string, x: number, y: number) => { ctx.lineWidth = size * 0.035; ctx.strokeStyle = ctx.fillStyle; ctx.strokeText(txt, x, y); };
   const strokeW = ov.stroke != null ? ov.stroke * u : null;
   const strokeC = strokeOr('rgba(0,0,0,0.85)');
 
@@ -74,7 +84,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
   switch (style) {
     case 'box': {
       font(pack.caption, pack.captionWeight, base);
-      const lay = layWords(ctx, words(), W * 0.8);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.8);
       const padX = 34 * u * k, padY = 22 * u * k, lh = 1.12;
       const bw = Math.max(...lay.lineW) + padX * 2;
       const bh = lay.lines.length * base * lh + padY * 2 - base * (lh - 1.05);
@@ -90,6 +100,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
           if (strokeW) { ctx.lineWidth = strokeW; ctx.strokeStyle = strokeC; ctx.strokeText(lay.words[i], x, y); }
           ctx.fillStyle = i === hi ? acc(pack.capHi) : fill(pack.capInk);
           ctx.fillText(lay.words[i], x, y);
+          if (!ov.textCase && big.has(i)) bolder(base, lay.words[i], x, y);
         });
       });
       break;
@@ -97,7 +108,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'pop': {
       const size = base * 1.12;
       font(def.font, 900, size, false);
-      const lay = layWords(ctx, words(true), W * 0.8, 1.45);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.8, 1.45);
       const y0 = -(lay.lines.length - 1) * size * 0.55;
       draw(boxOf(lay, size, y0, 1.1), () => flow(lay, size, y0, 1.1, (i, x, y) => {
         const a = fadeA(i); if (a <= 0) return;
@@ -118,7 +129,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'karaoke': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.56;
       draw(boxOf(lay, base, y0, 1.12), () => flow(lay, base, y0, 1.12, (i, x, y) => {
         const w = cap.words[i];
@@ -138,7 +149,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'marker': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.6;
       draw(boxOf(lay, base, y0, 1.2, 12 * u), () => {
         let pos: { x: number; y: number; w: number } | null = null;
@@ -217,7 +228,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'outline': {
       const size = base * 1.1;
       font(def.font, 900, size, false);
-      const lay = layWords(ctx, words(true), W * 0.84, 1.3);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.84, 1.3);
       const y0 = -(lay.lines.length - 1) * size * 0.55;
       draw(boxOf(lay, size, y0, 1.1), () => flow(lay, size, y0, 1.1, (i, x, y) => {
         ctx.lineWidth = strokeW ?? size * 0.05; ctx.strokeStyle = ov.strokeColor ?? fill('#FFFFFF');
@@ -230,7 +241,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'stack': {
       const size = base * 1.55;
       font('Anton', 400, size, false);
-      const lay = layWords(ctx, words(true), W * 0.8);
+      const lay = layWords(ctx, words(true), (g.wrap ?? W) * 0.8);
       const last = cap.words.length - 1;
       const y0 = -(lay.lines.length - 1) * size * 0.5;
       draw(boxOf(lay, size, y0, 1.0), () => flow(lay, size, y0, 1.0, (i, x, y) => {
@@ -247,7 +258,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     }
     case 'underline': {
       font(pack.caption, 800, base);
-      const lay = layWords(ctx, words(), W * 0.82);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.82);
       const y0 = -(lay.lines.length - 1) * base * 0.6;
       draw(boxOf(lay, base, y0, 1.2), () => flow(lay, base, y0, 1.2, (i, x, y) => {
         const a = fadeA(i); if (a <= 0) return;
@@ -271,13 +282,13 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
       const lay = layWords(ctx, words(false, true), W * 0.7);
       draw(boxOf(lay, size, base * 0.6, 1.25), () => {
         if (!ov.shadow && !light) { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.shadowOffsetY = 2 * u; }
-        flow(lay, size, base * 0.6, 1.25, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a * 0.95; ctx.fillStyle = fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); });
+        flow(lay, size, base * 0.6, 1.25, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a * 0.95; ctx.fillStyle = fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); if (!ov.textCase && big.has(i)) bolder(size, lay.words[i], x, y); });
       });
       break;
     }
     case 'frosted': {
       font(def.font, 700, base, false);
-      const lay = layWords(ctx, words(), W * 0.8);
+      const lay = layWords(ctx, words(), (g.wrap ?? W) * 0.8);
       const padX = 36 * u * k, padY = 24 * u * k;
       const bw = Math.max(...lay.lineW) + padX * 2;
       const bh = lay.lines.length * base * 1.15 + padY * 2;
@@ -297,14 +308,26 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
           ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5 * u;
           rrect(ctx, bx, by, bw, bh, 22 * u); ctx.stroke();
         }
-        flow(lay, base, by + padY + base * 0.55, 1.15, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); });
+        flow(lay, base, by + padY + base * 0.55, 1.15, (i, x, y) => { const a = fadeA(i); if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#FFFFFF'); ctx.fillText(lay.words[i], x, y); if (!ov.textCase && big.has(i)) bolder(base, lay.words[i], x, y); });
       });
+      break;
+    }
+    case 'mixed': {
+      const f = mixFonts(pack), hi = ov.accent ?? pack.accent;
+      const st: MixStyle = {
+        key: { font: ov.font ?? f.key.font, weight: ov.weight ?? f.key.weight, italic: ov.italic, upper: ov.textCase ? ov.textCase === 'upper' : f.key.upper }, small: f.small,
+        keyColor: accT(hi), smallColor: fill('#FFFFFF'), glow: neon ? hi : undefined, shadow: light ? undefined : 'rgba(0,0,0,0.6)',
+      };
+      const fitW = W * (W > H ? 0.42 : 0.84), say = cap.words.map((w) => w.w);
+      let lay = mixLayout(ctx, say, st, fitW, base * 2.1, base * 0.95);
+      if (g.maxH && lay.h > g.maxH) { const z = g.maxH / lay.h; lay = mixLayout(ctx, say, st, fitW, base * 2.1 * z, base * 0.95 * z); }
+      draw({ x: -lay.w / 2, y: -lay.h / 2, w: lay.w, h: lay.h }, () => drawMixed(ctx, lay, cap.words, t, st, u, clamp01((cap.outE - t) / 0.12)));
       break;
     }
     case 'serif': {
       const size = base * 1.15;
       font('Instrument Serif', 400, size, true);
-      const lay = layWords(ctx, words(false, true), W * 0.8);
+      const lay = layWords(ctx, words(false, true), (g.wrap ?? W) * 0.8);
       const hi = strongest(lay.words);
       const y0 = -(lay.lines.length - 1) * size * 0.5;
       draw(boxOf(lay, size, y0, 1.05), () => {

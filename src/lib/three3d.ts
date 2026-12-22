@@ -1,7 +1,7 @@
 // Real 3D in the browser with Three.js: the shot's Lucide icon turned into a lit 3D tube object.
 // Pure function of time (no clock), so preview and export render the same frame.
-import { ICONS } from './icons';
-import { clamp01, springAt } from './ease';
+import { ICONS } from './icons.ts';
+import { clamp01, springAt } from './ease.ts';
 
 type T3 = typeof import('three');
 let THREE: T3 | null = null;

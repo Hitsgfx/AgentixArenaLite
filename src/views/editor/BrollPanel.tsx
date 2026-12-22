@@ -2,16 +2,20 @@ import { useRef, useState } from 'react';
 import type { Edit, ShotEdit } from '../../lib/style';
 import type { BrollAsset } from '../../lib/broll';
 import Icon from '../../components/Icon';
+import BrollBrowser, { type FieldRow } from './BrollBrowser';
+import type { LibRowLike } from '../../lib/libuse';
 
 interface Props {
   edit: Edit; edits: Record<string, ShotEdit>; brolls: BrollAsset[]; busy: string;
   onAdd: (files: File[]) => void; onRemove: (id: string) => void; onEdit: (key: string, patch: ShotEdit | null) => void;
   onAuto: () => void; onSeek: (t: number) => void;
+  /** Drive B-roll: Add automatically and Browse → Use (at the playhead). */
+  stage: string; exporting: boolean; onAutoDrive: (rows: FieldRow[]) => void; onUseDrive: (row: LibRowLike, blob: Blob) => void;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 
-export default function BrollPanel({ edit, edits, brolls, busy, onAdd, onRemove, onEdit, onAuto, onSeek }: Props) {
+export default function BrollPanel({ edit, edits, brolls, busy, onAdd, onRemove, onEdit, onAuto, onSeek, stage, exporting, onAutoDrive, onUseDrive }: Props) {
   const inp = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState('');
   const spots = edit.shots.filter((s) => s.hint?.pick || s.layout === 'broll');
@@ -38,6 +42,7 @@ export default function BrollPanel({ edit, edits, brolls, busy, onAdd, onRemove,
           ))}
         </div>
       ) : <div className="hint">Drop in phone clips, screen recordings or AI shots. They stay on this computer.</div>}
+      <BrollBrowser stage={stage} exporting={exporting} onAuto={onAutoDrive} onUseAsset={onUseDrive} />
 
       <div className="card-h" style={{ margin: '16px 0 8px' }}>
         <div className="card-t">B-roll spots <span className="card-n">· {spots.length}</span></div>

@@ -3,9 +3,9 @@
 // an accent rule draws under them, and the whole block leaves with the house fade + blur.
 import type { MG } from './style';
 import type { LockupFonts } from './looks';
-import { setText, resetTracking } from './text';
-import { clamp01, outExpo } from './ease';
-import { fadeBlurWords } from './mg';
+import { setText, resetTracking } from './text.ts';
+import { clamp01, outExpo } from './ease.ts';
+import { fadeBlurWords } from './mg.ts';
 
 export interface LockupText { small: string; big: string; order?: 'small-big' | 'big-small' }
 export interface LockupPaint { ink: string; accent: string; smallColor: string; underline?: boolean }

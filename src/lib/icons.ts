@@ -1,3 +1,4 @@
+import { drawDrawn, hasDrawn, type Slots } from './drawn.ts';
 // Icons: the Lucide set (ISC licence), converted to path strings so the same icon renders
 // in the UI (SVG) and on the video canvas (Path2D) with a stroke draw-on animation.
 import {
@@ -9,7 +10,7 @@ import {
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
   CaseSensitive, CaseUpper, CaseLower, Italic, Layers, Move, ImagePlus, Shuffle, ListVideo, Blend, Box, ALargeSmall, LetterText, PanelsTopLeft,
   Music, Pause, Play, AudioLines, Check, Trophy, Gamepad2, Car, Bitcoin, Newspaper, Landmark, FlaskConical, Mountain, Aperture, Laugh, PawPrint,
-  Scissors, Baby, Sparkles, Leaf, ListChecks, Scale, Gem, Moon, Handshake,
+  Bot, Droplet, Sun, Truck, Scissors, Baby, Sparkles, Leaf, ListChecks, Scale, Gem, Moon, Handshake,
 } from 'lucide';
 
 type Node = [string, Record<string, string | number>][];
@@ -55,11 +56,16 @@ const SRC: Record<string, unknown> = {
   shuffle: Shuffle, shots: ListVideo, blend: Blend, box: Box, size: ALargeSmall, letter: LetterText, panels: PanelsTopLeft,
   music: Music, pause: Pause, playTri: Play, wave: AudioLines, checkMark: Check, trophy: Trophy, gamepad: Gamepad2, car: Car, bitcoin: Bitcoin,
   newspaper: Newspaper, landmark: Landmark, flask: FlaskConical, mountain: Mountain, aperture: Aperture, laugh: Laugh, paw: PawPrint,
-  scissors: Scissors, baby: Baby, sparkles: Sparkles, leaf: Leaf, listChecks: ListChecks, scale: Scale, gem: Gem, moon: Moon, handshake: Handshake,
+  bot: Bot, droplet: Droplet, sun: Sun, truck: Truck, scissors: Scissors, baby: Baby, sparkles: Sparkles, leaf: Leaf, listChecks: ListChecks, scale: Scale, gem: Gem, moon: Moon, handshake: Handshake,
 };
 export const ICONS: Record<string, string> = Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, toPath(v as Node)]));
 
 const KEYMAP: [RegExp, string][] = [
+  [/^(robots?|robotic|automation|automated|automatically|machines?|bots?)$/, 'bot'],
+  [/^(plants?|crops?|farms?|farming|farmers?|greens|lettuce|harvests?|gardens?|trees?|nature|organic|vegetables?|fruits?|strawberries|mushrooms|grass|leaves)$/, 'leaf'],
+  [/^(water|rain|drink|hydrated?|liquid|oceans?)$/, 'droplet'],
+  [/^(light|sun|sunlight|sunny|morning|weather|heat)$/, 'sun'],
+  [/^(delivery|deliver|delivered|shipping|truck|trucks|transport|logistics)$/, 'truck'],
   [/^(money|dollars?|rupees?|price|prices|cost|costs|revenue|profit|profits|income|paid|cash|salary|earn|earning|budget)$/, 'dollar'],
   [/^(grow|growth|growing|increase|increased|scale|scaling|double|doubled|boost|gain|gains)$/, 'up'],
   [/^(drop|dropped|decrease|lose|losing|loss|fall|fell|crash|decline)$/, 'down'],
@@ -79,7 +85,7 @@ const KEYMAP: [RegExp, string][] = [
   [/^(data|results|numbers|chart|stats|statistics|percent|analytics|metrics)$/, 'chart'],
   [/^(video|videos|watch|youtube|reel|reels|content|film|shorts)$/, 'play'],
   [/^(phone|app|apps|mobile|iphone|android)$/, 'phone'],
-  [/^(ai|chip|chips|computer|gpu|nvidia|model|models|software|tech|technology|robot|robots|openai|claude|gemini|gpt)$/, 'cpu'],
+  [/^(ai|chip|chips|computer|gpu|nvidia|model|models|software|tech|technology|openai|claude|gemini|gpt)$/, 'cpu'],
   [/^(code|coding|developer|developers|program|programming|api|build|built)$/, 'code'],
   [/^(business|company|companies|work|job|jobs|office|career|startup|brand|agency)$/, 'briefcase'],
   [/^(fire|hot|viral|passion|crazy|insane|burn)$/, 'flame'],
@@ -119,9 +125,45 @@ const path = (name: string) => {
   return p;
 };
 
-/** Draw an icon with a stroke draw-on animation (progress 0..1). */
-export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2) {
+// Draw-in: each stroke of the icon is measured and drawn on in turn, so short and long strokes finish together.
+const NODES = SRC as Record<string, Node>;
+let probe: SVGPathElement | undefined;
+const lengthOf = (d: string) => {
+  if (typeof document === 'undefined') return 90;
+  probe ??= document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  probe.setAttribute('d', d);
+  return probe.getTotalLength() || 90;
+};
+const pieceCache = new Map<string, { p: Path2D; len: number }[]>();
+const pieces = (name: string) => {
+  let a = pieceCache.get(name);
+  if (!a) {
+    a = (NODES[name] ?? NODES.star).map((e) => toPath([e])).filter(Boolean).map((d) => ({ p: new Path2D(d), len: lengthOf(d) + 1 }));
+    pieceCache.set(name, a);
+  }
+  return a;
+};
+/** Progress of stroke i of n: strokes start one after another across the first 40% of the animation. */
+export const pieceProgress = (p: number, i: number, n: number) => {
+  if (p >= 1) return 1;
+  const start = n > 1 ? (0.4 * i) / (n - 1) : 0;
+  return Math.max(0, Math.min(1, (p - start) / (n > 1 ? 0.6 : 1)));
+};
+
+// Our own drawn objects (obj:name:fallback line icon): drawn straight onto the canvas in the look's colours, so nothing loads.
+export const OBJECTS_ON = true;
+export const isObject = (name?: string) => OBJECTS_ON && !!name?.startsWith('obj:') && hasDrawn(name.split(':')[1]);
+
+/** Draw an icon with a stroke draw-on animation (progress 0..1). An object pops in instead, in the look's colours; without them it draws as its line icon. */
+export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string, progress = 1, weight = 2, look?: Slots) {
   if (progress <= 0) return;
+  if (name.startsWith('obj:')) {
+    const [, file, fb] = name.split(':');
+    if (!look || !isObject(name)) return drawIcon(ctx, fb || 'star', x, y, size, color, progress, weight);
+    const p = Math.min(1, progress), z = size * (0.86 + 0.14 * p) * 1.18;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, p * 1.6); drawDrawn(ctx, file, x + size / 2 - z / 2, y + size / 2 - z / 2, z, look); ctx.restore();
+    return;
+  }
   const s = size / 24;
   ctx.save();
   ctx.translate(x, y);
@@ -130,7 +172,11 @@ export function drawIcon(ctx: CanvasRenderingContext2D, name: string, x: number,
   ctx.lineWidth = weight;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (progress < 1) { ctx.setLineDash([90, 90]); ctx.lineDashOffset = 90 * (1 - progress); }
-  ctx.stroke(path(name));
+  if (progress >= 1) ctx.stroke(path(name));
+  else pieces(name).forEach(({ p, len }, i, all) => {
+    const q = pieceProgress(progress, i, all.length);
+    if (q <= 0) return;
+    ctx.setLineDash(q < 1 ? [len, len] : []); ctx.lineDashOffset = len * (1 - q); ctx.stroke(p);
+  });
   ctx.restore();
 }

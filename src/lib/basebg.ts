@@ -1,8 +1,8 @@
 // Look → Background: the last layer under the design (preset colour, any colour, a gradient or a photo).
 // Changing it recolours the preset so headlines, small type and accents still read on the new layer.
 import type { Pack, PackBase } from './packs';
-import { BG_GRADIENTS } from './packs';
-import { lum } from './text';
+import { BG_GRADIENTS } from './packs.ts';
+import { lum } from './text.ts';
 
 export type BaseBg =
   | { base: 'preset' }
@@ -70,4 +70,15 @@ export function withBase(p: Pack, b: BaseBg | undefined, photo: BasePhoto | null
   const muted = reach(mix(ink, bg, 0.42), bg, ink, 3);
   const accent = reach(p.accent, bg, dark ? '#FFFFFF' : '#111111', 3);
   return { ...p, bg, bg2: mix(bg, ink, 0.07), ink, muted, accent, base };
+}
+
+/** A template's own three colours in place of the preset's; everything else is worked out from them so it still reads. */
+export interface Palette { bg: string; ink: string; accent: string }
+export function withPalette(p: Pack, c: Palette | undefined): Pack {
+  if (!c || !ok(c.bg) || !ok(c.ink) || !ok(c.accent)) return p;
+  const bg = c.bg.toUpperCase(), dark = lum(bg) < 0.22;
+  const ink = [c.ink.toUpperCase(), dark ? '#F5F2EC' : '#151515'].find((x) => contrast(x, bg) >= 4.5) ?? (dark ? '#FFFFFF' : '#111111');
+  const accent = reach(c.accent.toUpperCase(), bg, dark ? '#FFFFFF' : '#111111', 2.6);
+  const [r, g, b] = rgb(bg);
+  return { ...p, bg, bg2: mix(bg, ink, 0.07), ink, accent, muted: reach(mix(ink, bg, 0.42), bg, ink, 3), capBox: `rgba(${r},${g},${b},0.9)`, capInk: ink, capHi: accent };
 }

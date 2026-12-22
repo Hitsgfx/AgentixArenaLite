@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from '../../components/Icon';
 import {
   MUSIC_CATS, TRACKS, SFX, autoTrack, renderLoop, renderSfx, playPreview, stopPreview, trackById,
@@ -14,12 +14,21 @@ interface Props {
   upload: { name: string } | null;
   onUpload: (f: File) => void;
   onClearUpload: () => void;
+  /** Effects placed from the library, each at its own time. */
+  userSfx: { name: string; t: number }[];
+  onRemoveUserSfx: (i: number) => void;
   status: string;
+  /** The Music / SFX library (MusicPanel), shown first. */
+  library?: ReactNode;
+  /** Names of the hand music items on the timeline (they play while the auto music is off). */
+  timelineMusic?: string[];
+  /** 3.4: names of the Music "+" beds on live timeline tracks: they keep playing if the auto music is turned back on. */
+  timelineBeds?: string[];
 }
 
 type Cat = MusicCat | 'auto' | 'upload';
 
-export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, status }: Props) {
+export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status, library, timelineMusic = [], timelineBeds = [] }: Props) {
   const auto = autoTrack(group);
   const on = s.music !== 'off';
   const initial: Cat = s.music === 'upload' ? 'upload' : s.music === 'auto' || s.music === 'off' ? 'auto' : trackById(s.music).cat;
@@ -50,6 +59,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
 
   return (
     <>
+      {library}
       <div className="card">
         <div className="card-h">
           <div className="card-t row"><Icon name="music" size={16} /> Music</div>
@@ -57,6 +67,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
         </div>
         {on ? (
           <>
+            {timelineBeds.length > 0 && <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>Also playing on the timeline: {timelineBeds.join(', ')}</div>}
             <div className="seg small wrap">
               <button className={cat === 'auto' ? 'on' : ''} onClick={() => { setCat('auto'); set({ music: 'auto' }); }} title={`Picked for the ${groupName} style`}>Auto</button>
               {MUSIC_CATS.map((c) => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.name}</button>)}
@@ -94,7 +105,7 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
             </div>
           </>
         ) : (
-          <div className="hint">Off. Turn on for a soft music bed under your voice.</div>
+          <div className="hint">{timelineMusic.length ? `Off. On the timeline instead: ${timelineMusic.join(', ')}.` : 'Off. Turn on for a soft music bed under your voice.'}</div>
         )}
       </div>
 
@@ -114,6 +125,17 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
             </div>
           ))}
         </div>
+        {userSfx.length > 0 && (
+          <div className="trks" style={{ marginTop: 12 }}>
+            {userSfx.map((u, i) => (
+              <div key={i + ':' + u.name} className="trk on">
+                <span className="trk-p static"><Icon name="wave" size={13} /></span>
+                <div className="trk-b"><b>{u.name}</b><span>From the library · at {Math.floor(u.t / 60)}:{String(Math.floor(u.t % 60)).padStart(2, '0')}</span></div>
+                <button className="trk-x" onClick={() => onRemoveUserSfx(i)} aria-label={`Remove ${u.name}`}><Icon name="trash" size={14} /></button>
+              </div>
+            ))}
+          </div>
+        )}
         <label className="slider" style={{ marginTop: 12 }}>Effects level<input type="range" min={0.1} max={1} step={0.05} value={s.sfxVol} onChange={(e) => set({ sfxVol: +e.target.value })} /></label>
         <div className="hint">Pick one or two. They land on layout changes and titles, never more than one of a kind every 2 s.</div>
       </div>

@@ -1,13 +1,14 @@
 {
   "name": "agentix-arena-lite",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.23.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/copy-mp.mjs && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test": "node --test tests/"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

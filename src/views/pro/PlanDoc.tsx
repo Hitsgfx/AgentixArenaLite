@@ -12,7 +12,7 @@ export default function PlanDoc({ toast, onLite }: { toast: (m: string) => void;
   const [thumb, setThumb] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { listProjects().then(setProjects).catch(() => setProjects([])); }, []);
+  useEffect(() => { listProjects().then((l) => setProjects(l.filter((m) => m.trashedAt == null))).catch(() => setProjects([])); }, []);
 
   const open = async (m: ProjectMeta) => {
     setBusy(true);
@@ -21,7 +21,7 @@ export default function PlanDoc({ toast, onLite }: { toast: (m: string) => void;
       const saved = await loadPlan(m.id);
       if (saved) { setPlan(saved); return; }
       const p = await loadProject(m.id);
-      if (!p || !p.words?.length) { toast('This project has no transcript yet. Open it in Lite first so captions are made.'); return; }
+      if (!p || !p.words?.length) { toast('This project has no transcript yet. Open it in the Editor first so captions are made.'); return; }
       const fresh = buildPlan(p.id, p.name, p.words);
       await savePlan(fresh);
       setPlan(fresh);
@@ -76,7 +76,7 @@ export default function PlanDoc({ toast, onLite }: { toast: (m: string) => void;
         <h1 className="h1">Plan every beat <span className="hl">before anything renders.</span></h1>
         <p className="lede">Pick a project. Arena splits its transcript into beats and suggests three scene designs for each one. You choose a design and a text layer per beat, then approve.</p>
         {projects === null ? <p className="note">Loading projects…</p> : projects.length === 0 ? (
-          <div className="card"><p className="note" style={{ marginTop: 0 }}>No projects yet. Upload a video in Lite first: its transcript feeds the plan.</p><button className="btn btn-o" onClick={onLite}><Icon name="film" size={16} /> Go to Lite upload</button></div>
+          <div className="card"><p className="note" style={{ marginTop: 0 }}>No projects yet. Upload a video in Projects first: its transcript feeds the plan.</p><button className="btn btn-o" onClick={onLite}><Icon name="film" size={16} /> Go to Projects</button></div>
         ) : (
           <div className="pick-proj">
             {projects.map((m) => (

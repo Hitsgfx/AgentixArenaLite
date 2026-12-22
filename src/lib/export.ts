@@ -12,16 +12,19 @@ import { loadSegmenter, resetMaskHistory } from './segment';
 import { load3D } from './three3d';
 import { brollExporter, type BrollAsset } from './broll';
 import { fontStr, loadFonts, type TextOverrides } from './text';
-import { mixDown } from './sound';
+import { mixDown, decodeMusic, soundOf, type SoundSettings } from './sound';
+import type { Timeline, Item } from './tracks';
+import { drawOverlays, timelineBed, frameLookup, itemBlob } from './overlay';
+import { showsBroll } from './layouts';
 
 const FPS = 30;
 
-/** Cut the original audio to the edit's kept segments, short fades at each join, loudness-ish normalize. */
-export function buildAudio(src: AudioBuffer, edit: Edit): AudioBuffer {
+/** Cut the original audio to the edit's kept segments, short fades at each join, (filter), loudness-ish normalize. */
+export function buildAudio(src: AudioBuffer, edit: Edit, filter?: (b: AudioBuffer) => AudioBuffer): AudioBuffer {
   const sr = src.sampleRate;
   const len = Math.max(1, Math.ceil(edit.duration * sr));
   const ch = src.numberOfChannels;
-  const out = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: sr });
+  let out = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: sr });
   const fade = Math.floor(sr * 0.008);
   for (let c = 0; c < ch; c++) {
     const s = src.getChannelData(c);
@@ -38,13 +41,14 @@ export function buildAudio(src: AudioBuffer, edit: Edit): AudioBuffer {
       }
     }
   }
+  if (filter) out = filter(out);
   // normalize: RMS target ~ -16 dBFS, peak ceiling -1 dBFS
   let sum = 0, peak = 0;
   const d0 = out.getChannelData(0);
   for (let i = 0; i < d0.length; i++) { sum += d0[i] * d0[i]; peak = Math.max(peak, Math.abs(d0[i])); }
   const rms = Math.sqrt(sum / d0.length) || 1e-6;
   const gain = Math.min(Math.pow(10, -16 / 20) / rms, 0.89 / (peak || 1), 6);
-  for (let c = 0; c < ch; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= gain; }
+  for (let c = 0; c < out.numberOfChannels; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= gain; }
   return out;
 }
 
@@ -53,8 +57,43 @@ export interface ExportOpts {
   audio: AudioBuffer | null; onProgress: (p: number) => void; signal?: AbortSignal;
   /** Music + effects bed at the voice's sample rate (mixed under the normalized voice). */
   bed?: AudioBuffer | null;
-  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
+  look: Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer' | 'fx' | 'fxText' | 'pics'>;
   brolls?: BrollAsset[];
+  /** Saved timeline: its hand-made B-roll / media draw under the captions (renderFrame's under hook), its text after, and its audio items join the bed. */
+  timeline?: Timeline;
+  /** Runs before anything else (e.g. fetch clips into a cache). */
+  prepare?: (signal?: AbortSignal) => Promise<void>;
+  /** Always runs at the end, also on cancel or error. */
+  cleanup?: () => void;
+  /** Runs on the cut voice before buildAudio's normalise step. */
+  audioFilter?: (b: AudioBuffer) => AudioBuffer;
+  /** Project sound settings: the levels timeline music/sfx items mix at (unset = SOUND_DEFAULT). */
+  sound?: Partial<SoundSettings>;
+  /**
+   * Frames for timeline items bx can't decode (drive assets), awaited every frame and merged into drawOverlays' lookup.
+   * Key each frame `${asset.id}@${localT(item, t, start)}` with start from itemsAt(timeline, t), as bx.items does.
+   */
+  overlayFrames?: (frameIdx: number, t: number) => Promise<Map<string, FrameSrc>>;
+  /** Audio file for a non-local timeline audio item (drive music / sfx); null = leave it out. */
+  audioBlob?: (item: Item) => Promise<Blob | null>;
+}
+
+/** Decoded audio for a timeline audio item (itemBlob: its own Blob, a project B-roll file, else o.audioBlob). */
+async function itemAudio(o: ExportOpts, it: Item, sr: number): Promise<AudioBuffer | null> {
+  try {
+    const blob = await itemBlob(it, o.brolls, o.audioBlob);
+    return blob ? await decodeMusic(blob, sr) : null;
+  } catch { return null; }
+}
+
+/** a + b sample by sample (stereo, the longer length). */
+export function sumBeds(a: AudioBuffer, b: AudioBuffer): AudioBuffer {
+  const out = new AudioBuffer({ length: Math.max(a.length, b.length), numberOfChannels: 2, sampleRate: a.sampleRate });
+  for (const x of [a, b]) for (let c = 0; c < 2; c++) {
+    const s = x.getChannelData(Math.min(c, x.numberOfChannels - 1)), d = out.getChannelData(c);
+    for (let i = 0; i < s.length; i++) d[i] += s[i];
+  }
+  return out;
 }
 
 /** Every font the text overrides ask for, so export never draws with a fallback face. */
@@ -65,6 +104,15 @@ export function textFonts(t?: TextOverrides) {
 }
 
 export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
+  try {
+    await o.prepare?.(o.signal);
+    return await run(o);
+  } finally {
+    o.cleanup?.();
+  }
+}
+
+async function run(o: ExportOpts): Promise<{ blob: Blob; codec: string }> {
   const input = new Input({ source: new BlobSource(o.file), formats: ALL_FORMATS });
   const vt = await input.getPrimaryVideoTrack();
   if (!vt) throw new Error('No video track');
@@ -76,9 +124,10 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   const keyer = o.look.key ? new Keyer(2560) : null;
   const needsCut = !o.look.key && o.look.cutout && usesCutout(o.edit);
   if (needsCut) { await loadSegmenter(); resetMaskHistory(); }
-  if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'card' && s.card === 'object3d')) await load3D();
+  if (o.look.motion === 'great' || o.edit.shots.some((s) => s.layout === 'poster' || (s.layout === 'card' && s.card === 'object3d'))) await load3D();
   await loadFonts(textFonts(o.look.text));
-  const bx = o.brolls?.length && o.edit.shots.some((s) => s.layout === 'broll') ? await brollExporter(o.brolls, o.edit, FPS) : null;
+  const tlMedia = !!o.timeline?.tracks.some((tr) => (tr.kind === 'broll' || tr.kind === 'media') && tr.items.some((it) => it.props.auto !== true && it.asset?.kind === 'local'));
+  const bx = o.brolls?.length && (o.edit.shots.some(showsBroll) || tlMedia) ? await brollExporter(o.brolls, o.edit, FPS, o.timeline) : null;
   const canvas = document.createElement('canvas');
   canvas.width = o.W; canvas.height = o.H;
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -88,8 +137,12 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const vsrc = new CanvasSource(canvas, { codec: vcodec, quality: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: FPS });
+  const tsr = o.audio?.sampleRate ?? o.bed?.sampleRate ?? 48000;
+  // M1: no voice and no bed is a silent graphics render; it stays silent
+  const tlBed = o.timeline && (o.audio || o.bed) ? await timelineBed(o.edit, o.timeline, soundOf(o.sound), { sr: tsr, decode: (it) => itemAudio(o, it, tsr), signal: o.signal }) : null;
+  const bed = tlBed ? (o.bed ? sumBeds(o.bed, tlBed) : tlBed) : o.bed;
   let asrc: AudioBufferSource | null = null;
-  if (o.audio || o.bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }
+  if (o.audio || bed) { asrc = new AudioBufferSource({ codec: acodec, quality: QUALITY_HIGH }); output.addAudioTrack(asrc); }
   await output.start();
 
   const n = Math.max(1, Math.round(o.edit.duration * FPS));
@@ -102,11 +155,17 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
     const t = i / FPS;
     let si = o.edit.shots.findIndex((s) => t >= s.outS && t < s.outE);
     if (si < 0) si = o.edit.shots.length - 1;
-    const bfr: FrameSrc | null = bx && o.edit.shots[si].layout === 'broll' ? await bx.frame(si, i) : null;
-    const opts = { ...o.look, keyer, face: o.face, captions: o.captions, frameIdx: i, srcT: outToSrc(o.edit.segs, t), broll: () => bfr };
+    const bfr: FrameSrc | null = bx && showsBroll(o.edit.shots[si]) ? await bx.frame(si, i) : null;
+    // I1: the timeline's B-roll / media go in through renderFrame's under hook (frames awaited first; the hook is sync),
+    // at the frame's own t even inside motion-blur sub-frames, since the frame lookup is keyed on it. Text draws after.
+    const tl = o.timeline;
+    const oc = tl ? { frame: frameLookup(bx ? await bx.items(i) : null, o.overlayFrames ? await o.overlayFrames(i, t) : null), pack: o.pack, text: o.look.text, capStyle: o.look.capStyle } : null;
+    const under = tl && oc ? { under: (c: CanvasRenderingContext2D) => drawOverlays(c, o.W, o.H, tl, t, oc, ['broll', 'media']) } : {};
+    const opts = { ...o.look, keyer, face: o.face, captions: o.captions, frameIdx: i, srcT: outToSrc(o.edit.segs, t), broll: () => bfr, ...under };
     // Great: true motion blur, 6 sub-frames across a 180° shutter (same decoded video frame, graphics move).
     if (o.look.motion === 'great') motionBlurred(ctx, o.W, o.H, t, FPS, (c, tj) => renderFrame(c, o.W, o.H, src, o.edit, o.pack, { ...opts, t: tj }), 6, 0.5, cuts);
     else renderFrame(ctx, o.W, o.H, src, o.edit, o.pack, { ...opts, t });
+    if (tl && oc) drawOverlays(ctx, o.W, o.H, tl, t, oc, ['text']);
     await vsrc.add(i / FPS, 1 / FPS);
     i++;
     if (i % 5 === 0) o.onProgress(i / n * (asrc ? 0.97 : 1));
@@ -114,9 +173,9 @@ export async function exportMp4(o: ExportOpts): Promise<{ blob: Blob; codec: str
   }
   vsrc.close();
   if (asrc) {
-    const voice = o.audio ? buildAudio(o.audio, o.edit) : null;
-    const sr = voice?.sampleRate ?? o.bed!.sampleRate;
-    const mixed = o.bed ? mixDown(voice, o.bed, sr, Math.max(1, Math.round(o.edit.duration * sr))) : voice!;
+    const voice = o.audio ? buildAudio(o.audio, o.edit, o.audioFilter) : null;
+    const sr = voice?.sampleRate ?? bed!.sampleRate;
+    const mixed = mixDown(voice, bed ?? null, sr, Math.max(1, Math.round(o.edit.duration * sr)));
     await asrc.add(mixed);
     asrc.close();
   }

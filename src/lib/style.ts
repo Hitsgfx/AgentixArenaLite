@@ -1,9 +1,11 @@
 // Style engine: transcript words -> pause cuts -> beats -> shots + motion graphics + caption groups.
 // Every shot has a stable key (its first word) so the Shots panel can override it.
 import type { LayoutKind, Pack } from './packs';
-import { iconForText } from './icons';
-import { groupById, type HookStyle } from './looks';
-import { lockupFromWords } from './kinetic';
+import { iconForText } from './icons.ts';
+import { groupById, type HookStyle } from './looks.ts';
+import { lockupFromWords } from './kinetic.ts';
+import { STUDY_LAYOUTS } from './layouts.ts';
+import { joinSlash, labelNumber, wordWeight } from './keyword.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -28,11 +30,25 @@ export interface Shot {
   key: string; outS: number; outE: number; layout: LayoutKind; auto: LayoutKind; zoom: number;
   mg?: MG; card?: CardKind; behind?: string; broll?: BrollRef; hint?: { query: string; prompt: string; pick?: boolean };
   text: string; kw: string;
+  /** Set only by a scene plan (director.ts), its times on the edit's clock: the scene is drawn in place of the layout. */
+  scene?: import('./director').Scene;
+  /** Smart AI edit: this scene's graphic shares the frame with the speaker, in this layout of the look (render.ts panelGeo). */
+  panel?: LayoutKind;
+  /** Smart AI edit, 16:9: the speaker is on the left and the graphic on the right. */
+  mirror?: true;
 }
-export interface CapGroup { outS: number; outE: number; words: Word[] }
+export interface CapGroup { outS: number; outE: number; words: Word[];
+  /** Every one of its words is already on screen in the scene's graphic: not drawn, but kept for subtitle files. */
+  shown?: true }
 
-export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null }
-export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle }
+/** mg: null = no automatic MG on this shot (its text was detached to a timeline item). */
+export interface ShotEdit { layout?: LayoutKind; text?: string; card?: CardKind; broll?: BrollRef | null; mg?: null }
+/**
+ * segs: the timeline's Main Video cuts, used in place of cutPauses.
+ * layouts: replaces the group's layout mix (same weights format; {} or all zeros = unset, R22); stat, list and CTA beats keep their own layouts.
+ * noZoom: every shot zoom 1 (no punch-in). Both unset = the group's own output, unchanged.
+ */
+export interface EditOpts { edits?: Record<string, ShotEdit>; cutout?: boolean; hook?: HookStyle; segs?: Seg[]; layouts?: Partial<Record<LayoutKind, number>>; noZoom?: boolean }
 
 export interface Edit {
   duration: number;
@@ -41,6 +57,8 @@ export interface Edit {
   shots: Shot[];
   caps: CapGroup[];
   hookEnd: number;
+  /** Set only by EditOpts.noZoom: the renderer drops its slow push too (R23). */
+  noZoom?: true;
 }
 
 /** True when a shot needs the speaker cut out (text behind, frame break, sticker). */
@@ -101,17 +119,16 @@ const STOP = new Set('a an the and or but so to of in on at for with from by is 
 
 export const clean = (w: string) => w.replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, '');
 
-export function keywordOf(ws: Word[]): string {
-  let best = '';
-  let score = -1;
+const ends = (w?: Word) => /[.?!]$/.test(w?.w.trim() ?? '');
+/** dangling: the words stop mid-phrase ("…a board of colorful sticky" | "notes"), so the last one is only half of something. */
+export function keywordOf(ws: Word[], dangling = false): string {
+  let best = '', score = -Infinity;
   ws.forEach((w, k) => {
     const c = clean(w.w);
-    if (!c || STOP.has(c.toLowerCase())) return;
-    let sc = c.length;
-    const sentenceStart = k === 0 || /[.?!]$/.test(ws[k - 1].w.trim());
-    if (/^[A-Z]/.test(c) && !sentenceStart) sc += 3;
-    if (/\d/.test(c)) sc += 6;
-    if (sc > score) { score = sc; best = c; }
+    if (!c || STOP.has(c.toLowerCase()) || labelNumber(ws[k - 1] && clean(ws[k - 1].w), w.w, k < 2 || ends(ws[k - 2]))) return;
+    const last = k === ws.length - 1;
+    const sc = wordWeight(c, { start: k === 0 || ends(ws[k - 1]), end: (last && !dangling) || /[.?!,;:]$/.test(w.w.trim()) }) - (last && dangling ? 3 : 0);
+    if (sc >= score) { score = sc; best = c; }
   });
   return best;
 }
@@ -128,6 +145,8 @@ function statOf(ws: Word[]): { value: string; label: string } | null {
     let v: string | null = null;
     if (NUM_RE.test(c) && c.replace(/\D/g, '').length > 0) v = c;
     else if (NUM_WORDS[c.toLowerCase()] && i + 1 < ws.length) v = NUM_WORDS[c.toLowerCase()];
+    const unit = /^(percent|million|billion|thousand|lakh|crore|x|times)$/i.test(clean(ws[i + 1]?.w ?? ''));
+    if (v && !unit && labelNumber(ws[i - 1] && clean(ws[i - 1].w), ws[i].w, i < 2 || ends(ws[i - 2]))) v = null;
     if (v) {
       const nx = clean(ws[i + 1]?.w ?? '').toLowerCase();
       if (nx === 'percent') v += '%';
@@ -164,8 +183,15 @@ function beats(words: Word[]): Word[][] {
   return merged;
 }
 
-function pickWeighted<T extends string>(r: () => number, weights: Partial<Record<T, number>>, avoid: Set<T>): T {
-  const entries = (Object.entries(weights) as [T, number][]).filter(([k, v]) => v > 0 && !avoid.has(k));
+/** True when a layout mix has at least one positive weight (R22: {} or all zeros means "no mix"). */
+export const hasWeights = (m?: Partial<Record<string, number>>) => !!m && Object.values(m).some((v) => (v ?? 0) > 0);
+
+/** R22: no positive weight -> the fallback (group) mix, else the first layout named, else 'full'. */
+export function pickWeighted<T extends string>(r: () => number, weights: Partial<Record<T, number>>, avoid: Set<T>, fallback?: Partial<Record<T, number>>): T {
+  const all = (Object.entries(weights) as [T, number][]).filter(([, v]) => v > 0);
+  if (!all.length) return fallback ? pickWeighted(r, fallback, avoid) : ((Object.keys(weights)[0] ?? 'full') as T);
+  const kept = all.filter(([k]) => !avoid.has(k));
+  const entries = kept.length ? kept : all; // a one-layout mix (a template) repeats instead of running out
   const total = entries.reduce((a, [, v]) => a + v, 0);
   let x = r() * total;
   for (const [k, v] of entries) { x -= v; if (x <= 0) return k; }
@@ -173,12 +199,25 @@ function pickWeighted<T extends string>(r: () => number, weights: Partial<Record
 }
 
 const sentence = (ws: Word[], max = 6) => ws.slice(0, max).map((w) => clean(w.w)).filter(Boolean).join(' ');
+/** The line a card or title quotes: one sentence, past a two-word opener like "Part 1." (a hook keeps every word: its captions are hidden). */
+const lineOf = (ws: Word[]) => {
+  const cut = ws.findIndex(ends);
+  const from = cut >= 0 && cut < 2 && ws.length - cut > 2 ? ws.slice(cut + 1) : ws;
+  const stop = from.findIndex(ends);
+  return stop < 0 ? from : from.slice(0, stop + 1);
+};
+const line = (ws: Word[], max = 6) => sentence(lineOf(ws), max);
+/** A call to action up to its first comma or "and": "Comment PROMPT", not "Comment PROMPT and I'll". */
+const ask = (ws: Word[]) => {
+  const l = lineOf(ws), stop = l.findIndex((w, i) => i > 0 && (/[,;:]$/.test(w.w.trim()) || /^(and|so|because)$/i.test(clean(l[i + 1]?.w ?? ''))));
+  return sentence(stop < 0 ? l : l.slice(0, stop + 1), 6);
+};
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
-const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
+export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that show a keyword/stat beside or above the speaker. */
-const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone']);
+const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
 /** Layouts that need the subject cut-out, and what they become without it. */
-const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
+export const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
 
 function cardFor(mg: MG | undefined, pack: Pack, r: () => number): CardKind {
   if (mg?.kind === 'stat') return r() < 0.7 ? 'data' : 'object3d';
@@ -209,17 +248,23 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
   const G = groupById(pack.group);
   const hookStyle: HookStyle = opts.hook ?? G.hook;
   // The group's layout set; layouts that need the cut-out fall back when it is off.
-  const mix: Partial<Record<LayoutKind, number>> = { ...G.layouts };
+  const mix: Partial<Record<LayoutKind, number>> = { ...(hasWeights(opts.layouts) ? opts.layouts : G.layouts) };
   if (!opts.cutout) for (const [k, to] of Object.entries(NEEDS_CUT) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   const panelPick = (Object.keys(mix) as LayoutKind[]).filter((l) => PANEL_LAYOUTS.has(l) && l !== 'split' && l !== 'circle');
-  const segs = cutPauses(srcWords, srcDur);
-  const words: Word[] = [];
+  // A mix of poster scenes only: nobody on camera from the first frame to the last.
+  const solo = !!mix.poster && Object.entries(mix).every(([l, w]) => l === 'poster' || !((w ?? 0) > 0));
+  // A template with page or poster layouts keeps them for its numbers, lists and call to action too.
+  const own = panelPick.filter((l) => STUDY_LAYOUTS.includes(l) && mix[l]! > 0);
+  const ownLay = (): LayoutKind | undefined => (solo ? 'poster' : own.length ? own[Math.floor(r() * own.length)] : undefined);
+  const segs = opts.segs ?? cutPauses(srcWords, srcDur);
+  const heard: Word[] = [];
   srcWords.forEach((w, i) => {
     const s = srcToOut(segs, w.s);
     const e = srcToOut(segs, w.e);
     if (s == null) return;
-    words.push({ w: w.w, s, e: e ?? s + (w.e - w.s), i });
+    heard.push({ w: w.w, s, e: e ?? s + (w.e - w.s), i });
   });
+  const words = joinSlash(heard);
   const duration = segs.length ? segs[segs.length - 1].outE : srcDur;
   const bs = beats(words);
   const shots: Shot[] = [];
@@ -232,7 +277,8 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const len = outE - outS;
     const text = b.map((w) => w.w).join(' ');
     const icon = iconForText(text, pack.icon);
-    const kw = keywordOf(b);
+    const said = lineOf(b), open = i < bs.length - 1 && said.at(-1) === b.at(-1) && !/[.?!,;:]$/.test(b.at(-1)!.w.trim());
+    const kw = keywordOf(said, open) || keywordOf(b); // from the sentence the card quotes
     const base = { key: `w${b[0].i ?? i}`, outS, outE, text, kw };
     let shot: Shot;
     if (i === 0) {
@@ -242,31 +288,33 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       if (hookStyle === 'lockup') {
         const L = lockupFromWords(hk.map((w) => w.w), keywordOf(hk) || kw);
         shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, style: 'lockup', small: L.small, big: L.big, order: L.order } };
-      } else shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, behind: opts.cutout ? kw : undefined } };
+      } else shot = { ...base, layout: 'full', auto: 'full', zoom: 1.0, mg: { kind: 'hook', text: sentence(b, HOOK_MAX), end, behind: opts.cutout && !solo ? kw : undefined } };
+      if (solo) shot.layout = shot.auto = 'poster';
     } else if (i === bs.length - 1 && CTA_RE.test(text)) {
-      const lay: LayoutKind = prev === 'split' || prev === 'circle' ? 'card' : 'split';
-      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: sentence(b, 6), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
+      const lay: LayoutKind = ownLay() ?? (prev === 'split' || prev === 'circle' ? 'card' : 'split');
+      shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'cta', text: ask(b), icon: /comment|dm|message/i.test(text) ? 'message' : /link|bio|click/i.test(text) ? 'link' : /subscribe/i.test(text) ? 'bell' : /follow/i.test(text) ? 'heart' : 'rocket' } };
       if (lay === 'card') shot.card = 'editorial';
     } else {
       const stat = statOf(b);
       const isList = LIST_RE.test(text);
       const mgShare = mgTime / Math.max(1, outS);
-      const allowMG = !MG_LAYOUTS.has(prev as LayoutKind) && mgShare < 0.5 && len > 1.2;
+      const allowMG = solo || (!MG_LAYOUTS.has(prev as LayoutKind) && mgShare < 0.5 && len > 1.2);
       if (stat && allowMG) {
         const x = r();
         const alt = panelPick.filter((l) => l !== 'duotone' && l !== 'sticker');
-        const lay: LayoutKind = x < 0.4 ? 'split' : x < 0.7 || !alt.length ? 'card' : alt[Math.floor(r() * alt.length)];
+        const lay: LayoutKind = ownLay() ?? (x < 0.4 ? 'split' : x < 0.7 || !alt.length ? 'card' : alt[Math.floor(r() * alt.length)]);
         shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'stat', ...stat, icon } };
       } else if (isList && allowMG) {
         const items = b.map((w) => clean(w.w)).filter((w) => w && !STOP.has(w.toLowerCase())).slice(0, 3);
-        shot = { ...base, layout: 'split', auto: 'split', zoom: 1, mg: { kind: 'list', title: kw || 'Key points', items, icon } };
+        const lay: LayoutKind = ownLay() ?? 'split';
+        shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'list', title: kw || 'Key points', items, icon } };
       } else {
         const avoid = new Set<LayoutKind>();
         if (prev) avoid.add(prev);
         if (!allowMG) for (const l of MG_LAYOUTS) avoid.add(l);
-        const layout = pickWeighted<LayoutKind>(r, mix, avoid);
-        if (PANEL_LAYOUTS.has(layout)) shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'keyword', text: kw || sentence(b, 2), sub: sentence(b, 7), icon: iconForText(kw, icon) } };
-        else if (layout === 'card') shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'quote', text: sentence(b, 7), icon } };
+        const layout = pickWeighted<LayoutKind>(r, mix, avoid, G.layouts);
+        if (PANEL_LAYOUTS.has(layout)) shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'keyword', text: kw || line(b, 2), sub: line(b, 7), icon: iconForText(kw, icon) } };
+        else if (layout === 'card') shot = { ...base, layout, auto: layout, zoom: 1, mg: { kind: 'quote', text: line(b, 7), icon } };
         else shot = { ...base, layout, auto: layout, zoom: layout === 'punch' ? 1.16 + r() * 0.08 : 1.0 };
       }
       if (shot.layout === 'card') shot.card = cardFor(shot.mg, pack, r);
@@ -312,7 +360,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       query: cw.slice(0, 3).join(' ').toLowerCase(),
       prompt: `Cinematic B-roll for "${sentence(b, 12)}": ${cw.slice(0, 3).join(', ').toLowerCase()} — real-world shot, natural light, 35mm, shallow depth of field, slow push-in, no on-screen text`,
     };
-    if ((s.layout === 'full' || s.layout === 'punch') && s.outS - lastHint > 7 && s.outE - s.outS > 1.4) { lastHint = s.outS; s.hint.pick = true; }
+    if (s.layout === 'broll' || ((s.layout === 'full' || s.layout === 'punch') && s.outS - lastHint > 7 && s.outE - s.outS > 1.4)) { lastHint = s.outS; s.hint.pick = true; }
   });
 
   // Per-shot overrides from the Shots panel.
@@ -329,14 +377,13 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       s.zoom = L === 'punch' ? 1.18 : 1;
       if (L === 'full') s.mg = s.mg?.kind === 'hook' ? s.mg : undefined;
       else if (L === 'punch') s.mg = undefined;
-      else if (PANEL_LAYOUTS.has(L)) s.mg = keepMg && keepMg.kind !== 'quote' && keepMg.kind !== 'word' ? keepMg : { kind: 'keyword', text: s.kw || sentence(b, 2), sub: sentence(b, 7), icon: iconForText(s.kw, icon) };
-      else if (L === 'card') { s.mg = keepMg && keepMg.kind !== 'word' ? keepMg : { kind: 'quote', text: sentence(b, 7), icon }; s.card = cardFor(s.mg, pack, rng(hashStr(s.key))); }
+      else if (PANEL_LAYOUTS.has(L)) s.mg = keepMg && keepMg.kind !== 'quote' && keepMg.kind !== 'word' ? keepMg : { kind: 'keyword', text: s.kw || line(b, 2), sub: line(b, 7), icon: iconForText(s.kw, icon) };
+      else if (L === 'card') { s.mg = keepMg && keepMg.kind !== 'word' ? keepMg : { kind: 'quote', text: line(b, 7), icon }; s.card = cardFor(s.mg, pack, rng(hashStr(s.key))); }
       else if (L === 'behind') { s.mg = s.mg?.kind === 'hook' ? s.mg : undefined; s.behind = s.kw || clean(b[0]?.w ?? ''); }
       else if (L === 'broll') s.mg = s.mg?.kind === 'hook' ? s.mg : undefined;
     }
     if (e.card && s.layout === 'card') s.card = e.card;
     if (e.broll) s.broll = e.broll;
-    if (s.layout === 'broll' && !s.broll) { s.layout = 'full'; }
     if (e.text != null && e.text.trim()) {
       const t = e.text.trim();
       const m = s.mg;
@@ -348,10 +395,15 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       else if (m?.kind === 'list') m.title = t;
       else if (m?.kind === 'stat') m.label = t;
     }
+    if (e.mg === null) { s.mg = undefined; s.behind = undefined; }
   });
+  // No clip yet, from a template's mix or the Shots panel: the speaker stays on screen.
+  for (const s of shots) if (s.layout === 'broll' && !s.broll) s.layout = 'full';
   const first = shots[0];
   if (first.mg?.kind === 'hook' && ed[first.key]?.layout === 'behind') first.mg.behind = first.behind;
   if (first.layout === 'behind' && first.mg?.kind === 'hook') { first.mg.behind = first.behind ?? first.mg.behind; }
+
+  if (opts.noZoom) for (const s of shots) s.zoom = 1;
 
   // Caption groups. A group never straddles the end of the hook, so no word is lost when it fades.
   const caps: CapGroup[] = [];
@@ -361,7 +413,10 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const w = words[i];
     const chars = g.map((x) => x.w.trim()).join(' ').length + w.w.trim().length;
     const crossesHook = g.length && g[0].s < hookEnd - 1e-3 && w.s >= hookEnd - 1e-3;
-    if (g.length && (g.length >= 4 || chars > 20 || w.s - g[g.length - 1].e > 0.3 || crossesHook)) flush();
+    const full = g.length && (g.length >= 4 || chars > 20), apart = g.length && (w.s - g[g.length - 1].e > 0.3 || crossesHook);
+    // a short word that ends the sentence never stands alone: the word before it comes down with it ("and I will / send it!")
+    if (full && !apart && g.length >= 2 && /[.?!,]$/.test(w.w.trim()) && w.w.replace(/[^\p{L}\p{N}]/gu, '').length <= 4) { const carry = g.pop()!; flush(); g.push(carry); }
+    else if (full || apart) flush();
     g.push(w);
     if (/[.?!,]$/.test(w.w.trim())) flush();
   }
@@ -370,5 +425,5 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
     const nx = caps[i + 1];
     caps[i].outE = nx ? Math.min(nx.outS, caps[i].outE + 0.5) : Math.min(duration, caps[i].outE + 0.5);
   }
-  return { duration, segs, words, shots, caps, hookEnd };
+  return { duration, segs, words, shots, caps, hookEnd, ...(opts.noZoom && { noZoom: true as const }) };
 }

@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/runs-in%20your%20browser-14171B?style=for-the-badge&labelColor=090B0E" alt="Runs in your browser">
 </p>
 
-<p align="center"><b>Agentix Arena</b> turns a raw talking-head clip into a finished, styled reel — captions, pause cuts, layouts, motion graphics and music — entirely on your own device.<br>No login. No upload. Your video never leaves your computer.</p>
+<p align="center"><b>Agentix Arena</b> turns a raw talking-head clip into a finished, styled reel — captions, pause cuts, layouts, motion graphics and music — entirely on your own device.<br>No upload. Your video never leaves your computer.</p>
 
 <p align="center"><a href="https://agentix-arena-lite.vercel.app"><b>agentix-arena-lite.vercel.app →</b></a></p>
 
@@ -22,17 +22,17 @@
 
 <img src="docs/readme/presets.jpg" alt="The library: a look for every subject" width="100%">
 
+## Library
+
+The Library reads the team Shared Drive through an index sheet. Connect Drive asks for read-only Drive access. The Stock tab searches Pexels and Pixabay. Setup steps are in [docs/setup-supabase-google.md](docs/setup-supabase-google.md), and the index refresh is in [scripts/README-library.md](scripts/README-library.md).
+
 <img src="docs/readme/feat.jpg" alt="What's inside: captions, motion, look, sound, cut-out, Pro" width="100%">
 
 <img src="docs/readme/screens.jpg" alt="The app" width="100%">
 
-## Lite and Pro
+## Login
 
-| | **Lite** | **Pro** |
-|---|---|---|
-| Who | Anyone with the link | The UGENTIC / Soaring Media team |
-| Sign-in | None | Google or email (team domains) |
-| What you get | Upload → styled reel → MP4, Premiere XML + SRT + music WAV | Everything in Lite, plus Plan Doc (beat-by-beat scene plans) and Style Trainer (styles from reference reels) |
+One admin login, nothing else: no Google sign-in, email links, preview mode or client access. The server checks it (`src/lib/session.ts`). Copy `.env.example` to `.env.local` and set `ADMIN_USER`, `ADMIN_PASSWORD` and `SESSION_SECRET`; on Vercel, add the same three as environment variables. Until all three are set, nobody can sign in.
 
 ## Built with
 

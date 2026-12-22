@@ -225,7 +225,7 @@ export function drawVisual(ctx: CanvasRenderingContext2D, v: Visual, shot: Shot,
 /** 3D lit hero object with three info chips at different depths, tied to it by drawn connectors. */
 function object(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number, vdur: number, shot: Shot) {
   const { W, H, u } = L;
-  const tall = H > W;
+  const tall = H >= W;
   const cx = W / 2, cy = tall ? H * 0.47 : H * 0.52;
   const hero = Math.min(W * 0.62, H * 0.42);
   const d = inn(vt, 0.05, 0.6);
@@ -315,7 +315,7 @@ function graph(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number, vd
 /** Process flow: three step cards down a winding line; a dot travels it and the camera follows. */
 function flow(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number, vdur: number) {
   const { W, H, u } = L;
-  const tall = H > W;
+  const tall = H >= W;
   const steps = [0, 1, 2].map((i) => ({ label: v.labels[i] ?? v.key, icon: v.icons[i] }));
   const nodes = tall
     ? steps.map((_, i) => [i % 2 ? W * 0.58 : W * 0.42, H * (0.3 + i * 0.25)] as [number, number])
@@ -382,7 +382,7 @@ function fmt(x: number, like: string) {
 /** Compare: two cards; the second (the point being made) lands in the accent with a drawn check. */
 function compare(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number) {
   const { W, H, u } = L;
-  const tall = H > W;
+  const tall = H >= W;
   const cw = tall ? W * 0.8 : W * 0.36, ch = tall ? H * 0.29 : H * 0.5;
   const pos = tall ? [[W * 0.1, H * 0.16], [W * 0.1, H * 0.53]] : [[W * 0.1, H * 0.28], [W * 0.54, H * 0.28]];
   const names = [v.labels[0] ?? 'Before', v.key];
@@ -425,7 +425,7 @@ function quote(ctx: CanvasRenderingContext2D, L: Look, v: Visual, shot: Shot, vt
     ctx.drawImage(src.img, ax - iw / 2, ay - ih * 0.38, iw, ih); ctx.restore();
     ctx.save(); ctx.globalAlpha = ae; ctx.strokeStyle = L.ink; ctx.lineWidth = 5 * u; ctx.beginPath(); ctx.arc(ax, ay, ar * (0.85 + 0.15 * ae) + 8 * u, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
   }
-  const size = (H > W ? 96 : 84) * u;
+  const size = (H >= W ? 96 : 84) * u;
   setText(ctx, { font: L.display, weight: L.dw }, size);
   const lines: string[] = []; let cur = '';
   for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(cap(L, t)).width > W * 0.8 && cur) { lines.push(cur); cur = w; } else cur = t; }

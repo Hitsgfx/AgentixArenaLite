@@ -2,8 +2,8 @@
 // Locked UGENTIC rules kept: real fonts, flat colours (no glows / purple-blue gradients), strong ease-out, staggered reveals.
 import type { GroupId, MotifId } from './looks';
 
-export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker';
-export type CaptionStyleId = 'box' | 'pop' | 'karaoke' | 'marker' | 'one' | 'ticker' | 'outline' | 'stack' | 'underline' | 'minimal' | 'frosted' | 'serif';
+export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker' | 'float' | 'gallery' | 'stacked' | 'poster' | 'page' | 'phone' | 'compare';
+export type CaptionStyleId = 'box' | 'pop' | 'karaoke' | 'marker' | 'one' | 'ticker' | 'outline' | 'stack' | 'underline' | 'minimal' | 'frosted' | 'serif' | 'mixed';
 
 export interface Pack {
   id: string;
@@ -37,7 +37,12 @@ export interface Pack {
   lex: string[];
   /** Runtime only (Look → Background): the last layer under the design when it is not a flat colour. */
   base?: PackBase;
+  /** Runtime only (Style → Icons and objects): real colours or the look's own, and where the picture sits. */
+  objects?: ObjLook;
 }
+export type ObjStyle = 'auto' | 'big' | 'top' | 'bottom' | 'behind' | 'inline';
+export interface ObjLook { style?: ObjStyle }
+export const OBJ_STYLES: { id: ObjStyle; name: string }[] = [{ id: 'auto', name: 'Auto' }, { id: 'big', name: 'Big object' }, { id: 'top', name: 'On top' }, { id: 'bottom', name: 'Below' }, { id: 'behind', name: 'Behind' }, { id: 'inline', name: 'In the words' }];
 
 export type PackBase =
   | { kind: 'gradient'; a: string; b: string; angle: number }
@@ -251,6 +256,10 @@ export const PACKS: Pack[] = [
 
 export const packById = (id: string) => PACKS.find((p) => p.id === id) ?? PACKS[0];
 
+/** An upright raw video can't fill a wide frame without stretching or bars: it makes 9:16, 4:5 and 1:1 only. */
+export const NO_WIDE = '16:9 needs a wide raw video.';
+export const canMake = (a: Aspect, srcW: number, srcH: number) => a !== '16:9' || !(srcH > srcW);
+
 export function detectTheme(text: string): { packId: string; scores: Record<string, number> } {
   const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   const scores: Record<string, number> = {};
@@ -259,6 +268,12 @@ export function detectTheme(text: string): { packId: string; scores: Record<stri
   let best = 'signal';
   for (const k in scores) if (scores[k] > scores[best]) best = k;
   return { packId: best, scores };
+}
+
+/** What the script is about, for the small labels on cards; '' when nothing clear, so no look's own subject is shown by mistake. */
+export function scriptSubject(text: string): string {
+  const { packId, scores } = detectTheme(text);
+  return scores[packId] >= 2 ? packById(packId).subject : '';
 }
 
 export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[] = [
@@ -272,14 +287,16 @@ export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[
   { id: 'stack', name: 'Stacked', note: 'Two huge lines, last word accent' },
   { id: 'underline', name: 'Underline', note: 'Accent line follows the voice' },
   { id: 'minimal', name: 'Minimal', note: 'Small, quiet, lowercase' },
+  { id: 'mixed', name: 'Mixed', note: 'Heavy key word, thin italic words around it' },
   { id: 'frosted', name: 'Frosted', note: 'Blurred glass panel' },
   { id: 'serif', name: 'Editorial', note: 'Italic serif, accent word' },
 ];
 
-export type Aspect = '9:16' | '4:5' | '16:9';
+export type Aspect = '9:16' | '4:5' | '1:1' | '16:9';
 export const ASPECTS: Record<Aspect, { w: number; h: number }> = {
   '9:16': { w: 1080, h: 1920 },
   '4:5': { w: 1080, h: 1350 },
+  '1:1': { w: 1080, h: 1080 },
   '16:9': { w: 1920, h: 1080 },
 };
 

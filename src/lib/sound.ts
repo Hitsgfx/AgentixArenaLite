@@ -1,5 +1,6 @@
 // Background music + sound effects, synthesised on the device with Web Audio and mixed under the voice.
 // Nothing is downloaded and nothing is licensed: every track and effect is generated here, so it is free to use anywhere.
+import { loudness } from './loudness.ts';
 import type { Edit } from './style';
 import type { GroupId } from './looks';
 
@@ -18,7 +19,7 @@ export interface SoundSettings {
 }
 export const SOUND_DEFAULT: SoundSettings = { music: 'auto', musicVol: 0.5, duck: true, sfx: ['whoosh', 'click'], sfxVol: 0.5 };
 export const soundOf = (s?: Partial<SoundSettings> | null): SoundSettings => ({ ...SOUND_DEFAULT, ...(s ?? {}) });
-export const soundOn = (s: SoundSettings) => s.music !== 'off' || s.sfx.length > 0;
+export const soundOn = (s: SoundSettings, userSfxCount = 0) => s.music !== 'off' || s.sfx.length > 0 || userSfxCount > 0;
 
 export const MUSIC_CATS: { id: MusicCat; name: string }[] = [
   { id: 'calm', name: 'Calm' }, { id: 'lofi', name: 'Lo-fi' }, { id: 'upbeat', name: 'Upbeat' },
@@ -487,7 +488,7 @@ function rmsOf(chs: Float32Array[], n: number) {
   for (const d of chs) for (let i = 0; i < Math.min(n, d.length); i++) { s += d[i] * d[i]; c++; }
   return Math.sqrt(s / Math.max(1, c)) || 1e-6;
 }
-function normalize(buf: AudioBuffer, n: number, targetDb: number) {
+export function normalize(buf: AudioBuffer, n: number, targetDb: number) {
   const chs = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
   const g = dB(targetDb) / rmsOf(chs, n);
   for (const d of chs) for (let i = 0; i < d.length; i++) d[i] *= g;
@@ -573,10 +574,11 @@ async function buildSfx(id: SfxId, sr: number): Promise<Fx> {
 
 // ---------------------------------------------------------------- placement
 export interface SfxEvent { t: number; id: SfxId }
-const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll']);
+const MOVE = new Set(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'poster', 'page', 'phone', 'compare']);
 
 /** Where effects land: whoosh on layout changes, click when a title lands, capture on polaroids, pop on stickers. Sparse by design. */
 export function sfxEvents(edit: Edit, on: SfxId[]): SfxEvent[] {
+  if (edit.shots[0]?.scene) return []; // a scene plan places its own sounds
   const want = new Set(on);
   const raw: SfxEvent[] = [];
   edit.shots.forEach((s, i) => {
@@ -646,14 +648,29 @@ function tile(src: AudioBuffer, loopSamples: number, len: number, L: Float32Arra
   }
 }
 
+/** Add `buf` × `g` into L/R from sample `start`, clipped to the bed. */
+function addAt(L: Float32Array, R: Float32Array, buf: AudioBuffer, start: number, g: number) {
+  const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a;
+  for (let i = 0; i < a.length; i++) {
+    const j = start + i;
+    if (j < 0 || j >= L.length) continue;
+    L[j] += a[i] * g; R[j] += b[i] * g;
+  }
+}
+
 export interface Bed { buf: AudioBuffer; events: SfxEvent[]; track: Track | null }
 
 /**
  * Music + effects for the whole edit, already set against the voice (voice is normalized to about -16 dBFS RMS):
  * music sits ~15 dB under speech when ducked, ~7 dB under in gaps and at the end, effects ~2–4 dB under the voice peaks.
  */
-export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null }): Promise<Bed | null> {
-  if (!soundOn(s)) return null;
+export interface BedMusic { t: number; len: number; buf: AudioBuffer; loop: number; xfade?: number; vol?: (sec: number) => number }
+/**
+ * `user`: clips placed at t; `gain` replaces the -6 dBFS peak rule (timeline items).
+ * `music`: timeline music items, looped over their own span and set like the auto music (ducking, musicVol).
+ */
+export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer; gain?: number }[]; music?: BedMusic[]; /** Edit seconds the auto music drops away in. */ quiet?: [number, number][] }): Promise<Bed | null> {
+  if (!soundOn(s, (o.user?.length ?? 0) + (o.music?.length ?? 0))) return null;
   const sr = o.sr;
   const len = Math.max(1, Math.round(edit.duration * sr));
   const L = new Float32Array(len), R = new Float32Array(len);
@@ -681,24 +698,42 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
       let g = s.duck ? ducked + (open - ducked) * (1 - envAt(i)) : flat;
       if (i < fin) g *= i / fin;
       if (i > len - fout) g *= 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (len - i) / fout));
+      for (const [a, b] of o.quiet ?? []) { const t = i / sr; g *= 1 - 0.85 * clamp(Math.min((t - a) / 0.2, (b - t) / 0.5), 0, 1); }
       g *= vol;
       L[i] *= g; R[i] *= g;
+    }
+  }
+  if (o.music?.length) {
+    const vol = dB(20 * Math.log10(clamp(s.musicVol, 0.05, 1) / 0.5));
+    const ducked = dB(-11), open = dB(-3), flat = dB(-7);
+    for (const m of o.music) {
+      const TL = new Float32Array(m.len), TR = new Float32Array(m.len);
+      tile(m.buf, Math.round(m.loop * sr), m.len, TL, TR, m.xfade ?? 0);
+      const a0 = Math.round(m.t * sr), fin = Math.round(0.25 * sr), fout = Math.max(1, Math.round(Math.min(1.8, m.len / sr / 4) * sr));
+      for (let i = 0; i < m.len; i++) {
+        const j = a0 + i;
+        if (j < 0 || j >= len) continue;
+        let g = s.duck ? ducked + (open - ducked) * (1 - envAt(j)) : flat;
+        if (i < fin) g *= i / fin;
+        if (i > m.len - fout) g *= 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (m.len - i) / fout));
+        g *= vol * (m.vol?.(i / sr) ?? 1);
+        L[j] += TL[i] * g; R[j] += TR[i] * g;
+      }
     }
   }
 
   const events = sfxEvents(edit, s.sfx);
   const fxVol = dB(20 * Math.log10(clamp(s.sfxVol, 0.05, 1) / 0.5));
+  const duckAt = (t: number) => 1 - 0.3 * envAt(Math.max(0, Math.round(t * sr)));
   for (const e of events) {
     const fx = await renderSfx(e.id, sr);
-    const a = fx.buf.getChannelData(0), b = fx.buf.numberOfChannels > 1 ? fx.buf.getChannelData(1) : a;
-    const start = Math.round((e.t - fx.anchor) * sr);
-    const duck = 1 - 0.3 * envAt(Math.max(0, Math.round(e.t * sr)));
-    const g = fx.level * fxVol * duck;
-    for (let i = 0; i < a.length; i++) {
-      const j = start + i;
-      if (j < 0 || j >= len) continue;
-      L[j] += a[i] * g; R[j] += b[i] * g;
-    }
+    addAt(L, R, fx.buf, Math.round((e.t - fx.anchor) * sr), fx.level * fxVol * duckAt(e.t));
+  }
+  // the user's own effects: anchor 0, level 1 after the same -6 dBFS peak rule as the built-in ones
+  for (const u of o.user ?? []) {
+    let pk = 0;
+    if (u.gain == null) for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+    addAt(L, R, u.buf, Math.round(u.t * sr), (u.gain ?? 0.5 / (pk || 1)) * fxVol * duckAt(u.t));
   }
 
   const buf = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: sr });
@@ -719,7 +754,8 @@ export function voiceGain(src: AudioBuffer, edit: Edit): number {
   return Math.min(dB(-16) / rms, 0.89 / (peak || 1), 6) || 1;
 }
 
-/** Voice + bed into one stereo buffer, then a look-ahead peak limiter at -1 dBFS. */
+const TARGET_LUFS = -14;
+/** Voice + bed into one stereo buffer, raised or lowered to -14 LUFS (what Shorts and Reels play at), then a look-ahead peak limiter at -1 dBFS. */
 export function mixDown(voice: AudioBuffer | null, bed: AudioBuffer | null, sr: number, len: number): AudioBuffer {
   const out = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: sr });
   const L = out.getChannelData(0), R = out.getChannelData(1);
@@ -732,6 +768,10 @@ export function mixDown(voice: AudioBuffer | null, bed: AudioBuffer | null, sr: 
     const a = bed.getChannelData(0), b = bed.numberOfChannels > 1 ? bed.getChannelData(1) : a;
     const n = Math.min(len, a.length);
     for (let i = 0; i < n; i++) { L[i] += a[i]; R[i] += b[i]; }
+  }
+  if (voice) { // a music-only render keeps its own level
+    const g = Math.min(dB(TARGET_LUFS - loudness(L, R, sr)), 8);
+    for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g; }
   }
   limit(L, R, sr, 0.89);
   return out;

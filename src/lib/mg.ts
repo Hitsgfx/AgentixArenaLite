@@ -1,9 +1,9 @@
 // Shared motion-graphics building blocks: typography reveals, icon badges, panel graphics.
 import type { Pack } from './packs';
 import type { MG } from './style';
-import { drawIcon } from './icons';
-import { caseText, setText, resetTracking, type TextProps } from './text';
-import { clamp01, outExpo, popIn } from './ease';
+import { drawIcon } from './icons.ts';
+import { caseText, setText, resetTracking, type TextProps } from './text.ts';
+import { clamp01, outExpo, popIn } from './ease.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export interface Typo { pack: Pack; head: TextProps; body: TextProps; u: number; W: number; H: number }
@@ -119,8 +119,7 @@ export function decor(ctx: CanvasRenderingContext2D, T: Typo, r: Rect, label: st
   const a = outExpo(clamp01(lt / 0.5));
   ctx.save();
   ctx.globalAlpha *= a;
-  ctx.fillStyle = T.head.accent;
-  ctx.fillRect(r.x, r.y - 15 * u, 14 * u, 14 * u);
+  if (label) { ctx.fillStyle = T.head.accent; ctx.fillRect(r.x, r.y - 15 * u, 14 * u, 14 * u); }
   setText(ctx, { font: T.body.font, weight: 700, tracking: 140 }, 24 * u);
   ctx.fillStyle = pack.muted;
   ctx.textBaseline = 'middle';
