@@ -157,6 +157,8 @@ export function setText(ctx: CanvasRenderingContext2D, p: { italic?: boolean; we
 export function resetTracking(ctx: CanvasRenderingContext2D) { (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px'; }
 
 export interface WordLay { words: string[]; widths: number[]; space: number; lines: number[][]; lineW: number[] }
+/** Arabic, Hebrew and their relatives are read from the right, and their letters join: a word is never drawn letter by letter. */
+export const isRtl = (s: string): boolean => /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(s);
 export function layWords(ctx: CanvasRenderingContext2D, words: string[], maxW: number, spaceMul = 1): WordLay {
   const space = ctx.measureText(' ').width * spaceMul;
   const widths = words.map((w) => ctx.measureText(w).width);
@@ -167,8 +169,12 @@ export function layWords(ctx: CanvasRenderingContext2D, words: string[], maxW: n
     if (cur + add > maxW && lines[lines.length - 1].length) { lines.push([i]); cur = widths[i]; } else { lines[lines.length - 1].push(i); cur += add; }
   });
   const lineW = lines.map((l) => l.reduce((a, i, k) => a + widths[i] + (k ? space : 0), 0));
+  if (isRtl(words.join(''))) for (const l of lines) l.reverse(); // callers draw left to right, so the first word goes last. shortcut: Latin phrases inside such a line turn round too, needs real bidi runs if they get common
   return { words, widths, space, lines, lineW };
 }
+
+/** One laid-out line as a string in reading order, for a single fillText (the canvas orders right-to-left text itself). */
+export const lineText = (lay: WordLay, line: number[]): string => [...line].sort((a, b) => a - b).map((i) => lay.words[i]).join(' ');
 
 export interface Hit { id: LayerId; x: number; y: number; w: number; h: number; /** Anchor in canvas px, so a drag starts from where the layer really is. */ ax?: number; ay?: number }
 

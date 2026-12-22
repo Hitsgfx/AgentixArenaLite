@@ -213,9 +213,9 @@ const ask = (ws: Word[]) => {
   return sentence(stop < 0 ? l : l.slice(0, stop + 1), 6);
 };
 const contentWords = (ws: Word[]) => ws.map((w) => clean(w.w)).filter((w) => w.length > 3 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w));
-export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
+export const MG_LAYOUTS = new Set<LayoutKind>(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', ...(STUDY_LAYOUTS as LayoutKind[])]);
 /** Layouts that show a keyword/stat beside or above the speaker. */
-const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'poster', 'page', 'phone', 'compare']);
+const PANEL_LAYOUTS = new Set<LayoutKind>(['split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', ...(STUDY_LAYOUTS as LayoutKind[])]);
 /** Layouts that need the subject cut-out, and what they become without it. */
 export const NEEDS_CUT: Partial<Record<LayoutKind, LayoutKind>> = { frame: 'arch', sticker: 'polaroid' };
 

@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<img src="docs/readme/stats.jpg" alt="205 ready templates, 20 layouts, 13 caption styles, 18 effects, 57 drawn objects, 4 video formats" width="100%">
+<img src="docs/readme/stats.jpg" alt="240 ready templates, 38 layouts, 13 caption styles, 18 effects, 57 drawn objects, 4 video formats" width="100%">
 
 <img src="docs/readme/flow.jpg" alt="Four steps: drop your clip, pick a look, Smart AI edit, export" width="100%">
 
@@ -38,11 +38,11 @@ For a hand-directed edit, load a scene plan written for your script by Claude.
 
 | Category | Looks | What it holds |
 | --- | --- | --- |
-| Editor's Choice | 98 | Talking head, before / after, real estate, health, documentary, motion posters |
-| Classic | 52 | Speaker layouts, transitions, studio, text styles, brand themes, full edits |
+| Editor's Choice | 100 | Talking head, before / after, real estate, health, documentary, motion posters |
+| Classic | 85 | Speaker layouts, transitions, studio, text styles, brand themes, full edits |
 | Social Media | 55 | Subject presets, from motivation to finance |
 
-<img src="docs/readme/presets.jpg" alt="Twelve of the 205 looks" width="100%">
+<img src="docs/readme/presets.jpg" alt="Twelve of the 240 looks" width="100%">
 
 ## Features
 
@@ -73,6 +73,12 @@ Set `ADMIN_USER`, `ADMIN_PASSWORD` and `SESSION_SECRET` in `.env.local`, then op
 | Stock search | `PIXABAY_API_KEY` |
 | Default B-roll folder | `LIBRARY_FOLDER`, a Google Drive folder shared by link |
 | Private team drive | [Set up Supabase and Google](docs/setup-supabase-google.md) |
+
+### Login
+
+Three wrong passwords lock that network for 24 hours; other networks and browsers already signed in carry on. The count lives in a private Vercel Blob store connected to the project (without one, each server instance counts on its own).
+
+Forgot the password? Nobody can read the old one. In Vercel open the project → Settings → Environment Variables, set a new `ADMIN_PASSWORD` for Production and Preview, then redeploy. That also lifts any lock and signs every browser out.
 
 ## Project files
 

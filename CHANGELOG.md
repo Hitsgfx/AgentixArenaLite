@@ -2,6 +2,14 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.24.0 · 22 Dec 2026
+
+- All 240 templates work: the 35 unfinished ones are built, on 18 new layouts
+- B-roll plays inside the new windows (website, laptop, filmstrip and more)
+- Arabic and other right-to-left text reads from the right
+- Premiere package includes the drawn graphics of Smart AI edits
+- Login locks for 24 hours after 3 wrong passwords
+
 ## 0.23.4 · 22 Dec 2026
 
 - Portrait stock search looks through 200 Pixabay results and keeps the upright ones

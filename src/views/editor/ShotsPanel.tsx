@@ -4,7 +4,7 @@ import { CARD_KINDS, type Edit, type ShotEdit, type CardKind } from '../../lib/s
 import type { BrollAsset } from '../../lib/broll';
 import { LAYOUT_NAMES } from '../Player';
 import Icon from '../../components/Icon';
-import { CARD_LAYOUTS, type CardLayout } from '../../lib/layouts';
+import { CLIP_LAYOUTS, STUDY_LAYOUTS } from '../../lib/layouts';
 
 interface Props {
   edit: Edit; edits: Record<string, ShotEdit>; brolls: BrollAsset[]; now: number;
@@ -20,7 +20,7 @@ interface Props {
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-export const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'float', 'gallery', 'stacked', 'poster', 'page', 'phone', 'compare'];
+export const LAYOUTS: LayoutKind[] = ['full', 'punch', 'behind', 'split', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', 'card', 'broll', 'float', 'gallery', 'stacked', ...(STUDY_LAYOUTS as LayoutKind[])];
 const CUT: Partial<Record<LayoutKind, string>> = { behind: 'needs cut-out', frame: 'head breaks out with cut-out', sticker: 'needs cut-out' };
 
 function textOf(s: Edit['shots'][number]) {
@@ -100,7 +100,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
                   </div>
                 </div>
               )}
-              {CARD_LAYOUTS.includes(s.layout as CardLayout) && brolls.length > 0 && (
+              {CLIP_LAYOUTS.includes(s.layout) && brolls.length > 0 && (
                 <select className="sel sm" value={s.broll?.id ?? ''} onChange={(ev) => onEdit(s.key, { ...e, broll: ev.target.value ? { id: ev.target.value, mode: 'full' } : undefined })}>
                   <option value="">Card: graphic</option>
                   {brolls.map((b) => <option key={b.id} value={b.id}>Card: {b.name}</option>)}

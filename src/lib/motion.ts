@@ -7,7 +7,7 @@
 import type { Pack } from './packs';
 import type { CapGroup, Shot } from './style';
 import { clean, keywordOf } from './style';
-import { setText, resetTracking, lift, lum, hexA } from './text';
+import { isRtl, setText, resetTracking, lift, lum, hexA } from './text';
 import { bezier, clamp01, outExpo, popIn } from './ease';
 
 export type MotionQuality = 'basic' | 'great';
@@ -94,7 +94,7 @@ function keyWord(ctx: CanvasRenderingContext2D, word: string, start: number, t: 
     ctx.restore();
     return ctx.measureText(word).width;
   }
-  const chars = [...word];
+  const chars = isRtl(word) ? [word] : [...word];
   const trk = tracking + (1 - strongOut(clamp01(lt / 0.6))) * 0.18; // em, tracks in while settling
   const widths = chars.map((c) => ctx.measureText(c).width);
   const total = widths.reduce((a, b) => a + b, 0) + trk * size * (chars.length - 1);

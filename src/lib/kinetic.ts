@@ -3,7 +3,7 @@
 // an accent rule draws under them, and the whole block leaves with the house fade + blur.
 import type { MG } from './style';
 import type { LockupFonts } from './looks';
-import { setText, resetTracking } from './text.ts';
+import { isRtl, setText, resetTracking } from './text.ts';
 import { clamp01, outExpo } from './ease.ts';
 import { fadeBlurWords } from './mg.ts';
 
@@ -189,7 +189,7 @@ export function drawLockup(
     ctx.rect(lx - g.bigSize, by - g.bigSize * 1.02, g.bigW[li] + g.bigSize * 2, g.bigSize * 1.3);
     ctx.clip();
     if (exitBlur > 0.3) ctx.filter = `blur(${exitBlur.toFixed(1)}px)`;
-    const cs = [...line];
+    const cs = isRtl(line) ? [line] : [...line];
     cs.forEach((ch, ci) => {
       const p = outExpo(clamp01((lt - tBig - gi * stag) / 0.52));
       gi++;

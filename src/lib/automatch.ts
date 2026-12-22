@@ -4,10 +4,11 @@ import type { NameFields } from './brollname.ts';
 import { outToSrc, type Edit, type Seg, type Shot } from './style.ts';
 import { detectTheme, packById } from './packs.ts';
 import { anchoredTime, timelineSegs, liveTrack, type Timeline, type Item } from './tracks.ts';
+import { CLIP_IN, CLIP_WINS } from './layouts.ts';
 
 export interface Placement { shotKey: string; start: number; end: number; rowId: string; score: number;
-  /** 'phone': the clip plays inside the phone; unset = full frame. */
-  win?: 'phone';
+  /** The layout whose window the clip plays in (layouts.ts clipWindows); unset = full frame. */
+  win?: string;
   /** The shot's big word the clip covers; placeAuto drops it. */
   word?: true }
 type Row = LibRow & { fields: NameFields };
@@ -59,8 +60,6 @@ function topicOf(edit: Edit): Set<string> {
 }
 const hash = (t: string) => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
-/** Phone layouts show their clip inside the phone, after the speaker has been seen in it. */
-const PHONE_IN = 0.7;
 /**
  * Clips for an edit. A plain shot takes the clip whose name shares its spoken words. A B-roll spot (hint.pick) with no such clip, or a
  * phone, takes one on the video's subject instead, so every template shows B-roll. Numbers, lists and cards keep their graphics (R46).
@@ -73,11 +72,12 @@ export function autoBroll(
   const minShot = o.minShot ?? 1.5, want = o.aspect && ORI[o.aspect], topic = topicOf(edit);
   const onTopic = new Map(pool.map((r) => [r.id, topic.size ? topicScore(topic, r) : 0]));
   const used = new Set<string>(), placements: Placement[] = [];
-  const phones = edit.shots.some((s) => s.layout === 'phone');
+  const phones = edit.shots.some((s) => CLIP_WINS.includes(s.layout));
   const spot = (sh: Shot) => {
     if (sh.scene) return null; // a scene plan names its own clips
-    if (sh.layout === 'phone' && sh.mg?.kind === 'keyword') return { start: sh.outS + PHONE_IN, loose: true, win: 'phone' as const };
-    if (phones) return null; // clips stay in the phones, so the full-frame shots keep the speaker
+    if (CLIP_WINS.includes(sh.layout) && sh.mg?.kind === 'keyword') return { start: sh.outS + CLIP_IN, loose: true, win: sh.layout }; // after the speaker has been seen in it
+    if (sh.layout === 'glass' && sh.mg?.kind === 'keyword') return { start: sh.outS, loose: true }; // under the glass panel
+    if (phones) return null; // clips stay in the windows, so the full-frame shots keep the speaker
     return !sh.mg || (sh.mg.kind === 'word' && sh.hint?.pick) ? { start: sh.outS, loose: !!sh.hint?.pick, ...(sh.mg && { word: true as const }) } : null;
   };
   for (const sh of edit.shots) {

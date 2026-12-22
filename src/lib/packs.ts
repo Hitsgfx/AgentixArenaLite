@@ -2,7 +2,8 @@
 // Locked UGENTIC rules kept: real fonts, flat colours (no glows / purple-blue gradients), strong ease-out, staggered reveals.
 import type { GroupId, MotifId } from './looks';
 
-export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker' | 'float' | 'gallery' | 'stacked' | 'poster' | 'page' | 'phone' | 'compare';
+export type LayoutKind = 'full' | 'punch' | 'split' | 'card' | 'circle' | 'behind' | 'broll' | 'arch' | 'polaroid' | 'band' | 'duotone' | 'frame' | 'sticker' | 'float' | 'gallery' | 'stacked' | 'poster' | 'page' | 'phone' | 'compare'
+  | 'site' | 'laptop' | 'markup' | 'film' | 'triptych' | 'ticket' | 'rivals' | 'climb' | 'relay' | 'spotlight' | 'orbit' | 'halo' | 'headlines' | 'chart' | 'checklist' | 'glass' | 'takeover' | 'select';
 export type CaptionStyleId = 'box' | 'pop' | 'karaoke' | 'marker' | 'one' | 'ticker' | 'outline' | 'stack' | 'underline' | 'minimal' | 'frosted' | 'serif' | 'mixed';
 
 export interface Pack {

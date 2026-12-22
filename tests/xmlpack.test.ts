@@ -25,6 +25,12 @@ test('graphicRanges: merged, sorted, only non-native shots unless keyed', () => 
   assert.ok(Math.abs(all[0].s - edit.shots[0].outS) < 1e-6 && Math.abs(all[0].e - edit.duration) < 1e-6);
 });
 
+test('graphicRanges: AI-edit scenes that draw something are rendered, plain ones stay native', () => {
+  const scene = (key: string, outS: number, scene: object) => ({ key, outS, outE: outS + 2, layout: 'full' as const, auto: 'full' as const, zoom: 1, text: '', kw: '', scene: { start: outS, ...scene } });
+  const shots = [scene('a', 0, { on: 'face' }), scene('b', 2, { on: 'page', graphic: { kind: 'text', words: [] } }), scene('c', 4, { on: 'clip' }), scene('d', 6, { on: 'face', title: { lines: [{ text: 'HI', at: 6 }] } })];
+  assert.deepEqual(graphicRanges({ ...edit, duration: 8, shots } as typeof edit), [{ s: 2, e: 4 }, { s: 6, e: 8 }]);
+});
+
 test('capStills: back to back inside each caption group, t inside [s,e)', () => {
   const st = capStills(edit);
   assert.ok(st.length >= edit.caps.length);

@@ -8,6 +8,8 @@ export const PKG_DIRS = { raw: 'Raw', broll: '01_Assets/B-roll', graphics: '01_A
 
 /** Layouts Premiere can rebuild from the raw clips alone; every other shot comes from the rendered graphics file. */
 const NATIVE = new Set(['full', 'punch', 'broll']);
+/** An AI edit's scene that draws something: a page graphic, a title, a tag… (a plain speaker or clip scene draws nothing). */
+const drawsScene = (s: Edit['shots'][number]) => { const c = s.scene; return !!c && (c.on === 'page' || !!(c.title || c.tag || c.phone || c.comment || c.dim)); };
 
 export interface Range { s: number; e: number }
 
@@ -15,7 +17,7 @@ export interface Range { s: number; e: number }
 export function graphicRanges(edit: Edit, o: { keyed?: boolean; great?: boolean; overlays?: Range[] } = {}): Range[] {
   const raw: Range[] = [];
   for (const s of edit.shots) {
-    const native = NATIVE.has(s.layout) && !s.mg && !(s.layout === 'broll' && s.broll?.mode === 'split');
+    const native = NATIVE.has(s.layout) && !s.mg && !drawsScene(s) && !(s.layout === 'broll' && s.broll?.mode === 'split');
     if (o.keyed || o.great || !native) raw.push({ s: s.outS, e: s.outE });
   }
   for (const r of o.overlays ?? []) raw.push({ s: Math.max(0, r.s), e: Math.min(edit.duration, r.e) });
