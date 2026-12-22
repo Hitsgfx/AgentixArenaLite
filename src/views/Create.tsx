@@ -9,6 +9,7 @@ import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdi
 import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { quietRanges } from '../lib/waveform';
+import { settle } from '../lib/wordtime';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
@@ -291,7 +292,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
       audioRef.current = { id, buf };
       const quiet = quietRanges(pcm, 16000); // before transcribe: it takes the samples away
       const heard = await transcribe(pcm);
-      const { words } = fixWords(heard.words);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
+      const words = settle(fixWords(heard.words).words, quiet);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
       const text = heard.text;
       step('listen', { status: 'done', p: 1, note: `${words.length} words` });
       step('design', { status: 'run' });
