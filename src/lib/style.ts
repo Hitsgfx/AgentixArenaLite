@@ -81,20 +81,40 @@ export function hashStr(s: string) {
   return h >>> 0;
 }
 
-export function cutPauses(words: Word[], srcDur: number, maxGap = 0.42, pad = 0.12): Seg[] {
+/**
+ * The video without its long pauses. quiet (waveform.ts quietRanges): the measured silences; only those are cut, so no part of a word ever goes.
+ * Without it (the sound could not be read) the gaps between word times are cut, and those times can be off by half a second.
+ */
+export function cutPauses(words: Word[], srcDur: number, quiet?: [number, number][]): Seg[] {
+  const maxGap = 0.42, pad = 0.12;
   if (!words.length) return [{ srcS: 0, srcE: srcDur, outS: 0, outE: srcDur }];
   const ranges: [number, number][] = [];
-  let s = Math.max(0, words[0].s - pad);
-  let e = words[0].e + pad;
-  for (let i = 1; i < words.length; i++) {
-    const w = words[i];
-    if (w.s - pad > e && w.s - words[i - 1].e > maxGap) {
-      ranges.push([s, e]);
-      s = w.s - pad;
+  if (quiet) {
+    let from = 0;
+    for (const [a, b] of quiet) {
+      const lead = a <= 0, tail = b >= srcDur - 0.05;
+      if (!lead && !tail && b - a <= maxGap) continue;
+      let s = lead ? 0 : a + pad, e = tail ? srcDur : b - pad;
+      // a word timed inside the pause would lose its caption: the cut starts after one that is late, and ends before one that is early
+      for (const w of words) if (w.s >= s && w.s < e) { if (w.e > b) e = w.s; else s = w.s + 0.05; }
+      if (e - s < 0.08) continue;
+      if (s > from) ranges.push([from, s]);
+      from = e;
     }
-    e = Math.max(e, w.e + pad);
+    if (from < srcDur) ranges.push([from, srcDur]);
+  } else {
+    let s = Math.max(0, words[0].s - pad);
+    let e = words[0].e + pad;
+    for (let i = 1; i < words.length; i++) {
+      const w = words[i];
+      if (w.s - pad > e && w.s - words[i - 1].e > maxGap) {
+        ranges.push([s, e]);
+        s = w.s - pad;
+      }
+      e = Math.max(e, w.e + pad);
+    }
+    ranges.push([s, Math.min(srcDur, e)]);
   }
-  ranges.push([s, Math.min(srcDur, e)]);
   const segs: Seg[] = [];
   let out = 0;
   for (const [a, b] of ranges) {

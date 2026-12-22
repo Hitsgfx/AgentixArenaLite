@@ -75,6 +75,8 @@ export interface Project {
   noZoom?: boolean;
   /** AI edit setup: run the noise gate on the voice at export (ExportOpts.audioFilter); the preview plays it raw. */
   cleanup?: boolean;
+  /** Where nobody speaks, measured from the sound (waveform.ts quietRanges); missing = a project from before 0.24.1, measured on its next Re-run AI edit. */
+  quiet?: [number, number][];
   /** A scene plan for this script (director.ts), with its pictures and sounds; missing = the rules make the shots. */
   plan?: import('./director').Plan;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */
