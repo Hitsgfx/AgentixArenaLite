@@ -1,0 +1,108 @@
+# Changelog
+
+The app shows the full notes under More → What's new.
+
+## 0.24.0 · 22 Dec 2026
+
+- All 240 templates work: the 35 unfinished ones are built, on 18 new layouts
+- B-roll plays inside the new windows (website, laptop, filmstrip and more)
+- Arabic and other right-to-left text reads from the right
+- Premiere package includes the drawn graphics of Smart AI edits
+- Login locks for 24 hours after 3 wrong passwords
+
+## 0.23.4 · 22 Dec 2026
+
+- Portrait stock search looks through 200 Pixabay results and keeps the upright ones
+
+## 0.23.3 · 22 Dec 2026
+
+- "Use on shot" now shows the clip on Smart AI edit videos
+
+## 0.23.2 · 22 Dec 2026
+
+- Stock search keeps results for 24 hours and says when no key is set
+
+## 0.23.1 · 22 Dec 2026
+
+- All 205 ready templates are on the website
+
+## 0.23.0 · 22 Dec 2026
+
+- New timeline with video frames, waveform and numbered shots
+- Library B-roll scrolling fixed
+
+## 0.22 · 21 Dec 2026
+
+- 57 drawn objects in each look's colours
+- Line icons draw themselves in
+
+## 0.21 · 21 Dec 2026
+
+- Colour and placement choices for icons and objects
+
+## 0.20 · 21 Dec 2026
+
+- Trial of Fluent Emoji objects, switched off in 0.21.1
+
+## 0.19 · 21 Dec 2026
+
+- Better pacing: no very short shots, and cuts land on whole sentences
+
+## 0.18 · 21 Dec 2026
+
+- My themes: make, save, share and import looks
+
+## 0.17 · 21 Dec 2026
+
+- Smart AI edit gets its own 16:9 arrangement
+
+## 0.16 · 21 Dec 2026
+
+- Smart AI edit gets its own 4:5 arrangement
+- Smarter caption emphasis
+
+## 0.15 · 19 Dec 2026
+
+- Check words finds likely mishearings and fixes captions and graphics together
+
+## 0.14 · 19 Dec 2026
+
+- Smart AI edit gets its own 9:16 arrangement
+
+## 0.13 · 19 Dec 2026
+
+- Smart AI edit uses each look's own layouts
+
+## 0.12 · 19 Dec 2026
+
+- Scenes for problems, results, comparisons and lists
+
+## 0.11 · 19 Dec 2026
+
+- Smart AI edit: reads the script and draws motion graphics for it
+
+## 0.10 · 19 Dec 2026
+
+- Scene plans written for a script
+- Ratings and saved templates removed
+
+## 0.9 · 18–19 Dec 2026
+
+- 1:1 format, new layouts and effects, Mixed captions, template categories, Drive folder B-roll, one admin login
+
+## 0.8 · 9 Dec 2026
+
+- Second Reboot preview
+
+## 0.7 · 8 Dec 2026
+
+- First Reboot preview
+
+## 0.6 · 19 Nov 2026
+
+- Plan Doc and Style Trainer
+- 0.6.1 (4 Dec) fixed brand spellings in captions
+
+## 0.5 · 18 Nov 2026
+
+- First version in this repo

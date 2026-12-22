@@ -1,0 +1,11 @@
+name: Idea
+description: A new look or feature
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes: { label: What should it do }
+    validations: { required: true }
+  - type: textarea
+    id: example
+    attributes: { label: Example, description: A link or picture that shows it. }
