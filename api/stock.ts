@@ -22,5 +22,5 @@ export async function GET(req: Request): Promise<Response> {
   ]);
   const [a, b] = rs.map((x) => x?.items ?? []);
   const keyed = rs.filter((x) => x !== null);
-  return new Response(JSON.stringify({ items: byOrientation(interleave(a, b), p.orientation) }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheHeader(keyed.map((x) => x.ok)) } });
+  return new Response(JSON.stringify({ items: byOrientation(interleave(a, b), p.orientation), keys: keyed.length }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheHeader(keyed.map((x) => x.ok)) } });
 }

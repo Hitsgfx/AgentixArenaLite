@@ -64,8 +64,8 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
       const res = await fetch(`/api/stock?${new URLSearchParams({ q: q.trim(), orientation: o })}`, { signal: c.signal });
       if (res.status === 401) { setItems([]); setNote('Your login has ended. Reload the page and sign in again.'); setBusy(false); return; }
       if (!res.ok) throw new Error('http');
-      const { items: l } = await res.json() as { items: StockItem[] };
-      setItems(l); if (!l.length) setNote('No stock clips found.');
+      const { items: l, keys } = await res.json() as { items: StockItem[]; keys?: number };
+      setItems(l); if (!l.length) setNote(keys === 0 ? "Stock search isn't set up yet: add a Pixabay or Pexels API key to the server settings." : 'No stock clips found.');
     } catch { if (!c.signal.aborted) { setItems([]); setNote("Couldn't search stock clips. Try again."); } }
     if (!c.signal.aborted) setBusy(false);
   };

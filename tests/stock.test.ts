@@ -76,9 +76,20 @@ test('normPexels uses the shorter side for the 720 cut', () => {
   assert.equal(v.file, 'https://videos.pexels.com/p720.mp4');
 });
 test('cacheHeader caches only when every keyed provider answered', () => {
-  assert.equal(cacheHeader([true, true]), 'private, max-age=3600');
-  assert.equal(cacheHeader([true]), 'private, max-age=3600');
+  assert.equal(cacheHeader([true, true]), 'private, max-age=86400');
+  assert.equal(cacheHeader([true]), 'private, max-age=86400');
   assert.equal(cacheHeader([true, false]), 'no-store');
   assert.equal(cacheHeader([false]), 'no-store');
   assert.equal(cacheHeader([]), 'no-store');
+});
+test('normPixabay reads the response shape in the Pixabay API docs (medium file, its poster, page and author)', () => {
+  const doc = { total: 42, totalHits: 42, hits: [{ id: 125, pageURL: 'https://pixabay.com/videos/id-125/', type: 'film', tags: 'flowers, yellow, blossom', duration: 12,
+    videos: { large: { url: '', width: 0, height: 0, size: 0, thumbnail: '' },
+      medium: { url: 'https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.mp4', width: 1280, height: 720, size: 3562083, thumbnail: 'https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.jpg' },
+      small: { url: 'https://cdn.pixabay.com/video/2015/08/08/125-135736646_small.mp4', width: 640, height: 360, size: 1030736, thumbnail: 'x' } },
+    user_id: 1281706, user: 'Coverr-Free-Footage' }] };
+  const [v] = normPixabay(doc);
+  assert.deepEqual(v, { src: 'pixabay', id: '125', thumb: 'https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.jpg', dur: 12, w: 1280, h: 720,
+    file: 'https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.mp4', page: 'https://pixabay.com/videos/id-125/', author: 'Coverr-Free-Footage' });
+  assert.ok(stockUrlAllowed(v.file));
 });
