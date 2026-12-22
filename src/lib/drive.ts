@@ -268,19 +268,33 @@ const waiting: (() => void)[] = [];
 async function slot<T>(fn: () => Promise<T>): Promise<T> {
   if (active >= 6) await new Promise<void>((r) => waiting.push(r));
   active++;
-  try { return await fn(); } finally { active--; waiting.shift()?.(); }
+  // newest first: while scrolling a grid, the tiles on screen now load before the ones already scrolled past
+  try { return await fn(); } finally { active--; waiting.pop()?.(); }
 }
 
+// A grid tile that scrolls back into view gets its picture from here, not from Drive again.
+// shortcut: keeps every thumbnail seen this session in memory (~20 KB each); fine for a few thousand.
+const thumbs = new Map<string, Promise<Blob>>();
+
+/** An object URL for the file's thumbnail; the caller revokes it. */
 export function thumb(id: string): Promise<string> {
+  let p = thumbs.get(id);
+  if (!p) { p = thumbBlob(id); thumbs.set(id, p); p.catch(() => thumbs.delete(id)); }
+  return p.then((b) => URL.createObjectURL(b));
+}
+
+function thumbBlob(id: string): Promise<Blob> {
   return slot(async () => {
     const key = `lib.thumb.${id}`;
+    try { const hit = await get<Blob>(key, lib); if (hit) return hit; } catch { /* ignore */ }
     const token = await driveToken();
     if (!token) {
       const r = await fetch(`https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w320`, { credentials: 'omit' }).catch(() => null);
       if (!r?.ok) throw new DriveError('error');
-      return URL.createObjectURL(await r.blob());
+      const blob = await r.blob();
+      try { await set(key, blob, lib); } catch { /* quota */ }
+      return blob;
     }
-    try { const hit = await get<Blob>(key, lib); if (hit) return URL.createObjectURL(hit); } catch { /* ignore */ }
     const meta = await call(`${API}/files/${id}?${q({ fields: 'thumbnailLink', supportsAllDrives: 'true' })}`, token);
     const link = ((await meta.json()) as { thumbnailLink?: string }).thumbnailLink;
     if (!link) throw new DriveError('error');
@@ -291,6 +305,6 @@ export function thumb(id: string): Promise<string> {
     if (!res) throw new DriveError('error');
     const blob = await res.blob();
     try { await set(key, blob, lib); } catch { /* quota */ }
-    return URL.createObjectURL(blob);
+    return blob;
   });
 }

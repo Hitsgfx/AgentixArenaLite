@@ -965,8 +965,10 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
             const id = ids.length === 1 ? ids[0] : null;
             setTlSel(id);
             // captions are styled in the Text panel; every other item opens the Inspector
-            if (id && tlShown.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.id === id))) setTab('text');
-          }} />}
+            if (id && tlShown.tracks.some((t) => t.kind === 'caption' && t.items.some((i) => i.id === id))) { setSel('caption'); setTab('text'); }
+          }}
+          url={url} mediaKey={project.id}
+          onCaptionEdit={(start, text) => { const gi = edit.caps.reduce((b, c, i) => (Math.abs(c.outS - start) < Math.abs(edit.caps[b].outS - start) ? i : b), 0); if (edit.caps[gi]) editCaption(gi, text); }} />}
         </div>
         <div className="side">
           <div className="card">

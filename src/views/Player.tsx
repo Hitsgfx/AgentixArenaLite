@@ -227,7 +227,9 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     if (!d) { onSelect(null); toggle(); }
   };
 
-  const maxH = typeof window !== 'undefined' ? Math.min(window.innerHeight - 230, 760) : 700;
+  // with the timeline under it (hideShotStrip), both must fit on one screen
+  const docked = hideShotStrip && window.innerWidth > 1100; // tl.css docks the player over the timeline above 1100 px
+  const maxH = typeof window !== 'undefined' ? Math.max(220, Math.min(window.innerHeight - (docked ? 600 : 230), 760)) : 700;
   const dispH = W > H ? Math.min(maxH, 560 * H / W) : maxH;
   const dispW = dispH * W / H;
 
@@ -242,7 +244,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
           {playing ? <svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="2" width="4" height="12" rx="1" fill="currentColor" /><rect x="9" y="2" width="4" height="12" rx="1" fill="currentColor" /></svg>
             : <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor" /></svg>}
         </button>
-        <div className="scrub" ref={tl}
+        <div className={'scrub' + (hideShotStrip ? ' thin' : '')} ref={tl}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); downX.current = e.clientX; moved.current = false; scrubTo(e); }}
           onPointerMove={(e) => { if (e.buttons) { if (movedPast(downX.current, e.clientX)) moved.current = true; scrubTo(e); } }}
           onPointerUp={(e) => { if (moved.current || hideShotStrip) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>

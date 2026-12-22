@@ -1,8 +1,12 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.22.4';
-export const RELEASED = '21 Dec 2026';
+export const VERSION = '0.23.0';
+export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Editor timeline, CapCut style: the player and timeline stay on screen while the side panel scrolls; Main Video shows frames of your clip, the voice waveform, numbered shots and a line at every shot change; the playing shot is underlined',
+  'Timeline captions: click one to open the caption settings (it opened the Hook title before), double-click to type over it, Enter to save, Esc to cancel',
+  'Timeline shot names say what is drawn: Graphic and B-roll scenes no longer read Talking head',
+  'Library B-roll: scrolling fast no longer blanks the page, and pictures you have seen come back at once instead of downloading again',
   'Line icons draw themselves in stroke by stroke, and every stroke finishes together (short lines no longer pop in at once)',
   'Plan Doc and Style Trainer are hidden from the menu; Smart AI edit and the Claude scene plan do their jobs',
   'Drawn objects: a line icon we have drawn (robot, book, light bulb, mail, phone, chart…) now shows as the drawing',

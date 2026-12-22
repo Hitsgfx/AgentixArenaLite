@@ -1,4 +1,4 @@
-/* Timeline editor (TimelineEditor.tsx). Rows are 34 px, the ruler 22 px: keep in step with ROW_H / RULER_H. */
+/* Timeline editor (TimelineEditor.tsx). Rows 34 px, Main Video 78, Captions 40, ruler 24: keep in step with ROW_H / MAIN_H / CAP_H / RULER_H. */
 .tle:focus { outline: none; }
 .tle { background: #07090b; border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px 12px; margin-top: 16px; user-select: none; }
 .tle-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -6,23 +6,23 @@
 .tle-add { height: 30px; background: var(--panel); color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; padding: 0 8px; font-size: 12.5px; }
 .tle-note { font-size: 11.5px; color: var(--mute); flex: 1; min-width: 120px; }
 .tle-zoom input { width: 140px; }
-.tle-body { display: flex; max-height: 300px; overflow-y: auto; border-top: 1px solid var(--line); }
+.tle-body { display: flex; max-height: min(360px, max(160px, calc(100vh - 470px))); overflow-y: auto; border-top: 1px solid var(--line); }
 .tle-heads { width: 196px; flex: none; border-right: 1px solid var(--line); }
 .tle-head { display: flex; align-items: center; gap: 2px; padding: 0 4px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .tle-head input { flex: 1; min-width: 0; background: none; border: 1px solid transparent; border-radius: 5px; color: var(--ink2); font-size: 12px; padding: 3px 4px; }
 .tle-head input:focus, .tle-head input:hover { border-color: var(--line2); outline: none; }
-.tle-head button { all: unset; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; color: var(--mute); cursor: pointer; font-size: 14px; }
+.tle-head button { all: unset; width: 19px; height: 22px; display: grid; place-items: center; border-radius: 5px; color: var(--mute); cursor: pointer; font-size: 14px; }
 .tle-head button:hover { background: var(--panel2); color: var(--ink); }
 .tle-head button.on { color: var(--orange); }
 .tle-head button:focus-visible { outline: 2px solid var(--orange); }
 .tle-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
 .tle-content { position: relative; touch-action: none; }
-.tle-ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); cursor: pointer; }
-.tle-ruler span { position: absolute; top: 0; font-size: 10px; line-height: 22px; color: var(--mute); padding-left: 3px; border-left: 1px solid var(--line2); white-space: nowrap; pointer-events: none; }
-.tle-lane { position: relative; height: 34px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.tle-ruler { position: relative; height: 24px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tle-ruler span { position: absolute; top: 0; font-size: 10px; line-height: 24px; color: var(--mute); padding-left: 3px; border-left: 1px solid var(--line2); white-space: nowrap; pointer-events: none; }
+.tle-lane { position: relative; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .tle-lane.off { opacity: .45; }
 .tle-lane.locked { background: repeating-linear-gradient(135deg, transparent 0 8px, rgba(255,255,255,.025) 8px 16px); }
-.tle-item { position: absolute; top: 4px; height: 25px; box-sizing: border-box; border-radius: 5px; overflow: hidden; background: var(--panel2); border: 1px solid var(--line2); cursor: grab; will-change: transform; }
+.tle-item { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; border-radius: 5px; overflow: hidden; background: var(--panel2); border: 1px solid var(--line2); cursor: grab; will-change: transform; }
 .tle-item.k-text { background: #3b3357; }
 .tle-item.k-caption { background: #2c4a47; }
 .tle-item.k-broll, .tle-item.k-media { background: #413552; }
@@ -31,20 +31,42 @@
 .tle-item.auto { border-style: dashed; }
 .tle-item.dead { opacity: .35; background: repeating-linear-gradient(135deg, #222 0 5px, #2c2c2c 5px 10px); cursor: default; }
 .tle-item.sel { outline: 2px solid var(--orange); outline-offset: -1px; z-index: 2; }
-.tle-lbl, .tle-shot { position: absolute; top: 0; height: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 23px; padding: 0 6px; box-sizing: border-box; pointer-events: none; }
-.tle-lbl { left: 0; right: 0; color: var(--ink); }
-.tle-shot { color: #0d0c0b; font-weight: 700; border-right: 1px solid #0d0c0b; }
+.tle-lbl { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; padding: 0 6px; box-sizing: border-box; pointer-events: none; color: var(--ink); }
+/* Captions: up to two lines of the words, like CapCut's text clips */
+.tle-item.k-caption .tle-lbl { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 14px; padding: 3px 6px; font-size: 11.5px; }
+/* Main Video: numbered shot band, frames of the original clip, voice waveform */
+.tle-lane.main .tle-item { top: 3px; bottom: 3px; background: linear-gradient(to top, #0c1a14 16px, #000 16px); border-color: #2b2f33; }
+.tle-band { position: absolute; left: 0; right: 0; top: 0; height: 16px; }
+.tle-shot { position: absolute; top: 0; height: 16px; box-sizing: border-box; padding: 0 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; font-weight: 600; line-height: 16px; color: #0d0c0b; background: var(--c); border-right: 1px solid #0d0c0b; pointer-events: none; }
+.tle-shot b { font-weight: 800; margin-right: 5px; font-variant-numeric: tabular-nums; }
+.tle-shot.now { box-shadow: inset 0 -3px 0 var(--ink); }
+.tle-strip { position: absolute; left: 0; right: 0; top: 16px; bottom: 16px; overflow: hidden; pointer-events: none; }
+.tle-strip img { position: absolute; top: 0; height: 100%; object-fit: cover; border-right: 1px solid rgba(0,0,0,.6); box-sizing: border-box; }
+.tle-cut { position: absolute; top: -16px; bottom: 0; width: 2px; margin-left: -1px; background: var(--orange); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.tle-wave { position: absolute; bottom: 0; pointer-events: none; }
+.tle-wave path { stroke: #5fd39a; stroke-width: 2; }
+.tle-item.dead .tle-strip, .tle-item.dead .tle-wave { opacity: .4; }
+/* Inline caption editing (double-click a caption) */
+.tle-edit { position: absolute; z-index: 6; height: 32px; box-sizing: border-box; background: #0b0d10; border: 1px solid var(--orange); border-radius: 6px; color: var(--ink); font-size: 12.5px; padding: 0 8px; outline: none; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 .tle-ov { position: absolute; right: 8px; top: 3px; font-size: 9.5px; line-height: 15px; padding: 0 5px; border-radius: 4px; background: #0d0c0bcc; color: var(--orange); pointer-events: none; white-space: nowrap; }
 .tle-h { position: absolute; top: 0; width: 7px; height: 100%; cursor: ew-resize; z-index: 1; }
 .tle-h.l { left: 0; } .tle-h.r { right: 0; }
 .tle-item.sel .tle-h { background: rgba(219,255,79,.35); }
 .tle.blade .tle-item, .tle.blade .tle-h { cursor: crosshair; }
 .tle-ph { position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: var(--ink); pointer-events: none; z-index: 3; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.tle-ph b { position: absolute; top: 0; left: -6px; width: 14px; height: 16px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
 .tle-snap { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--orange); pointer-events: none; z-index: 4; }
 .tle-box { display: none; position: absolute; border: 1px solid var(--orange); background: rgba(219,255,79,.08); pointer-events: none; z-index: 5; }
-/* Create's left column: player + timeline scroll together (a sticky player would cover the timeline). */
-.ed-main { min-width: 0; }
-.ed-main .stage { position: static; }
+/* Create's left column: the player and the timeline stay on screen together while the side panel scrolls (Premiere / CapCut).
+   Player.tsx leaves room for the timeline when it sizes the video. */
+.ed-main { min-width: 0; position: sticky; top: 60px; }
+.ed-main .stage { position: static; padding: 14px 22px; gap: 10px; }
+.ed-main .tle { margin-top: 12px; }
+@media (max-width: 1100px) { .ed-main { position: static; } }
+/* The player's own bar when the timeline replaces its shot strip: a plain progress track */
+.scrub.thin { height: 22px; }
+.scrub.thin::before { content: ''; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--panel2); }
+.scrub.thin .scrub-head { height: 22px; }
 /* Track order buttons and keyframe diamonds (Task 1.3). */
 .tle-ord { display: flex; flex-direction: column; flex: none; }
 .tle-head .tle-ord button { width: 14px; height: 13px; font-size: 10px; line-height: 13px; }

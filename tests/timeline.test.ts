@@ -30,3 +30,7 @@ test('blockLabel joins name and kw, drops empty kw', () => {
   const b = { key: 'a', leftPct: 0, widthPct: 1, name: 'Split', kw: 'growth', color: '#000', showLabel: true };
   assert.equal(blockLabel(b), 'Split · growth'); assert.equal(blockLabel({ ...b, kw: '' }), 'Split');
 });
+test('a Smart AI edit page scene says Graphic, a clip scene says B-roll', () => {
+  const b = timelineBlocks([{ key: 'p', outS: 0, outE: 2, layout: 'full', kw: '', scene: { on: 'page' } }, { key: 'c', outS: 2, outE: 4, layout: 'full', kw: '', scene: { on: 'clip' } }, { key: 'f', outS: 4, outE: 6, layout: 'full', kw: '', scene: { on: 'face' } }], 6, 600);
+  assert.deepEqual(b.map((x) => x.name), ['Graphic', 'B-roll', 'Talking head']);
+});

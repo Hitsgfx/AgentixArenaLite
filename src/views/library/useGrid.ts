@@ -16,5 +16,6 @@ export function useGrid(n: number, dep: unknown): { box: RefObject<HTMLDivElemen
     return () => ro.disconnect();
   }, [dep]);
   const cols = Math.max(1, Math.floor((view.w + GAP) / (MIN_W + GAP)));
-  return { box, onScroll: (e) => setView((v) => ({ ...v, top: e.currentTarget.scrollTop })), cols, r: visibleRange(view.top, view.h, ROW_H, cols, n) };
+  return { box, // read now: React may run the updater after the event, when currentTarget is null (a fast scroll blanked the page)
+    onScroll: (e) => { const top = e.currentTarget.scrollTop; setView((v) => ({ ...v, top })); }, cols, r: visibleRange(view.top, view.h, ROW_H, cols, n) };
 }

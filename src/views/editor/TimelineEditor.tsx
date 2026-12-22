@@ -11,6 +11,7 @@ import { timelineBlocks, blockLabel, movedPast, shotAt, LAYOUT_NAMES, type TlBlo
 import { isTypingTarget } from '../../lib/undo';
 import type { Edit, MG } from '../../lib/style';
 import type { BrollAsset } from '../../lib/broll';
+import { useFilmstrip, useVoiceWave, WAVE_RATE, type Strip } from './clipMedia';
 
 export type TlOp = (tl: Timeline) => Result | Timeline;
 interface Props {
@@ -25,9 +26,18 @@ interface Props {
   onShot?: (key: string) => void;
   /** I2: false while the editor is hidden (another tab) or a dialog is open: the keys do nothing. */
   active?: boolean;
+  /** The original clip (for the filmstrip and waveform) and the key its waveform is cached under. */
+  url?: string; mediaKey?: string;
+  /** Double-click on a caption, type, Enter: the caption that starts at `start` now says `text`. */
+  onCaptionEdit?: (start: number, text: string) => void;
 }
 
-const ROW_H = 34, RULER_H = 22, FRAME = 1 / 30, ZMAX = 400;
+const ROW_H = 34, RULER_H = 24, FRAME = 1 / 30, ZMAX = 400;
+/** Main Video: shot band, filmstrip, waveform. Captions: room for the words. Keep in step with tl.css. */
+const MAIN_H = 78, CAP_H = 40, BAND_H = 16, WAVE_H = 16;
+const rowH = (tr: Track, main: Track) => (tr === main ? MAIN_H : tr.kind === 'caption' ? CAP_H : ROW_H);
+/** Top of each row under the ruler, plus the total height as the last entry. */
+const rowTops = (tl: Timeline, main: Track) => tl.tracks.reduce<number[]>((a, t) => [...a, a[a.length - 1] + rowH(t, main)], [0]);
 const ADD: [TrackKind, string][] = [['text', 'Text'], ['broll', 'B-roll'], ['media', 'Media'], ['caption', 'Captions'], ['audio', 'Audio'], ['music', 'Music'], ['sfx', 'Sound effects']];
 /** Why two tracks of one kind keep their order (tledit moveTrack refuses it): auto content and its on/off live on the first one. */
 const SAME_KIND: Partial<Record<TrackKind, string>> = {
@@ -55,9 +65,9 @@ function itemLabel(kind: TrackKind, it: Item, edit: Edit, brolls: BrollAsset[]):
   }
 }
 
-interface LaneProps { tl: Timeline; sp: Map<string, Span | null>; zoom: number; range: [number, number]; sel: Set<string>; edit: Edit; brolls: BrollAsset[]; width: number }
+interface LaneProps { tl: Timeline; sp: Map<string, Span | null>; zoom: number; range: [number, number]; sel: Set<string>; edit: Edit; brolls: BrollAsset[]; width: number; strip: Strip | null; wave: Float32Array | null; cur: string }
 /** Ruler plus every track row: no handlers here (the editor delegates pointer events by data-id / data-edge), and no `now`. */
-const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, width }: LaneProps) {
+const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, width, strip, wave, cur }: LaneProps) {
   const main = mainTrack(tl);
   const blocks = useMemo(() => timelineBlocks(edit.shots, edit.duration, edit.duration * zoom), [edit, zoom]);
   const step = STEPS.find((s) => s * zoom >= 70) ?? 120;
@@ -70,7 +80,7 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
         {ticks.map((t) => <span key={t} style={{ left: t * zoom }}>{fmt(t, step < 1)}</span>)}
       </div>
       {tl.tracks.map((tr) => (
-        <div key={tr.id} className={'tle-lane' + (tr.locked ? ' locked' : '') + (tr.hidden || tr.muted ? ' off' : '')} data-lane={tr.id} style={{ width }}>
+        <div key={tr.id} className={'tle-lane' + (tr === main ? ' main' : '') + (tr.locked ? ' locked' : '') + (tr.hidden || tr.muted ? ' off' : '')} data-lane={tr.id} style={{ width, height: rowH(tr, main) }}>
           {tr.items.map((it) => {
             const live = sp.get(it.id) ?? null;
             const s = live ?? { start: it.start, end: it.end };
@@ -85,9 +95,7 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
               <div key={it.id} data-id={it.id} title={title}
                 className={`tle-item k-${tr.kind}` + (sel.has(it.id) ? ' sel' : '') + (it.keys ? ' keyed' : '') + (auto || (isMain && it.props.auto === true) ? ' auto' : '') + (!live ? ' dead' : '')}
                 style={{ left: s.start * zoom, width: Math.max(3, (s.end - s.start) * zoom) }}>
-                {isMain ? blocks.filter((b) => b.leftPct * edit.duration / 100 < s.end && (b.leftPct + b.widthPct) * edit.duration / 100 > s.start).map((b) => (
-                  <span key={b.key} className="tle-shot" style={{ left: (b.leftPct / 100) * edit.duration * zoom - s.start * zoom, width: (b.widthPct / 100) * edit.duration * zoom, background: b.color }}>{b.showLabel ? blockLabel(b) : ''}</span>
-                )) : <span className="tle-lbl">{label}</span>}
+                {isMain ? <MainClip it={it} s={s} zoom={zoom} range={range} blocks={blocks} dur={edit.duration} strip={strip} wave={wave} cur={cur} /> : <span className="tle-lbl">{label}</span>}
                 {lay && <b className="tle-ov" title="Set on this clip: overrides the Shots panel">{lay} · overrides Shots</b>}
                 {live && !tr.locked && <><i data-edge="start" className="tle-h l" /><i data-edge="end" className="tle-h r" /></>}
                 {live && !isMain && diamonds(it).map(([t, ps]) => (
@@ -101,6 +109,37 @@ const Lanes = memo(function Lanes({ tl, sp, zoom, range, sel, edit, brolls, widt
     </>
   );
 });
+
+interface ClipProps { it: Item; s: Span; zoom: number; range: [number, number]; blocks: TlBlock[]; dur: number; strip: Strip | null; wave: Float32Array | null; cur: string }
+/** A Main Video clip: numbered shot band on top, frames of the original clip, the voice waveform. Only the visible part is drawn. */
+function MainClip({ it, s, zoom, range, blocks, dur, strip, wave, cur }: ClipProps) {
+  const w = (s.end - s.start) * zoom, src0 = it.srcIn ?? 0;
+  const x0 = Math.max(0, (range[0] - s.start) * zoom), x1 = Math.min(w, (range[1] - s.start) * zoom);
+  const frameH = MAIN_H - 6 - BAND_H - WAVE_H, tileW = strip ? Math.max(24, frameH * strip.aspect) : 0;
+  const tiles: number[] = [];
+  if (strip) for (let x = Math.floor(x0 / tileW) * tileW; x < x1; x += tileW) tiles.push(x);
+  const frame = (x: number) => strip!.frames[Math.min(strip!.frames.length - 1, Math.floor((src0 + (x + tileW / 2) / zoom) / strip!.step))];
+  let path = '';
+  if (wave) for (let x = Math.floor(x0 / 3) * 3; x < x1; x += 3) {
+    const a = Math.max(0.5, (wave[Math.floor((src0 + x / zoom) * WAVE_RATE)] ?? 0) * (WAVE_H / 2 - 1));
+    path += `M${x - x0} ${WAVE_H / 2 - a}V${WAVE_H / 2 + a}`;
+  }
+  const shots = blocks.map((b, i) => ({ b, n: i + 1, t0: (b.leftPct / 100) * dur, t1: ((b.leftPct + b.widthPct) / 100) * dur })).filter((x) => x.t0 < s.end && x.t1 > s.start);
+  return <>
+    <div className="tle-band">
+      {shots.map(({ b, n, t0, t1 }) => (
+        <span key={b.key} className={'tle-shot' + (b.key === cur ? ' now' : '')} style={{ left: (t0 - s.start) * zoom, width: (t1 - t0) * zoom, ['--c' as string]: b.color }}>
+          {(t1 - t0) * zoom >= 26 ? <><b>{n}</b>{(t1 - t0) * zoom >= 70 ? blockLabel(b) : ''}</> : ''}
+        </span>
+      ))}
+    </div>
+    <div className="tle-strip">
+      {tiles.map((x) => { const f = frame(x); return f ? <img key={x} src={f} alt="" style={{ left: x, width: tileW }} /> : null; })}
+      {shots.map(({ b, t0 }) => t0 > s.start + 1e-3 ? <i key={b.key} className="tle-cut" style={{ left: (t0 - s.start) * zoom }} /> : null)}
+    </div>
+    <svg className="tle-wave" style={{ left: x0, width: Math.max(0, x1 - x0) }} height={WAVE_H} aria-hidden="true"><path d={path} /></svg>
+  </>;
+}
 
 /** One diamond per keyframe time (item-local), with every prop keyed there. */
 function diamonds(it: Item): [number, KeyProp[]][] {
@@ -116,7 +155,7 @@ type Drag =
   | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; s: Span; w: number; targets: number[]; el: HTMLElement; moved: boolean; to: number; bound: number }
   | { kind: 'key'; id: string; props: KeyProp[]; x0: number; t0: number; t: number; len: number; start: number; el: HTMLElement; moved: boolean };
 
-export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect, onShot, active = true }: Props) {
+export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, seek, apply, onSelect, onShot, active = true, url, mediaKey = '', onCaptionEdit }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -129,10 +168,15 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
   const [tool, setTool] = useState<'select' | 'blade'>('select');
   const drag = useRef<Drag | null>(null);
   const pendingScroll = useRef<number | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const strip = useFilmstrip(url);
+  const wave = useVoiceWave(url, mediaKey, srcDur);
 
   const segs = useMemo(() => timelineSegs(tl), [tl]);
   const sp = useMemo(() => spansOf(tl, segs), [tl, segs]);
   const main = mainTrack(tl);
+  const tops = useMemo(() => rowTops(tl, main), [tl, main]);
+  const cur = edit.shots[shotAt(edit.shots, now)]?.key ?? '';
   const fit = Math.max(1, (viewW - 40) / Math.max(1, edit.duration));
   const z = zoom ?? fit;
   const zMin = Math.min(fit, 10);
@@ -223,7 +267,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
 
   // ---------- pointer: delegated from the content layer ----------
   const tAt = (clientX: number) => xToTime(clientX - scroller.current!.getBoundingClientRect().left, z, scroller.current!.scrollLeft);
-  const rowAt = (clientY: number) => Math.floor((clientY - content.current!.getBoundingClientRect().top - RULER_H) / ROW_H);
+  const rowAt = (clientY: number) => { const y = clientY - content.current!.getBoundingClientRect().top - RULER_H; if (y < 0) return -1; const r = tops.findIndex((t, i) => i < tops.length - 1 && y < tops[i + 1]); return r < 0 ? tl.tracks.length - 1 : r; };
   const showSnap = (at: number | null) => {
     const l = snapLine.current; if (!l) return;
     l.style.display = at == null ? 'none' : 'block';
@@ -313,7 +357,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
       if (t && t.kind === tl.tracks[d.row0].kind && !t.locked && t !== main) row = r;
     }
     d.row = row;
-    for (const el of d.els) el.style.transform = `translate(${dt * z}px, ${(row - d.row0) * ROW_H}px)`;
+    for (const el of d.els) el.style.transform = `translate(${dt * z}px, ${tops[row] - tops[d.row0]}px)`;
     showSnap(at);
   };
 
@@ -365,12 +409,32 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
 
   // Double-click on an empty spot of a Text track adds a 2 s text item there.
   const dbl = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-id]')) return;
+    // pointer capture makes the content the target, so find the item under the pointer
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-id]');
+    if (hit) {
+      const id = hit.dataset.id!, it = itemOf(id);
+      if (onCaptionEdit && it && trackOf(id)?.kind === 'caption' && sp.get(id)) setEditing({ id, text: itemLabelText(it) });
+      return;
+    }
     const r = rowAt(e.clientY), t = tl.tracks[r];
     if (!t || t.kind !== 'text') return;
     const start = Math.max(0, tAt(e.clientX)), id = crypto.randomUUID();
     if (apply((x) => addItem(x, t.id, { id, start, end: start + 2, props: { text: 'New text' } }))) setSel(new Set([id]));
   };
+
+  const itemLabelText = (it: Item) => ((it.props.words as { w: string }[] | undefined) ?? []).map((w) => w.w.trim()).join(' ');
+  const edRef = useRef(editing); edRef.current = editing;
+  const commitCaption = (save: boolean) => {
+    const ed = edRef.current; edRef.current = null; setEditing(null); // Enter, then the blur of the closing box: one commit
+    if (!ed) return;
+    const it = ed && itemOf(ed.id);
+    if (save && it && ed.text.trim() && ed.text.trim() !== itemLabelText(it)) onCaptionEdit?.(sp.get(ed.id)?.start ?? it.start, ed.text.trim());
+    root.current?.focus({ preventScroll: true });
+  };
+  const edBox = editing && (() => {
+    const s = sp.get(editing.id), r = tl.tracks.findIndex((t) => t.items.some((i) => i.id === editing.id));
+    return s && r >= 0 ? { left: s.start * z, top: RULER_H + tops[r] + 4, width: Math.max(160, (s.end - s.start) * z) } : null;
+  })();
 
   const rename = (t: Track, name: string) => { if (name.trim() && name !== t.name) apply((x) => setTrack(x, t.id, { name: name.trim() })); };
   const flag = (t: Track, k: 'muted' | 'hidden' | 'locked') => apply((x) => setTrack(x, t.id, { [k]: !t[k] }));
@@ -390,7 +454,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
           <option value="">+ Track</option>
           {ADD.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
         </select>
-        <span className="tle-note">{saved ? 'Alt-drag: no snap · double-click a Text track to add text' : 'Automatic timeline · your first change here saves it'}</span>
+        <span className="tle-note">{saved ? 'Double-click a caption to edit it · double-click a Text track to add text · Alt-drag: no snap' : 'Double-click a caption to edit it · your first change here saves the timeline'}</span>
         <label className="tle-zoom" title="Zoom (Ctrl-scroll or pinch)">
           <input type="range" min={Math.log2(zMin)} max={Math.log2(ZMAX)} step={0.01} value={Math.log2(z)} aria-label="Zoom"
             onChange={(e) => zoomTo(2 ** +e.target.value, now * z - (scroller.current?.scrollLeft ?? 0))} />
@@ -400,7 +464,7 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
         <div className="tle-heads">
           <div style={{ height: RULER_H }} />
           {tl.tracks.map((t, i) => (
-            <div key={t.id} className="tle-head" style={{ height: ROW_H }}>
+            <div key={t.id} className={'tle-head' + (t === main ? ' main' : '')} style={{ height: rowH(t, main) }}>
               {t !== main && (() => {
                 const same = (by: number) => tl.tracks[i + by]?.kind === t.kind;
                 const why = SAME_KIND[t.kind] ?? 'Tracks of the same kind keep their order';
@@ -418,10 +482,14 @@ export default function TimelineEditor({ tl, saved, edit, now, srcDur, brolls, s
           ))}
         </div>
         <div className="tle-scroll" ref={scroller} onScroll={(e) => setScroll(e.currentTarget.scrollLeft)}>
-          <div className="tle-content" ref={content} style={{ width, height: RULER_H + tl.tracks.length * ROW_H }}
+          <div className="tle-content" ref={content} style={{ width, height: RULER_H + tops[tops.length - 1] }}
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel} onDoubleClick={dbl}>
-            <Lanes tl={tl} sp={sp} zoom={z} range={range} sel={sel} edit={edit} brolls={brolls} width={width} />
-            <div className="tle-ph" style={{ transform: `translateX(${timeToX(now, z, 0)}px)` }} />
+            <Lanes tl={tl} sp={sp} zoom={z} range={range} sel={sel} edit={edit} brolls={brolls} width={width} strip={strip} wave={wave} cur={cur} />
+            <div className="tle-ph" style={{ transform: `translateX(${timeToX(now, z, 0)}px)` }}><b /></div>
+            {edBox && <input className="tle-edit" autoFocus value={editing!.text} aria-label="Caption text" style={edBox}
+              onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+              onChange={(e) => setEditing({ ...editing!, text: e.target.value })} onBlur={() => commitCaption(true)}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') commitCaption(true); else if (e.key === 'Escape') commitCaption(false); }} />}
             <div className="tle-snap" ref={snapLine} />
             <div className="tle-box" ref={boxEl} />
           </div>

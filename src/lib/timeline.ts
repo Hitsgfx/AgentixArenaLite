@@ -11,16 +11,19 @@ export const LAYOUT_NAMES: Record<string, string> = {
   float: 'Floating card', gallery: 'Gallery cards', stacked: 'Stacked cards', poster: 'Poster scene', page: 'Card on page', phone: 'Phone frame', compare: 'Before / after',
 };
 
-export interface TlShot { key: string; outS: number; outE: number; layout: string; kw: string }
+export interface TlShot { key: string; outS: number; outE: number; layout: string; kw: string; scene?: { on: string } }
 export interface TlBlock { key: string; leftPct: number; widthPct: number; name: string; kw: string; color: string; showLabel: boolean }
+
+/** What the shot really draws: a Smart AI edit scene on the page or a library clip keeps layout 'full', so it would say "Talking head". */
+const drawn = (s: TlShot): string => (s.scene?.on === 'clip' ? 'broll' : s.scene?.on === 'page' && s.layout === 'full' ? 'card' : s.layout);
 
 export function timelineBlocks(shots: TlShot[], duration: number, trackPx: number, minLabelPx = 36): TlBlock[] {
   const pct = (s: number) => (duration > 0 ? (s * 100) / duration : 0);
   return shots.map((s) => {
-    const widthPct = pct(s.outE - s.outS);
+    const widthPct = pct(s.outE - s.outS), lay = drawn(s);
     return {
       key: s.key, leftPct: pct(s.outS), widthPct, kw: s.kw,
-      name: LAYOUT_NAMES[s.layout] ?? s.layout, color: LAYOUT_COLORS[s.layout] ?? '#6b655c',
+      name: lay === 'card' && lay !== s.layout ? 'Graphic' : LAYOUT_NAMES[lay] ?? lay, color: LAYOUT_COLORS[lay] ?? '#6b655c',
       showLabel: (widthPct / 100) * trackPx >= minLabelPx,
     };
   });
