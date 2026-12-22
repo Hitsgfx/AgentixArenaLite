@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.24.0';
+export const VERSION = '0.24.1';
 export const RELEASED = '22 Dec 2026';
 
 export const WHATS_NEW = [
+  'Pause cuts listen to the voice: only real silence is cut, so the start of a word is never clipped. Older videos: press Re-run AI edit once',
   'All 240 templates work: the 35 that said "Not available yet" are built. New in the editor: 18 layouts, such as Website window, Laptop zoom, Filmstrip, Spotlight, Icon orbit, Growth line, Checklist, Glass panel and Screen takeover',
   'B-roll plays inside the new windows (website, laptop, filmstrip, three scenes, takeover, selection box) instead of covering the frame',
   'Arabic and other right-to-left titles and captions now read from the right',

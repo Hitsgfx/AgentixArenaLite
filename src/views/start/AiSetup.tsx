@@ -19,7 +19,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 interface Props {
   name: string; meta: string; thumb: string;
-  srcW: number; srcH: number; srcDur: number; words: Word[];
+  srcW: number; srcH: number; srcDur: number; words: Word[]; quiet?: [number, number][];
   initial: AiChoices;
   /** The face findFace found: "Center" goes back to it. */
   found: { x: number; y: number };
@@ -32,12 +32,12 @@ interface Props {
 }
 
 /** AI edit setup: between transcription and the editor. Nothing is saved until "Edit with AI". */
-export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, initial, found, rerun, onWords, onBack, onRun }: Props) {
+export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, quiet, initial, found, rerun, onWords, onBack, onRun }: Props) {
   const [c, setC] = useState<AiChoices>(() => (canMake(initial.aspect, srcW, srcH) ? initial : { ...initial, aspect: '9:16' }));
   const drag = useRef(false);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<AiChoices>) => setC((x) => ({ ...x, ...p }));
-  const len = useMemo(() => aiSegs({ words, srcDur }, c.cuts).at(-1)?.outE ?? srcDur, [words, srcDur, c.cuts]);
+  const len = useMemo(() => aiSegs({ words, srcDur, quiet }, c.cuts).at(-1)?.outE ?? srcDur, [words, srcDur, quiet, c.cuts]);
   // The output window over the source, as the renderer's cover crop places it (face at 50 % across, 42 % down).
   const out = ASPECTS[c.aspect];
   const cw = Math.min(1, (out.w / out.h) / (srcW / srcH)), ch = Math.min(1, (srcW / srcH) / (out.w / out.h));
