@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { readableName, FAMILY_GROUPS, loadOldStyles } from '../src/lib/oldstyles.ts';
 
 test('readableName drops the family and title-cases', () => {
@@ -40,3 +41,9 @@ test('loadOldStyles falls back to the shipped ready set when the private file is
   String(u).startsWith('/local/') ? new Response('', { status: 404 }) : new Response(JSON.stringify([{ id: 'r3-x' }])), async () => {
   assert.deepEqual((await loadOldStyles()).map((x) => x.id), ['r3-x']);
 }));
+test('shipped looks: unique ids, and every preview file is there', () => {
+  const s = JSON.parse(readFileSync('public/looks/classic/old-styles.json', 'utf8')) as { id: string; previews: Record<string, { still: string; motion: string }> }[];
+  assert.equal(new Set(s.map((x) => x.id)).size, s.length);
+  assert.ok(s.some((x) => x.id === 'TPL_081'));
+  for (const x of s) for (const v of Object.values(x.previews)) for (const f of [v.still, v.motion]) assert.ok(existsSync('public' + f), f);
+});

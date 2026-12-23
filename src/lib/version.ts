@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.25.1';
-export const RELEASED = '22 Dec 2026';
+export const VERSION = '0.25.2';
+export const RELEASED = '23 Dec 2026';
 
 export const WHATS_NEW = [
+  'New template, Classic > Full edits: Crimson Glass News, a near-black studio with crimson light, glass cards, a score chart and numbered points',
   'Premiere package: Drive B-roll is included, clips play inside their website, phone or picture window, and full pages cut in cleanly',
   'Premiere package: opens as a real Premiere project (Premiere 27 or newer). Your original video is cut at each shot with live scale and position; backgrounds, text, captions, voice, music and effects are on their own tracks, sorted into bins',
   'Premiere package: the SRT waits in its own bin with instructions, ready to become an editable caption track',

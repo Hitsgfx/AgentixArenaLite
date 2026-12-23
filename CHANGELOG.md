@@ -2,6 +2,10 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.25.2 · 23 Dec 2026
+
+- New template, Classic > Full edits: Crimson Glass News
+
 ## 0.25.1 · 22 Dec 2026
 
 - Premiere package includes Drive B-roll (it was left out)
