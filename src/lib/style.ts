@@ -5,7 +5,7 @@ import { iconForText } from './icons.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { lockupFromWords } from './kinetic.ts';
 import { STUDY_LAYOUTS } from './layouts.ts';
-import { joinSlash, labelNumber, wordWeight } from './keyword.ts';
+import { joinSlash, labelNumber, versionNumber, wordWeight } from './keyword.ts';
 
 export interface Word { w: string; s: number; e: number; i?: number }
 export interface Seg { srcS: number; srcE: number; outS: number; outE: number }
@@ -158,6 +158,17 @@ const NUM_WORDS: Record<string, string> = { two: '2', three: '3', four: '4', fiv
 const CTA_RE = /\b(follow|subscribe|comment|link|dm|bio|join|register|sign up|signup|click|save this|share)\b/i;
 const LIST_RE = /\b(first|second|third|step|number one|tip|reasons?|ways?)\b/i;
 const ENERGETIC = new Set(['ignite', 'loud', 'pulse', 'signal']);
+
+/** The first figure in a line, for a full-frame graphic; a version ("Gemini 4") is a name, not a figure. */
+export function numberIn(ws: Word[]): string | null {
+  for (const [i, w] of ws.entries()) {
+    const c = clean(w.w);
+    if (versionNumber(ws[i - 1] && clean(ws[i - 1].w), c, i < 2 || ends(ws[i - 2]))) continue;
+    if (NUM_RE.test(c) && /\d/.test(c)) return c;
+    if (NUM_WORDS[c.toLowerCase()]) return NUM_WORDS[c.toLowerCase()];
+  }
+  return null;
+}
 
 function statOf(ws: Word[]): { value: string; label: string } | null {
   for (let i = 0; i < ws.length; i++) {

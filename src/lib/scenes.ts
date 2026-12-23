@@ -5,7 +5,7 @@
 // one accent with a meaning, and a different entrance per scene so cuts never repeat.
 import type { Pack } from './packs';
 import type { Edit, Shot, Word } from './style';
-import { clean, keywordOf } from './style';
+import { clean, keywordOf, numberIn } from './style';
 import { drawIcon, iconFor } from './icons';
 import { setText, resetTracking, lum, lift } from './text';
 import { bezier, clamp01 } from './ease';
@@ -28,8 +28,6 @@ const lmix = (a: number, b: number, t: number) => Math.exp(Math.log(a) + (Math.l
 
 // ---------- planning ----------
 const A_ROLL = new Set(['full', 'punch']);
-const NUM = /^(\$|₹)?\d[\d,.]*(%|k|m|b|x)?$/i;
-const NUM_WORDS: Record<string, string> = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', hundred: '100', thousand: '1,000', million: '1M', billion: '1B' };
 const GROW = /\b(up|grow|growth|more|double|increase|faster|scale|rise|climb|better|higher)\b/i;
 const STEPS = /\b(first|then|next|finally|step|steps|phase|process|start)\b/i;
 const VS = /\b(but|vs|versus|instead|than|old|new|before|after|between)\b/i;
@@ -76,15 +74,6 @@ function planVisuals(edit: Edit, pack: Pack): (Visual | null)[] {
     return { kind, start, key, number, icons, labels: labels.slice(0, 3), text };
   });
 }
-function numberIn(ws: Word[]): string | null {
-  for (const w of ws) {
-    const c = clean(w.w);
-    if (NUM.test(c) && /\d/.test(c)) return c;
-    if (NUM_WORDS[c.toLowerCase()]) return NUM_WORDS[c.toLowerCase()];
-  }
-  return null;
-}
-
 // ---------- shared look ----------
 let noise: HTMLCanvasElement | null = null;
 function grainTile(): HTMLCanvasElement {

@@ -1,8 +1,9 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.25.2';
+export const VERSION = '0.25.3';
 export const RELEASED = '23 Dec 2026';
 
 export const WHATS_NEW = [
+  'Smart AI edit: version numbers stay with their name. "Opus 5.6 scored 65" shows 65 with Opus 5.6 under it (it showed a big 5), and captions keep 5.6 together',
   'New template, Classic > Full edits: Crimson Glass News, a near-black studio with crimson light, glass cards, a score chart and numbered points',
   'Premiere package: Drive B-roll is included, clips play inside their website, phone or picture window, and full pages cut in cleanly',
   'Premiere package: opens as a real Premiere project (Premiere 27 or newer). Your original video is cut at each shot with live scale and position; backgrounds, text, captions, voice, music and effects are on their own tracks, sorted into bins',
