@@ -8,7 +8,7 @@ import { iconFor, OBJECTS_ON } from './icons.ts';
 import { objectFor } from './objects.ts';
 import { toOut } from './director.ts';
 import { stem } from './automatch.ts';
-import { FILL, joinSlash, wordWeight } from './keyword.ts';
+import { FILL, joinSlash, versionNumber, wordWeight } from './keyword.ts';
 
 type Row = LibRow & { fields: NameFields };
 interface Tok { t: string; low: string; s: number; e: number; /** The mark after it: , . ? ! : ; */ p: string; /** Opens a quote. */ q: boolean }
@@ -246,6 +246,8 @@ function read(w: Tok[], app: { name: string; site: string }): Hit[] {
     const m = x.match(/^([$₹€£]?)([\d][\d,]*(?:\.\d+)?)(%|k|m|b|x|\+)?$/), half = x === 'half' && L[i + 1] === 'a' && UNIT[L[i + 2]];
     let v = m ? +m[2].replace(/,/g, '') : half ? 0.5 : NUMW[x] && NUMW[x] >= 5 ? NUMW[x] : /^(twenty|thirty|forty|fifty|sixty|ninety)-/.test(x) ? NUMW[x.split('-')[0]] + (NUMW[x.split('-')[1]] ?? NaN) : NaN; if (Number.isNaN(v)) return;
     if (SERIES.test(L[i - 1] ?? '') || (v >= 1900 && v < 2100 && !m?.[1] && !/,/.test(m?.[2] ?? ''))) return;
+    if (!UNIT[L[i + 1]] && versionNumber(w[i - 1]?.p ? undefined : w[i - 1]?.t, x, i < 2 || /[.?!]/.test(w[i - 2].p))) return; // "Opus 5.6", "Gemini 4"
+    if (i === 0 && !m && w[0].p === ',') return; // "Five, if you…": the number of a point
     let k = half ? i + 2 : i + 1, post = m?.[3]?.toUpperCase() ?? ''; if (UNIT[L[k]]) { if (L[k] === 'percent') post = '%'; else post = ` ${L[k]}`; k++; }
     if (v < 1 && k < n && / (million|billion|thousand)/.test(post)) { v *= { thousand: 1e3, million: 1e6, billion: 1e9 }[post.trim() as 'million']!; post = ''; } // "half a million" counts to 500,000
     if (L[i + 1] === 'to' && L[i - 1] === 'from' && /^[$₹€£]?\d/.test(L[i + 2] ?? '')) return; // the number it starts from
@@ -254,7 +256,7 @@ function read(w: Tok[], app: { name: string; site: string }): Hit[] {
     const of = L[k] === 'out' && L[k + 1] === 'of' && /^\d+$/.test(L[k + 2] ?? '') ? +L[k + 2] : L[i - 1] === 'of' && L[i - 2] === 'out' ? v : undefined, j = of && L[k] === 'out' ? k + 3 : Math.min(n, until(k, 4));
     const per = /^(a|per|every)$/.test(L[k] ?? '') && TIME.test(L[k + 1] ?? '');
     const lab0 = timer ? [w[k]] : of ? gist(w.slice(Math.max(0, i - 5), i), 3) : name(w.slice(k, j), 4), money = m?.[1] || (/^(dollars?|bucks|usd)$/.test(L[k] ?? '') ? '$' : '');
-    const bare = !timer && !of && !per && money && !lab0.some((y) => strong(y) && !/^(dollars?|bucks|usd)$/.test(y.low)), from = last(w.slice(0, i), (y) => !!y.p) + 1, what = bare ? name(w.slice(from, i).filter((y) => !/^(costs?|costing|is|are|around|about|paid|for|only|just|them|me|you|us)$/.test(y.low)), 4) : [], lab = what.some(strong) ? what : lab0, back0 = what.some(strong) && i - w.indexOf(what[0]) <= 7 ? w.indexOf(what[0]) : -1;
+    const bare = !timer && !of && !per && money && !lab0.some((y) => strong(y) && !/^(dollars?|bucks|usd)$/.test(y.low)), from = last(w.slice(0, i), (y) => !!y.p) + 1, what = bare ? name(w.slice(from, i).filter((y) => !/^(costs?|costing|is|are|around|about|paid|for|only|just|them|me|you|us)$/.test(y.low)), 4) : [], who = /^(scored|scores|scoring|got|gets|reached|reaches|hit|hits)$/.test(L[i - 1] ?? '') && i - 1 - from <= 5 ? w.slice(from, i - 1) : [], lab = what.some(strong) ? what : !lab0.some(strong) && who.some(strong) ? who : lab0, back0 = what.some(strong) && i - w.indexOf(what[0]) <= 7 ? w.indexOf(what[0]) : -1;
     const over = /^(over|almost|nearly|about|around)$/.test(L[i - 1] ?? ''), a = back >= 0 ? i - 3 : back0 >= 0 ? back0 : over ? i - 1 : of ? Math.max(0, i - 5) : i;
     put(a, Math.max(k, timer ? k + 1 : j), m || half ? 74 : 60, () => page({ kind: 'count', value: v, ...(back >= 0 && { from: back }), ...(money && { pre: money }), ...(post && { post }), label: money && /^(dollars?|bucks|usd)$/.test(lab.map((y) => y.low).join(' ')) ? '' : per ? `per ${L[k + 1]}` : cap(say(lab)), at: w[i].s, to: r2(Math.max(w[i].e, w[i].s + 0.5)), ...(of && { of }), ...(timer && { timer: true as const }) }));
   });

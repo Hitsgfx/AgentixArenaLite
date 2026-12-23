@@ -1,11 +1,13 @@
 // The mistakes seen in the real AS #088 exports, pinned.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEdit, keywordOf } from '../src/lib/style.ts';
+import { buildEdit, keywordOf, numberIn } from '../src/lib/style.ts';
 import { packById, scriptSubject } from '../src/lib/packs.ts';
 import { FILLER } from '../src/lib/mixed.ts';
 import { loudness } from '../src/lib/loudness.ts';
 import { mixDown } from '../src/lib/sound.ts';
+import { smartPlan } from '../src/lib/smart.ts';
+import { joinSlash } from '../src/lib/keyword.ts';
 
 const say = (s: string) => s.split(' ').map((w, i) => ({ w, s: i * 0.35, e: i * 0.35 + 0.3 }));
 const key = (s: string) => keywordOf(say(s)).toLowerCase();
@@ -68,4 +70,23 @@ test('loudness: a 997 Hz tone at -23 dBFS in both channels reads -23 LUFS, and t
 test('fillers are never the coloured word', () => {
   for (const w of ['of', 'any', 'with', 'Ill', 'the', 'your']) assert.ok(FILLER.test(w), w);
   for (const w of ['notes', 'ChatGPT', 'image', 'glance']) assert.ok(!FILLER.test(w), w);
+});
+
+test('a version number belongs to its name: never a big number, in any mode', () => {
+  const smart = (s: string) => { const w = say('Here is a small thing nobody told you about yet. ' + s + ' Then we looked at the rest of it for a while.'); return smartPlan(w, w.at(-1)!.e + 0.4).scenes.flatMap((x) => (x.graphic?.kind === 'count' ? [(x.graphic as { value: number }).value] : [])); };
+  // as the caption AI hears it: "5" and ".6" are two words
+  assert.equal(joinSlash(say('Opus 5 .6 and GPT 6 .3 Astra')).map((w) => w.w).join(' '), 'Opus 5.6 and GPT 6.3 Astra');
+  assert.equal(joinSlash(say('It has 5. .6 is next')).map((w) => w.w).join(' '), 'It has 5. .6 is next');
+  // the spoken line the mistake was found in, with its real times: it showed 5 "6 scored", 6 "3 Astra scored" and 4 "Neon scored"
+  const heard = "Four, 0.60 0.78|it 1.20 1.32|scores 1.32 1.72|higher. 1.72 2.26|On 2.76 2.90|artificial 2.90 3.38|analysis, 3.38 4.04|an 4.22 4.36|independent 4.36 4.82|ranking, 4.82 5.30|Opus 5.72 6.00|5 6.00 6.34|.6 6.34 6.96|scored 6.96 7.40|65. 7.40 8.24|OpenAI's 8.84 9.58|GPT 9.58 9.96|6 9.96 10.30|.3 10.30 10.82|Astra 10.82 11.30|scored 11.30 11.68|61. 11.68 12.40|Google's 13.00 13.40|Gemini 13.40 13.68|4 13.68 14.06|Neon 14.06 14.42|scored 14.42 14.94|59. 14.94 15.68|Five, 16.24 16.48|if 16.82 17.06|you 17.06 17.24|use 17.24 17.52|Claude 17.52 17.78|for 17.78 18.14|free, 18.14 18.46|you 18.46 18.78|now 18.78 19.04|get 19.04 19.28|the 19.28 19.42|new 19.42 19.66|Sonnet 19.66 20.16|automatically. 20.16 20.92".split('|').map((x) => { const [w, s, e] = x.split(' '); return { w, s: +s, e: +e }; });
+  const counts = smartPlan(heard, heard.at(-1)!.e + 0.4).scenes.flatMap((x) => (x.graphic?.kind === 'count' ? [x.graphic as { value: number; label: string }] : [])).map((g) => [g.value, g.label]);
+  assert.deepEqual(counts, [[65, 'Opus 5.6'], [61, "OpenAI's GPT 6.3 Astra"], [59, "Google's Gemini 4 Neon"]]);
+  for (const s of ['Gemini 4 is out now for everyone.', 'We tested it with GPT 5 for a week.', 'Five, if you use Claude for free, you get it too.']) assert.deepEqual(smart(s), [], s);
+  // real figures stay
+  for (const [s, v] of [['You can download over 1,000 Excel templates right now.', 1000], ['We tested 5 tools for a week.', 5], ['It is rated 4.8 stars by users.', 4.8], ['In America 40 people tried it.', 40], ['Five tools do the same job.', 5]] as [string, number][]) assert.ok(smart(s).includes(v), `${s} -> ${smart(s)}`);
+  const tail = ' and then we keep talking about the rest of this for a while longer.';
+  for (const s of ['We tested it with Opus 5 .6 for a whole week', 'Then came version 2.5 of the app']) assert.deepEqual(stats('Here is the first line of the video. ' + s + tail), [], s);
+  assert.ok(stats('Here is the first line of the video. The average is 4.8 stars from buyers' + tail).includes('4.8'));
+  assert.equal(numberIn(say('We tested Gemini 4 Neon today')), null);
+  assert.equal(numberIn(say('We tested 4 tools today')), '4');
 });

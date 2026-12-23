@@ -22,9 +22,17 @@ export function wordWeight(word: string, at: { start?: boolean; end?: boolean } 
 
 /** Words that name a place in a series: "Part 1" or "step 2" is a label, not a figure. */
 const SERIES = /^(part|step|tip|number|no|day|week|month|chapter|episode|ep|level|phase|version|rule|reason|way|page|season|lesson|module|round|act|scene|point|option|method|hack|trick|idea|mistake|question|section|stage)$/i;
+/** Names that take a version even as the first word of a line, where a capital letter says nothing. */
+const MODEL = /^(claude|opus|sonnet|haiku|fable|gemini|gemma|grok|llama|mistral|qwen|kimi|deepseek|midjourney|veo|sora|kling|seedance|runway|pixel|galaxy|windows|android)$/i;
+/** True when a bare number is the version in a name: "Opus 5.6", "Gemini 4 Neon", "GPT 5". prevStarts: the name opens its sentence. */
+export function versionNumber(prev: string | undefined, n: string, prevStarts: boolean): boolean {
+  if (!prev || !/^\d{1,2}(\.\d+)*$/.test(n) || +n.split('.')[0] >= 20) return false;
+  return MODEL.test(prev) || /^version$/i.test(prev) || /\p{Lu}.*\p{Lu}/u.test(prev) || (!prevStarts && /^\p{Lu}/u.test(prev));
+}
 /** True when a bare number is a label, a year or a product version, so it must not become a big statistic. */
 export function labelNumber(prev: string | undefined, raw: string, prevStarts: boolean): boolean {
   const n = raw.replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, '');
+  if (versionNumber(prev, n, prevStarts)) return true;
   if (!/^\d+$/.test(n)) return false; // $, %, k, decimals and separators are always figures
   return SERIES.test(prev ?? '') || (!!prev && !prevStarts && /^\p{Lu}/u.test(prev)) || /^(19|20)\d\d$/.test(n) || /[.?!]$/.test(raw.trim());
 }
@@ -35,6 +43,7 @@ export function joinSlash<T extends { w: string; e: number }>(words: T[]): T[] {
   const low = (w?: T) => (w?.w ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), out: T[] = [];
   for (let i = 0; i < words.length; i++) {
     if (out.length && /^[-.][a-z]{2,}/i.test(words[i].w.trim()) && !/[.?!,]$/.test(out.at(-1)!.w.trim())) { const last = out.pop()!; out.push({ ...last, w: last.w.trimEnd() + words[i].w.trim(), e: words[i].e }); continue; } // "pesticide" "-free", "openarena" ".ai"
+    if (out.length && /^\.\d/.test(words[i].w.trim()) && /\d$/.test(out.at(-1)!.w.trim())) { const last = out.pop()!; out.push({ ...last, w: last.w.trimEnd() + words[i].w.trim(), e: words[i].e }); continue; } // "5" ".6": the caption AI splits decimals
     const w = words[i], next = words[i + 1], prev = words[i - 1];
     const near = words.slice(Math.max(0, i - 4), i), cue = near.some((x, k) => SAYS.test(low(x)) && !near.slice(k).some((y) => /[.?!]["”’]?$/.test(y.w.trim())));
     const told = /^(tell|ask)$/.test(low(words[i - 2])) && low(prev) !== 'to';

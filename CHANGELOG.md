@@ -2,6 +2,11 @@
 
 The app shows the full notes under More → What's new.
 
+## 0.25.3 · 23 Dec 2026
+
+- Smart AI edit no longer reads version numbers as scores: "Opus 5.6 scored 65" shows 65, with the name under it
+- Captions keep decimals such as 5.6 together
+
 ## 0.25.2 · 23 Dec 2026
 
 - New template, Classic > Full edits: Crimson Glass News
