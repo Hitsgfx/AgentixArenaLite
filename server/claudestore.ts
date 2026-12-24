@@ -1,4 +1,4 @@
-// Claude edit's private files on this Mac: .agentix/claude (git ignores it). The website will need its own private store.
+// Claude edit's private files on this Mac: .agentix/claude (git ignores it). The website's are in claudeblob.ts.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Kit, Learned, Store } from '../src/lib/claudeserver.ts';

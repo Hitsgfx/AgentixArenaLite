@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
 import { planOf, scriptOf } from '../src/lib/claudeplan.ts';
 import { MOCKS, PLAIN, SCHEMA, type ClaudeOut, type ClaudeScene } from '../src/lib/claudeschema.ts';
-import { costOf, handleClaude, MODEL, plain, promptOf, readAsk, skillsFor, type Ask, type Kit, type Learned, type Store } from '../src/lib/claudeserver.ts';
-import { handleLogin } from '../src/lib/session.ts';
+import { blobStore, type Files } from '../server/claudeblob.ts';
+import { costOf, handleClaude, HOLD, MODEL, readKit, plain, promptOf, readAsk, skillsFor, type Ask, type Kit, type Learned, type Store } from '../src/lib/claudeserver.ts';
+import { handleLogin, signedIn } from '../src/lib/session.ts';
 import { ICONS } from '../src/lib/icons.ts';
 import { nearest } from '../src/lib/meaning.ts';
 import { readPlan } from '../src/lib/director.ts';
@@ -81,32 +82,55 @@ const fake = (answer: string, stop_reason = 'end_turn', fail?: Error) => {
   const client = { beta: { messages: { stream: (b: any) => { calls.push(b); return { async *[Symbol.asyncIterator]() { yield { type: 'message_start', message: { usage: { ...usage, output_tokens: 1 } } }; if (fail) throw fail; for (let i = 0; i < answer.length; i += 50) yield { type: 'content_block_delta', delta: { type: 'text_delta', text: answer.slice(i, i + 50) } }; }, finalMessage: async () => ({ stop_reason, usage, content: [{ type: 'text', text: answer }] }) }; } } } } as unknown as Anthropic;
   return { client, calls };
 };
+const parts = { signedIn, schema: SCHEMA };
 const lines = async (r: Response) => (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
 
 test('only the signed-in admin gets in, and the month\'s limit stops it', async () => {
   const f = fake(JSON.stringify(good()));
-  for (const m of ['GET', 'POST', 'PUT']) assert.equal((await handleClaude(req(m, m === 'GET' ? undefined : ask, ''), env, shelf().store, f.client)).status, 401);
-  assert.equal((await handleClaude(req('POST', ask), env, shelf(25).store, f.client)).status, 402); assert.equal((await handleClaude(req('POST', ask), { ...env, CLAUDE_LIMIT_USD: '0' }, shelf().store, f.client)).status, 402);
+  for (const m of ['GET', 'POST', 'PUT']) assert.equal((await handleClaude(req(m, m === 'GET' ? undefined : ask, ''), env, shelf().store, parts, f.client)).status, 401);
+  assert.equal((await handleClaude(req('POST', ask), env, shelf(25).store, parts, f.client)).status, 402); assert.equal((await handleClaude(req('POST', ask), { ...env, CLAUDE_LIMIT_USD: '0' }, shelf().store, parts, f.client)).status, 402);
   assert.equal(f.calls.length, 0, 'nothing was asked, so nothing was spent');
-  const g = await (await handleClaude(req('GET'), { ...env, ANTHROPIC_API_KEY: '' }, shelf().store)).json(); assert.deepEqual([g.ready, g.limit], [false, 25]); assert.match(g.why, /key/);
+  const g = await (await handleClaude(req('GET'), { ...env, ANTHROPIC_API_KEY: '' }, shelf().store, parts)).json(); assert.deepEqual([g.ready, g.limit], [false, 25]); assert.match(g.why, /key/);
 });
 test('an edit: the plan comes back in lines, the cost is counted, the key and the brief stay on the server', async () => {
-  const f = fake(JSON.stringify(good())), h = shelf(), r = await handleClaude(req('POST', ask), env, h.store, f.client), ls = await lines(r), last = ls.at(-1);
+  const f = fake(JSON.stringify(good())), h = shelf(), r = await handleClaude(req('POST', ask), env, h.store, parts, f.client), ls = await lines(r), last = ls.at(-1);
   assert.equal(last.type, 'done'); assert.deepEqual(last.out, good()); assert.ok(ls.filter((l) => l.type === 'scenes').length > 1); assert.deepEqual(last.skills, ['a']);
   assert.equal(costOf(usage), (1000 * 4 + 4000 * 5 + 10000 * 0.2 + 2000 * 20) / 1e6); assert.ok(Math.abs(h.s.spent - costOf(usage)) < 1e-9);
   assert.doesNotMatch(JSON.stringify(ls), /CORE|SHEET|PACK/); const b = f.calls[0]; assert.equal(b.model, MODEL); assert.equal(b.output_config.format.schema, SCHEMA); assert.ok(b.system.every((x: any) => x.cache_control));
 });
 test('what goes wrong is said plainly, and what it cost still counts', async () => {
-  for (const [stop, re] of [['refusal', /declined/], ['max_tokens', /too long/], ['schema_enforcement_failed', /did not fit/]] as const) { const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, fake('{', stop).client))).at(-1); assert.equal(l.type, 'error'); assert.match(l.message, re); assert.ok(h.s.spent > 0); }
-  const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, fake('', 'end_turn', new Error('secret detail sk-ant-123')).client))).at(-1); assert.doesNotMatch(l.message, /secret|sk-ant/); assert.ok(h.s.spent > 0);
+  for (const [stop, re] of [['refusal', /declined/], ['max_tokens', /too long/], ['schema_enforcement_failed', /did not fit/]] as const) { const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, parts, fake('{', stop).client))).at(-1); assert.equal(l.type, 'error'); assert.match(l.message, re); assert.ok(h.s.spent > 0); }
+  const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, parts, fake('', 'end_turn', new Error('secret detail sk-ant-123')).client))).at(-1); assert.doesNotMatch(l.message, /secret|sk-ant/); assert.ok(h.s.spent > 0);
   assert.match(plain(new Anthropic.APIConnectionError({ message: 'x' })), /internet/);
 });
 test('the first try uses the template\'s skills, the third adds another; a wish and what was taught go along', async () => {
   assert.deepEqual([0, 1, 2, 3].map((r) => skillsFor(kit, 'TPL_081', r)), [['a'], ['a'], ['a', 'b'], ['a', 'b', 'c']]); assert.deepEqual(skillsFor(kit, 'other', 0), ['b']);
-  const h = shelf(); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: '  Fewer   figures ' }), env, h.store)).status, 200); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: ' ' }), env, h.store)).status, 400);
+  const h = shelf(); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: '  Fewer   figures ' }), env, h.store, parts)).status, 200); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: ' ' }), env, h.store, parts)).status, 400);
   const p = promptOf(kit, h.s.learned, { ...ask, wish: 'Calmer ending', before: good(), problems: ['Scene 2: too short'] }); assert.match(p.system[1].text, /SHEET[\s\S]*- Fewer figures[\s\S]*PACK A/); assert.match(p.user, /Calmer ending/); assert.match(p.user, /Scene 2: too short/);
   assert.equal(p.system[0].text, 'CORE', 'the brief is the same every time, so it stays in the cache'); assert.doesNotMatch(promptOf(kit, h.s.learned, { ...ask, template: { id: 'other', name: 'Mint' } }).system[1].text, /Fewer figures/);
 });
 test('a request that is too big or misshapen is turned away before anything is spent', () => {
   assert.ok(readAsk(ask)); for (const bad of [null, {}, { ...ask, script: '' }, { ...ask, script: 'x'.repeat(60001) }, { ...ask, clips: Array(101).fill({ id: 'c', name: 'n' }) }, { ...ask, wish: 'x'.repeat(1001) }, { ...ask, problems: [1] }, { ...ask, template: { id: 1, name: 'x' } }]) assert.equal(readAsk(bad), null);
+});
+
+// ---------- the website's store ----------
+/** A private Blob store in memory: every write gets a new tag, and a write with an old one is refused. */
+const files = () => { const m = new Map<string, { text: string; tag: string }>(); let n = 0; const f: Files = { read: async (p) => { await new Promise((r) => setTimeout(r, 1)); return m.get(p) ?? null; }, write: async (p, text, tag) => { if (m.get(p)?.tag !== tag) return false; m.set(p, { text, tag: `t${++n}` }); return true; } }; return { m, f }; };
+test('on the website the instructions are loaded from a file, privately, and only a right one', async () => {
+  const { m, f } = files(), store = blobStore(f), state = async () => (await handleClaude(req('GET'), env, store, parts)).json();
+  const a = await state(); assert.deepEqual([a.ready, a.kit], [false, false]); assert.match(a.why, /not loaded on this site/); assert.equal((await handleClaude(req('POST', ask), env, store, parts)).status, 503);
+  for (const bad of [{ hello: 1 }, { ...kit, core: '' }, { ...kit, packs: { a: 'x' } }, { ...kit, other: null }, { ...kit, core: 'x'.repeat(40001) }]) { assert.equal(readKit(bad), null); assert.equal((await handleClaude(req('PUT', { kit: bad }), env, store, parts)).status, 400); }
+  assert.equal((await handleClaude(req('PUT', { kit }, ''), env, store, parts)).status, 401); assert.equal(m.size, 0);
+  for (let i = 0; i < 2; i++) assert.equal((await handleClaude(req('PUT', { kit }), env, store, parts)).status, 200); // a second time replaces it
+  const b = await state(); assert.deepEqual([b.ready, b.kit, b.why], [true, true, '']); assert.doesNotMatch(JSON.stringify(b), /CORE|SHEET|PACK/);
+  const local = await (await handleClaude(req('GET'), env, shelf().store, parts)).json(); assert.equal('kit' in local, false); assert.equal((await handleClaude(req('PUT', { kit }), env, shelf().store, parts)).status, 400, 'this computer keeps its own files');
+});
+test('edits that end at the same moment are all counted, and the cost is held while one runs', async () => {
+  const { f } = files(), store = blobStore(f); await Promise.all([1, 2, 3, 4, 5].map(() => store.spend('2026-12', 0.1))); assert.ok(Math.abs((await store.spent('2026-12')) - 0.5) < 1e-9);
+  await store.teach({ template: '*', text: 'Calm', at: '' }); assert.equal((await store.learned()).length, 1); assert.ok(Math.abs((await store.spent('2026-12')) - 0.5) < 1e-9);
+  const h = shelf(), c = fake(JSON.stringify(good())), r = await handleClaude(req('POST', ask), env, h.store, parts, c.client); assert.ok(h.s.spent >= HOLD || h.s.spent > 0, 'counted before the answer is in'); await r.text(); assert.ok(Math.abs(h.s.spent - costOf(usage)) < 1e-9);
+});
+test('when the store can not be reached nothing is asked, and a plan is never lost over bookkeeping', async () => {
+  const c = fake(JSON.stringify(good())), down = { ...shelf().store, spent: async () => { throw new Error('down'); } }; for (const m of ['GET', 'POST']) assert.equal((await handleClaude(req(m, m === 'GET' ? undefined : ask), env, down, parts, c.client)).status, 503); assert.equal(c.calls.length, 0);
+  let n = 0; const later = { ...shelf().store, spend: async () => { if (n++) throw new Error('down'); } }; assert.equal((await lines(await handleClaude(req('POST', ask), env, later, parts, c.client))).at(-1).type, 'done');
 });

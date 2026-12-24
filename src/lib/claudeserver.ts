@@ -1,13 +1,16 @@
-// Server only: asks Claude for a scene plan. The key stays here. Never import it from the app. vite.config.ts serves it on this Mac.
+// Server only: asks Claude for a scene plan. The key stays here. Never import it from the app. api/claude.ts serves it on the website, vite.config.ts
+// on this Mac. Its own files come in as Parts: Vercel can't follow an import that ends in .ts, and Node's tests need one that does.
 import Anthropic from '@anthropic-ai/sdk';
-import { SCHEMA, type ClaudeOut } from './claudeschema.ts';
-import { signedIn, type AdminEnv } from './session.ts';
+import type { ClaudeOut } from './claudeschema.ts';
+import type { AdminEnv, signedIn } from './session.ts';
 
 /** The private texts: the brief, a sheet per template, a rule pack per skill, and what the user taught it. They are not in the repository. */
 export interface Kit { core: string; packs: Record<string, { about: string; text: string }>; templates: Record<string, { sheet: string; tags: string[]; spare: string[] }>; other: { tags: string[]; spare: string[] } }
 export interface Learned { template: string; text: string; at: string }
 export interface Store {
   kit(): Promise<Kit | null>;
+  /** Only where the texts are loaded from the page: the website. */
+  saveKit?(k: Kit): Promise<void>;
   learned(): Promise<Learned[]>; teach(l: Learned): Promise<void>;
   /** Dollars spent in a month ("2026-12"). */
   spent(month: string): Promise<number>; spend(month: string, usd: number): Promise<void>;
@@ -16,7 +19,11 @@ export interface Store {
 export interface Ask { script: string; clips: { id: string; name: string }[]; template: { id: string; name: string; note?: string }; round: number; before?: ClaudeOut; problems?: string[]; wish?: string }
 export type Line = { type: 'scenes'; n: number } | { type: 'done'; out: ClaudeOut; usd: number; skills: string[] } | { type: 'error'; message: string };
 
+export interface Parts { signedIn: typeof signedIn; schema: Record<string, unknown> }
+
 export const MODEL = 'claude-opus-5-6', LIMIT = 25;
+/** Counted before each request and put right after it, so an answer that breaks off is never free, and two at once can't pass the limit unseen. */
+export const HOLD = 0.3;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const month = (now: number) => new Date(now).toISOString().slice(0, 7);
 const limitOf = (env: AdminEnv) => { const n = Number(env.CLAUDE_LIMIT_USD); return env.CLAUDE_LIMIT_USD && Number.isFinite(n) && n >= 0 ? n : LIMIT; };
@@ -31,6 +38,14 @@ export function readAsk(x: any): Ask | null {
   if (x.problems && (!Array.isArray(x.problems) || x.problems.length > 60 || !x.problems.every((p: unknown) => str(p, 400)))) return null;
   if ((x.wish && !str(x.wish, 1000)) || (x.template.note && !str(x.template.note, 600)) || (x.before && JSON.stringify(x.before).length > 120000)) return null;
   return { script: x.script, clips: x.clips, template: x.template, round: Math.min(3, Math.max(0, Number(x.round) || 0)), before: x.before, problems: x.problems, wish: x.wish };
+}
+
+/** The private texts, from the file the user loads. null = not that file. */
+export function readKit(x: any): Kit | null {
+  const texts = (t: any) => !!t && Array.isArray(t.tags) && Array.isArray(t.spare) && [...t.tags, ...t.spare].every((k: unknown) => str(k, 40)), map = (m: any) => !!m && typeof m === 'object' && !Array.isArray(m) && Object.keys(m).length <= 400;
+  if (!x || !str(x.core, 40000) || !x.core.trim() || !map(x.packs) || !map(x.templates) || !texts(x.other)) return null;
+  if (!Object.values(x.packs).every((p: any) => str(p?.about, 200) && str(p?.text, 20000)) || !Object.values(x.templates).every((t: any) => str(t?.sheet, 8000) && texts(t))) return null;
+  return { core: x.core, packs: x.packs, templates: x.templates, other: x.other };
 }
 
 /** The skills for this round: the template's own, and from the third try on one more that was not used yet. */
@@ -61,14 +76,19 @@ const said = (m: string) => Object.assign(new Error(m), { name: 'Said' });
 
 /**
  * GET: is Claude edit ready here, and what was spent this month. POST an Ask: lines of JSON, one per piece of news, the plan last.
- * PUT { template, text }: remember this for the next edits.
+ * PUT { template, text }: remember this for the next edits. PUT { kit }: load the private texts, on the website.
  */
-export async function handleClaude(req: Request, env: AdminEnv, store: Store, client?: Anthropic, now = Date.now()): Promise<Response> {
-  if (!(await signedIn(req, env, now))) return json(401, { error: 'Sign in first' });
-  const key = env.ANTHROPIC_API_KEY, kit = await store.kit().catch(() => null), limit = limitOf(env), used = await store.spent(month(now));
-  if (req.method === 'GET') return json(200, { ready: !!(kit && (key || client)), why: !kit ? 'The Claude texts are missing on this computer.' : !key && !client ? 'No Claude key yet.' : '', spent: +used.toFixed(2), limit });
+export async function handleClaude(req: Request, env: AdminEnv, store: Store, parts: Parts, client?: Anthropic, now = Date.now()): Promise<Response> {
+  if (!(await parts.signedIn(req, env, now))) return json(401, { error: 'Sign in first' });
+  try { return await answer(req, env, store, parts, client, now); } catch (e) { console.error('claude edit store', (e as Error)?.name); return json(503, { error: 'Claude edit could not reach its storage. Try again in a minute.' }); } // nothing is asked when the limit can't be read
+}
+async function answer(req: Request, env: AdminEnv, store: Store, parts: Parts, client: Anthropic | undefined, now: number): Promise<Response> {
+  const key = env.ANTHROPIC_API_KEY, limit = limitOf(env), [kit, used] = await Promise.all([store.kit(), store.spent(month(now))]);
+  if (req.method === 'GET') return json(200, { ready: !!(kit && (key || client)), why: [...(kit ? [] : [store.saveKit ? 'Claude\'s instructions are not loaded on this site yet.' : 'The Claude texts are missing on this computer.']), ...(key || client ? [] : ['No Claude key yet.'])].join(' '), spent: +used.toFixed(2), limit, ...(store.saveKit && { kit: !!kit }) });
   if (req.method === 'PUT') {
-    const b = await req.json().catch(() => null) as { template?: unknown; text?: unknown } | null; if (!str(b?.template, 80) || !str(b?.text, 300) || !b.text.trim()) return json(400, { error: 'Nothing to remember' });
+    const b = await req.json().catch(() => null) as { template?: unknown; text?: unknown; kit?: unknown } | null;
+    if (b?.kit && store.saveKit) { const k = readKit(b.kit); if (!k) return json(400, { error: 'That is not the file with Claude\'s instructions.' }); await store.saveKit(k); return json(200, { ok: true }); }
+    if (!str(b?.template, 80) || !str(b?.text, 300) || !b.text.trim()) return json(400, { error: 'Nothing to remember' });
     await store.teach({ template: b.template, text: b.text.trim().replace(/\s+/g, ' '), at: new Date(now).toISOString().slice(0, 10) }); return json(200, { ok: true });
   }
   if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
@@ -76,16 +96,17 @@ export async function handleClaude(req: Request, env: AdminEnv, store: Store, cl
   if (used >= limit) return json(402, { error: `The monthly limit of $${limit} for Claude edit is reached. Smart AI edit still works.` });
   const ask = readAsk(await req.json().catch(() => null)); if (!ask) return json(400, { error: 'That request could not be read.' });
   const { system, user, skills } = promptOf(kit, await store.learned().catch(() => []), ask), api = client ?? new Anthropic({ apiKey: key, authToken: null, baseURL: env.CLAUDE_BASE_URL || 'https://api.anthropic.com', maxRetries: 2 }), stop = new AbortController(), enc = new TextEncoder();
+  await store.spend(month(now), HOLD); let held = true;
   req.signal?.addEventListener('abort', () => stop.abort());
   const body = new ReadableStream<Uint8Array>({
     async start(out) {
       const send = (l: Line) => { try { out.enqueue(enc.encode(JSON.stringify(l) + '\n')); } catch { stop.abort(); } }; // the page went away
       let u: Parameters<typeof costOf>[0] | null = null, text = '', n = 0;
-      const pay = async () => { if (u) { const usd = costOf({ ...u, output_tokens: Math.max(u.output_tokens, Math.round(text.length / 3)) }); u = null; await store.spend(month(now), usd); return usd; } return 0; }; // also what a stopped answer cost
+      const pay = async () => { if (!held) return 0; held = false; const usd = u ? costOf({ ...u, output_tokens: Math.max(u.output_tokens, Math.round(text.length / 3)) }) : 0; await store.spend(month(now), usd - HOLD).catch(() => console.error('claude edit: cost not put right')); return usd; }; // also what a stopped answer cost
       try {
         const stream = api.beta.messages.stream({
           model: MODEL, max_tokens: 32000, thinking: { type: 'adaptive' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-          output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } }, system, messages: [{ role: 'user', content: user }],
+          output_config: { effort: 'medium', format: { type: 'json_schema', schema: parts.schema } }, system, messages: [{ role: 'user', content: user }],
         }, { signal: stop.signal });
         for await (const e of stream) if (e.type === 'message_start') u = e.message.usage; else if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') { text += e.delta.text; const k = text.split('"phrase"').length - 1; if (k > n) send({ type: 'scenes', n: (n = k) }); }
         const m = await stream.finalMessage(); u = m.usage; text = ''; const usd = await pay();
@@ -95,7 +116,7 @@ export async function handleClaude(req: Request, env: AdminEnv, store: Store, cl
         const last = m.content.filter((b) => b.type === 'text').at(-1); let plan: ClaudeOut;
         try { plan = JSON.parse(last?.text ?? ''); } catch { throw said('Claude\'s answer did not fit the plan format. Try again.'); }
         send({ type: 'done', out: plan, usd, skills });
-      } catch (e) { await pay().catch(() => {}); if (!stop.signal.aborted) { console.error('claude edit', e instanceof Anthropic.APIError ? `${e.status} ${e.name}` : (e as Error)?.name); send({ type: 'error', message: plain(e) }); } }
+      } catch (e) { await pay(); if (!stop.signal.aborted) { console.error('claude edit', e instanceof Anthropic.APIError ? `${e.status} ${e.name}` : (e as Error)?.name); send({ type: 'error', message: plain(e) }); } }
       try { out.close(); } catch { /* closed already */ }
     },
     cancel() { stop.abort(); },

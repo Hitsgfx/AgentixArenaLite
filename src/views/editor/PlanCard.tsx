@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Plan } from '../../lib/director';
-import { CLAUDE_SENDS, claudeState, type ClaudeState } from '../../lib/claudeedit';
+import { CLAUDE_SENDS, claudeState, loadKit, type ClaudeState } from '../../lib/claudeedit';
 import { MorphGroup } from '../../components/Morph';
 
 interface Props {
@@ -38,6 +38,7 @@ export default function PlanCard({ plan, onSmart, onClaude, step, onStop, onTeac
     setWish(''); setKeep(false);
     return said + (keep ? ' Remembered for this template.' : '');
   });
+  const kitInput = useRef<HTMLInputElement>(null);
   const mine = !!plan && (plan.by === 'smart') === (who === 'smart'), claude = plan?.claude, live = who === 'claude' && !!state?.ready;
   return (
     <div className="card">
@@ -75,7 +76,9 @@ export default function PlanCard({ plan, onSmart, onClaude, step, onStop, onTeac
       {note && <div className="note" style={{ marginTop: 6 }}>{note}</div>}
       {live && claude?.missing && !step && <div className="hint">Would have helped: {claude.missing}</div>}
       {live && <div className="hint">{CLAUDE_SENDS} About ${state.spent.toFixed(2)} of ${state.limit} used this month.</div>}
+      {who === 'claude' && state?.kit !== undefined && !step && <button className="btn btn-g btn-sm" style={{ marginTop: 8 }} disabled={busy} onClick={() => kitInput.current?.click()}>{state.kit ? 'Update Claude\'s instructions' : 'Load Claude\'s instructions'}</button>}
       {err && <div className="err" role="alert">{err}</div>}
+      <input ref={kitInput} type="file" accept=".json" hidden aria-label="Claude's instructions file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(async () => { await loadKit(f); return 'Claude\'s instructions are loaded.'; }); }} />
       <input ref={input} type="file" multiple accept=".json,image/*" hidden aria-label="Scene plan files" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void run(() => onLoad(f)); }} />
     </div>
   );

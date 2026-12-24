@@ -12,13 +12,18 @@ import type { Seg } from './style';
 
 /** What leaves the computer, said wherever Claude edit is started. */
 export const CLAUDE_SENDS = 'Sends the words, their times and the names of matching library clips to Claude. Never your video or sound.';
-export interface ClaudeState { ready: boolean; why: string; spent: number; limit: number }
+export interface ClaudeState { ready: boolean; why: string; spent: number; limit: number; /** Only on the website: are the private texts loaded? */ kit?: boolean }
 /** null = this site has no Claude edit. */
 export async function claudeState(): Promise<ClaudeState | null> {
   try { const r = await fetch('/api/claude'); return r.ok && /json/.test(r.headers.get('content-type') ?? '') ? await r.json() : null; } catch { return null; }
 }
 export async function teachClaude(template: string, text: string): Promise<void> {
   const r = await fetch('/api/claude', { method: 'PUT', body: JSON.stringify({ template, text }) }); if (!r.ok) throw new Error('That could not be saved.');
+}
+/** Loads the private texts into the website's own store, from the file on the user's computer. */
+export async function loadKit(file: File): Promise<void> {
+  const kit = await file.text().then(JSON.parse).catch(() => null), r = kit && (await fetch('/api/claude', { method: 'PUT', body: JSON.stringify({ kit }) }));
+  if (!r?.ok) throw new Error((await r?.json().catch(() => null))?.error ?? 'That is not the file with Claude\'s instructions.');
 }
 async function ask(a: Ask, onScenes: (n: number) => void, signal: AbortSignal): Promise<Extract<Line, { type: 'done' }>> {
   const r = await fetch('/api/claude', { method: 'POST', body: JSON.stringify(a), signal });

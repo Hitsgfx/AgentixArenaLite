@@ -52,14 +52,14 @@ const localApi = (env: AdminEnv): Plugin => {
         res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
       } catch (e) { next(e); }
     });
-    // Claude edit runs on this Mac only for now: the website has no route for it, so its page shows the steps by hand.
+    // On this Mac Claude edit keeps its private texts in .agentix/claude; the website (api/claude.ts) keeps them in its private Blob store.
     const claude = fileStore(new URL('./.agentix/claude', import.meta.url).pathname.replace(/%20/g, ' '));
     middlewares.use('/api/claude', async (req, res, next) => {
       try {
-        const { handleClaude } = await import('./src/lib/claudeserver.ts'), gone = new AbortController(); let body = '';
+        const { handleClaude } = await import('./src/lib/claudeserver.ts'), { SCHEMA } = await import('./src/lib/claudeschema.ts'), gone = new AbortController(); let body = '';
         for await (const c of req) { body += c; if (body.length > 400000) { res.writeHead(413).end(); return; } }
         res.on('close', () => gone.abort());
-        const r = await handleClaude(new Request('http://localhost/api/claude', { method: req.method, headers: { cookie: req.headers.cookie ?? '' }, body: body || undefined, signal: gone.signal }), env, claude);
+        const r = await handleClaude(new Request('http://localhost/api/claude', { method: req.method, headers: { cookie: req.headers.cookie ?? '' }, body: body || undefined, signal: gone.signal }), env, claude, { signedIn, schema: SCHEMA });
         res.writeHead(r.status, Object.fromEntries(r.headers));
         if (r.body) await pipeline(Readable.fromWeb(r.body as ReadableStream), res).catch(() => {}); else res.end();
       } catch (e) { next(e); }

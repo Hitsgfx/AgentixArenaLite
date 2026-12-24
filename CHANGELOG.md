@@ -2,6 +2,13 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.0 · 24 Dec 2026
+
+- Claude edit on the website (api/claude.ts): the same edit, repair rounds and monthly limit as on the dev server
+- Its private instructions, what it was taught and the month's spending are kept in the project's private Blob store; the instructions are loaded once from a file, in Style, Who edits, Claude
+- Each request holds $0.30 of the limit until its real cost is known, so a broken connection is never free
+- Without a key or instructions the page says what is missing, and Smart AI edit works as before
+
 ## 0.28.0 · 24 Dec 2026
 
 - Final check: a page with a picture of every shot, drawn like the export, and marks for titles that stop mid-phrase, cut-short numbers, text off the edge, captions over titles, text over the face, empty shots, missing B-roll and cuts inside a word. It never blocks an export and sends nothing out
