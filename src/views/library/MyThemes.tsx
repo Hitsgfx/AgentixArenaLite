@@ -34,11 +34,13 @@ export default function MyThemes({ onUseTemplate, toast }: Props) {
     if (!t || typeof t === 'string') { toast(t ?? 'No colours found in that file.'); return; }
     setDraft(t); toast('Opened. Check it, then press Save.');
   };
+  // One look from each theme, so the first choices differ.
+  const starters = useMemo(() => [...new Map(looks.map((t) => [t.group, t])).values()].slice(0, 8), [looks]);
   const preview = useMemo(() => draft && { packId: draft.look.packId, palette: draft.look.palette, fonts: draft.look.fonts, cap: draft.look.capStyle, motif: draft.look.motif, layout: demoLayout({ look: draft.look } as Template) }, [draft]);
 
   return (
     <div className="mythemes">
-      <p className="note">Make your own look from any template: its colours, fonts and captions. Themes stay in this browser. Export one to share it as a file; Import opens a theme file or a StyleRef STYLE.md.</p>
+      <p className="note">Your own looks: colours, fonts and captions. They stay in this browser. Export one to share it as a file.</p>
       <div className="row" style={{ gap: 8, marginBottom: 16 }}>
         <select className="sel" style={{ width: 280 }} value="" aria-label="Start a theme from a template" onChange={(e) => { const t = looks.find((x) => x.id === e.target.value); if (t) setDraft(fromLook(t)); }}>
           <option value="">New theme from a template…</option>
@@ -76,7 +78,20 @@ export default function MyThemes({ onUseTemplate, toast }: Props) {
         </div>
       )}
 
-      {!mine.length && !draft && <div className="note">No themes yet. Pick a template above to start one.</div>}
+      {!mine.length && !draft && (
+        <section className="lib-start">
+          <h2>Make your first theme</h2>
+          <p className="note">Pick a look, change its colours and fonts, press Save.</p>
+          <div className="theme-grid">
+            {starters.map((t) => (
+              <button key={t.id} type="button" className="card theme-card starter" onClick={() => setDraft(fromLook(t))}>
+                <canvas ref={reg('start' + t.id, { packId: t.look!.packId, palette: t.look!.palette, fonts: t.look!.fonts, cap: t.look!.capStyle, motif: t.look!.motif, layout: demoLayout(t) })} width={162} height={288} className="theme-prev" />
+                <span className="card-t">{t.name}</span><span className="btn btn-g btn-sm">Make it mine</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="theme-grid">
         {mine.map((t) => (
           <div key={t.id} className="card theme-card">

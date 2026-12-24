@@ -68,15 +68,11 @@ export default function Library({ onUseTemplate, toast, stage, exporting, pick, 
         <h1 className="h1">Library</h1>
         <DeviceNote />
       </div>
-      <p className="lede">Every template, plus your own B-roll, music and effects.</p>
-      <MorphGroup className="cats" role="tablist" aria-label="Library" style={{ marginBottom: 18 }} value={tab} onChange={(v) => setTab(v as typeof tab)}
+      <MorphGroup className="libbar" role="tablist" aria-label="Library" value={tab} onChange={(v) => setTab(v as typeof tab)}
         options={[{ id: 'looks', label: 'All templates' }, { id: 'mine', label: 'My themes' }, ...LIB_TABS.filter((t) => t.id === 'broll' || idx.rows.some((r) => r.tab === t.id)).map((t) => ({ id: t.id, label: t.name })), { id: 'stock', label: 'Stock' }]} />
 
       {tab === 'looks' ? (
-        <>
-          <p className="note">Click a template to start a video with it. Make default starts every new video with that look; with no default, Auto picks one that fits the script.</p>
           <Gallery library aspect="all" picked={null} onPick={(t) => t && onUseTemplate(t)} toast={toast} />
-        </>
       )
       : tab === 'mine' ? <MyThemes onUseTemplate={onUseTemplate} toast={toast} />
       : tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />

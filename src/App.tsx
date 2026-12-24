@@ -7,10 +7,10 @@ import type { Template } from './lib/templates';
 import { listProjects } from './lib/db';
 import { loadIndex } from './lib/drive';
 import { currentUser, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, leaveNeedsConfirm, LEAVE_SETUP_CONFIRM, editorKeysOn, tabShown, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
-import Renders, { useActive } from './views/Renders';
+import Renders, { useActive, useJobs } from './views/Renders';
 import { RENDER_NOTICE, renders, transitions } from './lib/renderqueue';
 import { download } from './lib/export';
 import type { LibTab } from './lib/libindex';
@@ -41,6 +41,7 @@ export default function App() {
   const [startTpl, setStartTpl] = useState<Template | null>(null); // Library → a template: the start dialog opens with it picked
   const [startSignal, setStartSignal] = useState<(StartPick & { n: number }) | undefined>();
   const active = useActive(); // queued + running renders
+  const jobs = useJobs().length;
   const exporting = active > 0;
   const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
   const [pick, setPick] = useState<{ shot: string } | null>(null);
@@ -78,6 +79,7 @@ export default function App() {
       if (location.hash !== c) history.replaceState(null, '', c);
       const r = parseRoute(c);
       if (r.tab !== 'library') setPick(null);
+      if ((r.tab === 'editor' && prevStage.current === 'drop') || (r.tab === 'renders' && !renders.list().length)) { go('projects'); return; } // an old link to an empty tab
       setRoute(r);
     };
     h();
@@ -128,7 +130,7 @@ export default function App() {
         </a>
         <nav className="topnav" aria-label="Main">
           <MorphGroup className="topnav-g" nav value={tab} onChange={(v) => go(v as Tab)}
-            options={TABS.map((t) => ({ id: t.id, label: <>{Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}</> }))} />
+            options={TABS.filter((t) => tabShown(t.id, tab, stage, jobs)).map((t) => ({ id: t.id, label: <>{Icon[t.id]}{t.name}{t.id === 'projects' && count > 0 && <span className="num">{count}</span>}{t.id === 'renders' && active > 0 && <span className="num">{active}</span>}</> }))} />
         </nav>
         <div className="topbar-user">
           <span>{user?.name}</span>

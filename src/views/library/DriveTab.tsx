@@ -78,10 +78,12 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
   const busy = signOutNeedsConfirm(stage, exporting);
   if (state !== 'ok') {
     return (
-      <div className="note" style={{ padding: '12px 2px' }}>
-        {loading && state === 'disconnected' ? 'Loading…' : DRIVE_COPY[state]}
+      <section className="lib-start">
+        {loading && state === 'disconnected' ? <p className="note">Loading…</p> : (
+          <><h2>Bring your own B-roll</h2><p className="note">{state === 'disconnected' ? 'Paste a Google Drive folder link once. Smart AI edit then picks clips that match what you say.' : DRIVE_COPY[state]}</p></>
+        )}
         {(!loading || state === 'expired') && <LibraryLink busy={busy} onRows={onRows} />}
-      </div>
+      </section>
     );
   }
 

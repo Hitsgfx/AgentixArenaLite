@@ -1,6 +1,14 @@
 # Changelog
 
-The app shows the full notes under More → What's new.
+Every change is listed here. More → What's new shows customers only what they can use.
+
+## 0.26.0 · 24 Dec 2026
+
+- Editor and Renders show in the top bar only when there is something in them
+- Library: one main bar for All templates, My themes, B-roll and Stock, with the categories at the side
+- Editor's Choice opens as rows that slide: Talking head, Cards, Real estate, then the rest
+- My themes, Stock and B-roll start with something to pick instead of an empty page
+- What's new lists only what a customer can use
 
 ## 0.25.3 · 23 Dec 2026
 
