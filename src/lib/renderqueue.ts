@@ -3,22 +3,25 @@
 import { clearExportCache } from './clipcache.ts';
 
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-export type RenderTask = (onProgress: (p: number) => void, signal: AbortSignal) => Promise<Blob>;
-export interface Job {
-  id: string; projectId: string; name: string; state: JobState; progress: number; blob?: Blob; error?: string; created: number;
+/** note: what it is doing now, for the row. */
+export type OnProgress = (p: number, note?: string) => void;
+export type RenderTask<R = Blob> = (onProgress: OnProgress, signal: AbortSignal) => Promise<R>;
+/** R: what a finished job leaves behind: the MP4 of a render, or a batch video's row facts (batch.ts). */
+export interface Job<R = Blob> {
+  id: string; projectId: string; name: string; state: JobState; progress: number; note?: string; blob?: R; error?: string; created: number;
   /** Download filename. */
   file?: string;
   /** The export itself, with everything it needs captured at enqueue time. Dropped when the job ends. */
-  go?: RenderTask;
+  go?: RenderTask<R>;
 }
 export const RENDER_NOTICE = 'Keep this browser tab open: renders run on this computer.';
 
-export function createQueue(run: (job: Job, onProgress: (p: number) => void, signal: AbortSignal) => Promise<Blob>, cleanup: () => void) {
-  let jobs: Job[] = [];
+export function createQueue<R = Blob>(run: (job: Job<R>, onProgress: OnProgress, signal: AbortSignal) => Promise<R>, cleanup: () => void) {
+  let jobs: Job<R>[] = [];
   let running: { id: string; ac: AbortController } | null = null;
   let n = 0;
-  const subs = new Set<(jobs: Job[]) => void>();
-  const set = (id: string, patch: Partial<Job>) => {
+  const subs = new Set<(jobs: Job<R>[]) => void>();
+  const set = (id: string, patch: Partial<Job<R>>) => {
     jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
     subs.forEach((f) => f(jobs));
   };
@@ -29,7 +32,7 @@ export function createQueue(run: (job: Job, onProgress: (p: number) => void, sig
     running = { id: job.id, ac };
     set(job.id, { state: 'running', progress: 0 });
     try {
-      const blob = await run(job, (p) => { if (!ac.signal.aborted) set(job.id, { progress: p }); }, ac.signal);
+      const blob = await run(job, (p, note) => { if (!ac.signal.aborted) set(job.id, { progress: p, ...(note != null && { note }) }); }, ac.signal);
       if (!ac.signal.aborted) set(job.id, { state: 'done', progress: 1, blob, go: undefined });
     } catch (e: any) {
       if (!ac.signal.aborted) set(job.id, { state: 'failed', error: e?.message ?? String(e), go: undefined });
@@ -41,8 +44,8 @@ export function createQueue(run: (job: Job, onProgress: (p: number) => void, sig
     }
   };
   return {
-    add(j: Pick<Job, 'projectId' | 'name'> & Pick<Partial<Job>, 'file' | 'go'>): Job {
-      const job: Job = { ...j, id: `r${++n}`, state: 'queued', progress: 0, created: Date.now() };
+    add(j: Pick<Job<R>, 'projectId' | 'name'> & Pick<Partial<Job<R>>, 'file' | 'go'>): Job<R> {
+      const job: Job<R> = { ...j, id: `r${++n}`, state: 'queued', progress: 0, created: Date.now() };
       jobs = [...jobs, job];
       subs.forEach((f) => f(jobs));
       queueMicrotask(() => void pump());
@@ -62,8 +65,8 @@ export function createQueue(run: (job: Job, onProgress: (p: number) => void, sig
       subs.forEach((f) => f(jobs));
     },
     /** The same array until something changes (safe for useSyncExternalStore). */
-    list: (): Job[] => jobs,
-    subscribe(f: (jobs: Job[]) => void): () => void { subs.add(f); return () => { subs.delete(f); }; },
+    list: (): Job<R>[] => jobs,
+    subscribe(f: (jobs: Job<R>[]) => void): () => void { subs.add(f); return () => { subs.delete(f); }; },
     busy: (): boolean => jobs.some((j) => j.state === 'queued' || j.state === 'running'),
   };
 }

@@ -17,6 +17,10 @@ export function evictVictim(metas: ProjectMeta[], keep: string): ProjectMeta | u
   return c.find((m) => m.trashedAt != null) ?? c[0];
 }
 
+export const STORAGE_FULL = 'Browser storage is full. Free up space, then drop the rest again.';
+/** Storage full: whose video goes to make room. 'stop' for a batch save, which never costs another project its video, nor saves its own without one. */
+export const freeNext = (o: { keepOthers?: boolean }, metas: ProjectMeta[], keep: string) => (o.keepOthers ? 'stop' as const : evictVictim(metas, keep));
+
 /** 4.5: an autosave ({ existing: true }) never writes a project back once its record is gone (deleted forever). */
 export const skipSave = (o: { existing?: boolean }, cur: unknown): boolean => !!o.existing && cur == null;
 

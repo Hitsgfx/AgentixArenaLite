@@ -513,6 +513,19 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .ldetail-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .ldetail-h b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- batch drop: the list above Projects and in the start dialog ---------- */
+.page.batch { padding-bottom: 0; }
+.batch-rows { list-style: none; margin: 0; padding: 0; text-align: left; }
+.start-drop > div:has(.batch-rows) { width: min(820px, 100%); }
+.start-drop .batch-rows { margin-bottom: 14px; max-height: 260px; overflow: auto; }
+.batch-rows li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 84px; align-items: center; gap: 4px 14px; min-height: 48px; padding: 7px 0; border-top: 1px solid var(--line); }
+.batch-rows li:first-child { border-top: 0; }
+.batch-rows b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-rows .note { font-variant-numeric: tabular-nums; }
+.batch-rows .failed .note { color: #f2c2b5; }
+.batch-rows .bar { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 760px) { .batch-rows li { grid-template-columns: minmax(0, 1fr) 84px; } .batch-rows .note { grid-row: 2; } .batch-rows .btn { grid-row: 1 / 3; grid-column: 2; } }
+
 /* ---------- start dialog + template gallery (Step 3, Part 4) ---------- */
 .start { width: min(1100px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 26px 28px 0; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg2); color: var(--ink); overflow: auto; }
 .start::backdrop { background: rgba(0,0,0,.6); }

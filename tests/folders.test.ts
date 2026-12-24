@@ -66,3 +66,11 @@ test('4.5: skipSave: an autosave ({ existing }) of a project whose record is gon
   assert.equal(skipSave({ existing: true }, { id: 'x' }), false);
   assert.equal(skipSave({}, undefined), false, 'a first save (no option) always writes');
 });
+
+test('freeNext: a batch save never picks another project to clear; a normal save still does', async () => {
+  const { freeNext } = await import('../src/lib/folders.ts');
+  const list = [m('old', { updated: 1, hasVideo: true }), m('new', { updated: 2, hasVideo: true })];
+  assert.equal(freeNext({ keepOthers: true }, list, 'x'), 'stop');
+  assert.equal(freeNext({ keepOthers: true }, [], 'x'), 'stop', 'nothing to clear: still no save without its video');
+  assert.equal((freeNext({}, list, 'x') as ProjectMeta).id, 'old');
+});

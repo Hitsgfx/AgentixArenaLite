@@ -1,15 +1,15 @@
 import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { scriptSubject, PACKS, packById, detectTheme, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, FONT_LOADS, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
+import { scriptSubject, PACKS, packById, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
-import { hashStr, hasWeights, type Word } from '../lib/style';
+import { hasWeights, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
-import { fixWords } from '../lib/brandfix';
-import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
+import { decodeAudio, to16kMono } from '../lib/media';
 import { quietRanges } from '../lib/waveform';
-import { settle } from '../lib/wordtime';
+import { prepareVideo, warmCaptions, loadFonts, brollRows, isVideo, NOT_VIDEO, baseName, fmtLen as fmt, type SpeechOpts } from '../lib/prepare';
+import type { StepKey, StepState } from '../lib/transcribe';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
@@ -17,10 +17,9 @@ import { mustClose } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useActive } from './Renders';
 import { applyTemplate, allTemplates, layoutWords, type Template } from '../lib/templates';
-import { autoTemplate, getDefault } from '../lib/taste';
 import EffectsCard from './editor/EffectsCard';
 import Gallery from './start/Gallery';
-import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
+import { faceFromScreen, faceFromDetector, DEFAULT_KEY } from '../lib/keyer';
 import Player, { LAYOUT_NAMES } from './Player';
 import Icon from '../components/Icon';
 import TextPanel from './editor/TextPanel';
@@ -43,7 +42,7 @@ import { shotAt } from '../lib/timeline';
 import { autoLive, syncAuto, liveSound, defaultTimeline, detach, capsFromTimeline, shotEditsOf, type Item } from '../lib/tracks';
 import { bedInputs, timelineBed, itemBlob, registerFrameSource } from '../lib/overlay';
 import { autoBroll, placeAuto, placeClip, NO_BROLL_INDEX, NO_BROLL_MATCH } from '../lib/automatch';
-import { fetchAsset, fileSize, cachedIndex, loadIndex } from '../lib/drive';
+import { fetchAsset, fileSize, loadIndex } from '../lib/drive';
 import { dropPlanClips, planClips, planNeeds, readPlan, scriptFile, toOut, type Plan } from '../lib/director';
 import { smartPlan } from '../lib/smart';
 import { withFonts } from '../lib/theme';
@@ -57,8 +56,6 @@ import { clearPreviewPool, driveExport, drivePreviewFrame } from '../lib/clipcac
 import type { FieldRow } from './editor/BrollBrowser';
 import { runAiEdit, aiChoicesOf, type AiChoices } from '../lib/aiedit';
 import { noiseGate } from '../lib/cleanup';
-import { parseClipName, type NameFields } from '../lib/brollname';
-import type { LibRow } from '../lib/libindex';
 import AiSetup from './start/AiSetup';
 import { MorphGroup, openFrom } from '../components/Morph';
 
@@ -100,9 +97,6 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'subtitles', name: 'Subtitles', icon: 'letter' },
 ];
 
-type StepKey = 'read' | 'model' | 'listen' | 'design';
-interface StepState { status: 'wait' | 'run' | 'done'; p: number; note: string }
-
 const STEPS: { key: StepKey; label: string }[] = [
   { key: 'read', label: 'Reading your video' },
   { key: 'model', label: 'Loading caption AI (first time only)' },
@@ -110,14 +104,7 @@ const STEPS: { key: StepKey; label: string }[] = [
   { key: 'design', label: 'Cutting pauses and designing the edit' },
 ];
 
-export const MAX_SEC = 300;
-const fmt = (t: number) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }; // 59.6 s is 1:00, not 0:60
-const mb = (b: number) => (b / 1048576).toFixed(0);
-const baseName = (n: string) => n.replace(/\.[^.]+$/, '');
 const fileSafe = (n: string) => n.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Arena_Lite_Edit';
-
-let fontsReady: Promise<unknown> | null = null;
-const loadFonts = () => (fontsReady ??= Promise.all(FONT_LOADS.map((f) => document.fonts.load(f))).catch(() => {}));
 
 export type Stage = 'drop' | 'working' | 'setup' | 'editor' | 'relink';
 const RERUN_CONFIRM = 'This replaces your hand edits on the timeline. Your look settings stay.';
@@ -128,11 +115,6 @@ function planPics(plan?: Plan): Promise<Pics> {
   let p = decoded.get(plan.pics);
   if (!p) { p = Promise.all(Object.entries(plan.pics).map(async ([n, b]) => { const img = await createImageBitmap(b); return [n, { img, w: img.width, h: img.height }] as const; })).then((l) => Object.fromEntries(l)); decoded.set(plan.pics, p); }
   return p;
-}
-/** The Drive B-roll rows for auto B-roll: the session's cached index, else a fresh read (only when the user asked for B-roll). */
-async function brollRows(): Promise<(LibRow & { fields: NameFields })[]> {
-  const rows = (await cachedIndex().catch(() => null)) ?? (await loadIndex().catch(() => ({ rows: [] as LibRow[] }))).rows;
-  return rows.filter((r) => r.tab === 'broll').map((r) => ({ ...r, fields: parseClipName(r.name, r.folder_path) }));
 }
 interface Props {
   openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
@@ -148,18 +130,23 @@ interface Props {
   onPickShot?: (shotKey: string) => void;
   /** The AI edit setup's "Change" / Cancel for a new video: back to the start dialog (nothing was saved). */
   onRestart?: () => void;
+  /** Several videos dropped here: the shell opens the start dialog with them. */
+  onMany?: (files: File[]) => void;
+  /** The upload page's language, accuracy and format, for a batch started from the shell. */
+  speechRef?: { current: SpeechOpts };
   /** R42 / 4.5: the shell awaits closeRef.current(ids) before Projects trashes or deletes them; the open one saves what is pending, then closes. */
   closeRef?: { current: ((ids: string[]) => Promise<void>) | null };
   /** I2: the Editor tab is showing and no shell dialog is open; the editor's hotkeys (timeline keys, undo) act only then. */
   active?: boolean;
 }
 
-export default function Create({ openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, closeRef, active = true }: Props) {
+export default function Create({ openId, onOpened, onSaved, toast, onStage, startSignal, useSignal, onUsed, onPickShot, onRestart, onMany, speechRef, closeRef, active = true }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
   const [lang, setLang] = useState('en');
   const [acc, setAcc] = useState<'fast' | 'accurate'>('accurate');
+  if (speechRef) speechRef.current = { aspect, lang, acc };
   const [steps, setSteps] = useState<Record<StepKey, StepState>>(() => Object.fromEntries(STEPS.map((s) => [s.key, { status: 'wait', p: 0, note: '' }])) as Record<StepKey, StepState>);
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ name: string; meta: string; thumb: string } | null>(null);
@@ -182,7 +169,6 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   useEffect(() => registerFrameSource('drive', drivePreviewFrame), []); // Drive B-roll items in the preview
   useEffect(() => clearPreviewPool, [project?.id]); // R31: the pool empties on another project and on unmount
   const audioRef = useRef<{ id: string; buf: AudioBuffer } | null>(null);
-  const workerRef = useRef<Worker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seekRef = useRef<((t: number) => void) | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -194,7 +180,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const [tplOpen, setTplOpen] = useState(false);
   const [tplName, setTplName] = useState<string | null>(null);
 
-  useEffect(() => { loadFonts(); askPersist(); }, []);
+  useEffect(() => { loadFonts(); warmCaptions(); askPersist(); }, []);
 
   useEffect(() => {
     if (!openId) return;
@@ -231,22 +217,6 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
   const step = (k: StepKey, s: Partial<StepState>) => setSteps((cur) => ({ ...cur, [k]: { ...cur[k], ...s } }));
 
-  const transcribe = (audio: Float32Array) => new Promise<{ words: Word[]; text: string }>((resolve, reject) => {
-    if (!workerRef.current) workerRef.current = new Worker(new URL('../lib/whisper.worker.ts', import.meta.url), { type: 'module' });
-    const w = workerRef.current;
-    w.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === 'download') step('model', { status: 'run', p: m.total ? m.loaded / m.total : 0, note: m.total ? `${mb(m.loaded)} / ${mb(m.total)} MB` : '' });
-      else if (m.type === 'ready') { step('model', { status: 'done', p: 1, note: m.device === 'webgpu' ? 'GPU' : 'CPU' }); step('listen', { status: 'run', note: '' }); }
-      else if (m.type === 'progress') step('listen', { status: 'run', p: m.p, note: `${Math.round(m.p * 100)}%` });
-      else if (m.type === 'done') resolve({ words: m.words, text: m.text });
-      else if (m.type === 'error') reject(new Error(m.message));
-    };
-    w.onerror = (e) => reject(new Error(e.message || 'Caption AI failed to start'));
-    step('model', { status: 'run', note: 'starting…' });
-    w.postMessage({ type: 'run', audio, model: acc, language: lang, device: new URLSearchParams(location.search).has('cpu') ? 'wasm' : 'auto' }, [audio.buffer]);
-  });
-
   const saving = useRef<Promise<void>>(Promise.resolve());
   const pending = useRef<Project | null>(null); // the autosave upd queued, until its timer runs
   /** Saves an already-saved project (existing: never writes one deleted forever back); one at a time, so a flush can wait. */
@@ -261,63 +231,20 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const processFile = async (file: File, template?: Template | null, aspectPick?: Aspect) => {
     setError('');
     setSteps(Object.fromEntries(STEPS.map((s) => [s.key, { status: 'wait', p: 0, note: '' }])) as Record<StepKey, StepState>);
-    if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { setError('That file is not a video. Upload an MP4, MOV or WebM.'); return; }
+    if (!isVideo(file)) { setError(NOT_VIDEO); return; }
     setStage('working');
     setWorking({ name: file.name, meta: `${(file.size / 1048576).toFixed(1)} MB`, thumb: '' });
     try {
-      step('read', { status: 'run', note: 'checking…' });
-      const info = await probe(file);
-      if (!info.canDecode) throw new Error('This browser cannot decode this video codec. Export it as H.264 MP4 and try again.');
-      if (!info.hasAudio) throw new Error('This video has no audio, so there is nothing to caption or cut.');
-      if (info.duration > MAX_SEC) throw new Error(`This video is ${fmt(info.duration)}. Lite handles up to ${MAX_SEC / 60} minutes — trim it and upload again.`);
-      const thumb = await thumbnail(file, Math.min(1, info.duration / 3)).catch(() => '');
-      setWorking({ name: file.name, meta: `${fmt(info.duration)} · ${info.width}×${info.height} · ${(file.size / 1048576).toFixed(1)} MB`, thumb });
-      // green screen + face
-      let screen = { on: false, detected: false, key: DEFAULT_KEY };
-      let face = { x: 0.5, y: 0.3 };
-      if (thumb) {
-        const scr = await detectScreen(thumb).catch(() => null);
-        if (scr?.isScreen) {
-          screen = { on: true, detected: true, key: { ...DEFAULT_KEY, color: scr.color } };
-          face = (await faceFromScreen(thumb, scr.color).catch(() => null)) ?? face;
-        } else {
-          const big = await thumbnail(file, Math.min(1, info.duration / 3), 640).catch(() => '');
-          face = (big ? await findFace(big) : null) ?? (await faceFromDetector(thumb)) ?? face;
-        }
-      }
-      const buf = await decodeAudio(file, (p) => step('read', { p, note: `${Math.round(p * 100)}%` }));
-      const pcm = await to16kMono(buf);
-      step('read', { status: 'done', p: 1, note: screen.detected ? 'green screen found' : '' });
-      const id = crypto.randomUUID();
-      audioRef.current = { id, buf };
-      const quiet = quietRanges(pcm, 16000); // before transcribe: it takes the samples away
-      const heard = await transcribe(pcm);
-      const words = settle(fixWords(heard.words).words, quiet);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
-      const text = heard.text;
-      step('listen', { status: 'done', p: 1, note: `${words.length} words` });
-      step('design', { status: 'run' });
-      await loadFonts();
-      if (!words.length) throw new Error('No speech was detected. Lite works with talking-head videos where someone speaks.');
-      const auto = detectTheme(text).packId;
-      const made: Project = {
-        id, name: baseName(file.name), created: Date.now(), updated: Date.now(), fileName: file.name, fileSize: file.size, file, thumb,
-        srcDur: info.duration, srcW: info.width, srcH: info.height, words, quiet, packId: 'auto', autoPackId: auto,
-        capStyle: 'auto', aspect: aspectPick ?? aspect, seed: hashStr(file.name + file.size), face, captions: true,
-        screen, bg: { type: 'pack' }, cutout: true, textProps: {}, shotEdits: {}, brolls: [],
-      };
-      // No template picked: the default look, else Auto: one that fits the script
-      const all = template ? [] : await allTemplates();
-      const own = all.find((t) => t.look && t.id === getDefault()); // the look the user made the default
-      const found = template || own ? null : autoTemplate(text, all, made.aspect, made.seed);
-      const use = template ?? own ?? found;
-      const p = use ? applyTemplate(made, use) : made; // before the setup, so the first edit already uses it
-      step('design', { status: 'done', p: 1 });
-      setSetup({ p, found: face, meta: `${fmt(info.duration)} · ${info.width}×${info.height}${found ? ` · Auto picked: ${found.name}` : own ? ` · Default look: ${own.name}` : ''}` }); // saved only on "Edit with AI"
+      const { p, buf, meta } = await prepareVideo(file, { template, aspect: aspectPick ?? aspect, lang, acc, onStep: step, onInfo: (meta, thumb) => setWorking({ name: file.name, meta, thumb }) });
+      audioRef.current = { id: p.id, buf };
+      setSetup({ p, found: p.face, meta }); // saved only on "Edit with AI"
       setStage('setup');
     } catch (e: any) {
       setError(e?.message ?? String(e));
     }
   };
+
+  const take = (l: FileList | null) => { const fs = [...(l ?? [])]; if (fs.length > 1 && onMany) onMany(fs); else if (fs[0]) processFile(fs[0]); };
 
   // ---------- editor state ----------
   const basePack = project ? packById(project.packId === 'auto' ? project.autoPackId : project.packId) : PACKS[0];
@@ -853,17 +780,17 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           className={'drop' + (over ? ' over' : '')}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) processFile(f); }}
+          onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
         >
           <div>
             <div className="drop-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4M6 10l6-6 6 6" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg></div>
             <h2>Drop your raw video here</h2>
-            <p>or pick it from your computer</p>
+            <p>or pick it from your computer. Several at once become a batch.</p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn btn-o btn-lg" onClick={() => inputRef.current?.click()}>Choose video</button>
               {onRestart && <button className="btn btn-g btn-lg" onClick={onRestart}>Browse templates</button>}
             </div>
-            <input ref={inputRef} type="file" accept="video/*,.mov,.mp4,.m4v,.webm,.mkv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f); e.target.value = ''; }} />
+            <input ref={inputRef} type="file" multiple accept="video/*,.mov,.mp4,.m4v,.webm,.mkv" hidden onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
             <div className="specs"><span>MP4 · MOV · WebM</span><span>Up to 5 minutes</span><span>One person speaking</span><span>Green screen OK</span></div>
           </div>
         </div>
