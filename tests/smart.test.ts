@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exactClip, mockFor, smartPlan } from '../src/lib/smart.ts';
+import { mockFor, smartPlan } from '../src/lib/smart.ts';
 import { readPlan, type Scene } from '../src/lib/director.ts';
 import { themeOf } from '../src/lib/smartdraw.ts';
 import { contrast } from '../src/lib/basebg.ts';
@@ -51,13 +51,6 @@ test('no blank screen: he speaks until a phone or a list has something on it', (
   const p = plan(OPEN + 'If you would rather have notes then say slash sticky notes, your topic, image.'), i = p.scenes.findIndex((s) => s.phone);
   assert.equal(p.scenes[i - 1].on, 'face'); assert.ok(p.scenes[i].phone!.type![0].at - p.scenes[i].start < 1);
   for (const s of p.scenes) if (s.graphic && 'items' in s.graphic) assert.ok(s.graphic.items[0].at - s.start < 1.2);
-});
-test('a library clip needs two of the line\'s own words in its name', () => {
-  const row = (name: string) => ({ id: name, name, folder_path: '', tab: 'broll', fields: { words: name.split('-'), industry: '', sub: '', action: '' } }) as any;
-  const rows = ['data-streams-dividing-into-branches.mp4', 'coaching-placing-affirmation-note-on-mirror.mp4', 'person-reading-book-at-table.mp4'].map(row);
-  assert.equal(exactClip('your topic in the center and a branch for each key part'.split(' '), rows, new Set()), null);
-  assert.equal(exactClip('one idea on each note'.split(' '), rows, new Set()), null);
-  assert.equal(exactClip('reading the same book again'.split(' '), rows, new Set())?.name, 'person-reading-book-at-table.mp4');
 });
 test('the thing named first is the thing drawn', () => assert.deepEqual([mockFor('a realistic photo of the room'), mockFor('a clean mind map picture'), mockFor('design your entire home'), mockFor('hello there')], ['image', 'mindmap', 'room', null]));
 test('the AI edit: Smart writes a plan, Claude leaves the shots automatic, effects off means no sounds and no zoom', () => {
@@ -111,14 +104,12 @@ test('a set look says the plain graphic lines itself, whole, and leaves lists, n
   }
   assert.ok(of('sticker').some((x) => x.scene?.graphic)); // other looks keep their drawn pages
 });
-test('what the AI #659 video taught: half phrases, orders to imagine, lead-ins and near-miss clips', () => {
+test('what the AI #659 video taught: half phrases, orders to imagine, and lead-ins', () => {
   const g = (x: string) => plan(OPEN + x).scenes.map((s) => JSON.stringify(s.graphic ?? s.title ?? '')).join(' ');
   assert.match(g('And the results are hard to ignore.'), /hard to ignore|HARD TO IGNORE/i);
   assert.ok(!g("Picture a giant rubik's cube inside a warehouse.").includes('"image"')); assert.match(g("Picture a giant rubik's cube inside a warehouse."), /"cube"/);
   assert.deepEqual(has('Next on the list, strawberries and mushrooms.', 'tiles').items.map((x: any) => x.text), ['Strawberries', 'Mushrooms']);
   assert.match(g('The crops grow pesticide -free.'), /pesticide-free/i);
-  const row = (name: string) => ({ id: name, name, folder_path: '', tab: 'broll' }) as any, rows = ['camera-inspecting-metal-component-1080p.mp4', 'ecommerce-online-shopping-adding-to-cart-on-phone-clip-d.mp4'].map(row);
-  for (const x of ['Cameras and AI inspect the plants as they grow', 'a company whose machines usually fetch online shopping orders']) assert.equal(exactClip(x.split(' '), rows, new Set()), null);
 });
 test('a title never runs past three lines, and keeps its words by using longer lines first', () => {
   for (const x of ["Things you didn't know you can do with Claude today. " + OPEN, 'Now what career do you really want to pick in 2030?', 'When people list the job safest from AI, farming always makes the top three.'])

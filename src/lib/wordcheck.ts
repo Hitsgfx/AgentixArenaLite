@@ -80,10 +80,10 @@ export function replaceWords(words: Word[], i: number, n: number, text: string):
   return [...words.slice(0, i), ...repl, ...words.slice(i + n)];
 }
 
-/** How many heard words one shown caption word stands for: "/mindmap" is "slash" + "mindmap", "pesticide-free" is two as well. */
+/** How many heard words one shown caption word stands for: "/mindmap" is "slash" + "mindmap", "pesticide-free", "5.6" and "100,000" are two as well. */
 export function spanOf(words: Word[], i: number, shown: string): number {
   let n = shown.trim().startsWith('/') && bare(words[i]?.w ?? '') === 'slash' ? 2 : 1;
-  while (/^[-.][a-z]{2,}/i.test(words[i + n]?.w.trim() ?? '') && bare(shown).endsWith(bare(words[i + n].w))) n++;
+  while (/^([-.][a-z]{2,}|\.\d|,\d{3}(?!\d))/i.test(words[i + n]?.w.trim() ?? '') && bare(shown).includes(bare(words[i + n].w))) n++;
   return n;
 }
 

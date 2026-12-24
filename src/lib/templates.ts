@@ -12,6 +12,9 @@ import { CARD_LAYOUTS, STUDY_LAYOUTS } from './layouts.ts';
 import type { Palette } from './basebg';
 import type { FxId } from './fx';
 import { LAYOUT_NAMES } from './timeline.ts';
+import { recipeFor, RECIPES } from './recipes.ts';
+
+const captionOf = (id: string) => { const r = recipeFor(id), c = r && RECIPES[r].caption; return c ? { caption: c } : undefined; };
 
 /** What a template sets on a project. Unset fields keep the pack's own; layouts is a weight map, written to Project.layoutMix. */
 export interface TemplateLook { packId: string; group?: GroupId; motif?: MotifId; capStyle?: CaptionStyleId; hook?: HookStyle; layouts?: Partial<Record<LayoutKind, number>>; motion?: MotionQuality; noZoom?: boolean; palette?: Palette; fx?: FxId[];
@@ -92,8 +95,8 @@ export function applyTemplate(p: Project, t: Template): Project {
   const l = t.look;
   if (!l) return p;
   return {
-    ...p, templateId: t.id, packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
-    layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, fonts: l.fonts, ...(l.motion && { motion: l.motion }),
+    ...p, templateId: t.id, recipe: recipeFor(t.id), packId: l.packId, group: l.group ?? 'auto', motif: l.motif ?? 'auto', capStyle: l.capStyle ?? p.capStyle, hookStyle: l.hook ?? 'auto',
+    layoutMix: l.layouts, noZoom: l.noZoom || undefined, palette: l.palette, fx: l.fx, fonts: l.fonts ?? captionOf(t.id), ...(l.motion && { motion: l.motion }),
     ...(t.aspects.length === 1 && { aspect: t.aspects[0] }),
   };
 }

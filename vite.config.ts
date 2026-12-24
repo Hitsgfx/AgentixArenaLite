@@ -7,6 +7,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { handleLogin, signedIn, type AdminEnv } from './src/lib/session.ts';
 import { handleDrive } from './src/lib/drivefolder.ts';
 import { handleStock } from './api/stock.ts';
+import { fileStore } from './server/claudestore.ts';
 
 // Cross-origin isolation unlocks multi-threaded WebAssembly (faster captions).
 // "credentialless" keeps Google Fonts and the Hugging Face model CDN loading.
@@ -51,12 +52,24 @@ const localApi = (env: AdminEnv): Plugin => {
         res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
       } catch (e) { next(e); }
     });
+    // Claude edit runs on this Mac only for now: the website has no route for it, so its page shows the steps by hand.
+    const claude = fileStore(new URL('./.agentix/claude', import.meta.url).pathname.replace(/%20/g, ' '));
+    middlewares.use('/api/claude', async (req, res, next) => {
+      try {
+        const { handleClaude } = await import('./src/lib/claudeserver.ts'), gone = new AbortController(); let body = '';
+        for await (const c of req) { body += c; if (body.length > 400000) { res.writeHead(413).end(); return; } }
+        res.on('close', () => gone.abort());
+        const r = await handleClaude(new Request('http://localhost/api/claude', { method: req.method, headers: { cookie: req.headers.cookie ?? '' }, body: body || undefined, signal: gone.signal }), env, claude);
+        res.writeHead(r.status, Object.fromEntries(r.headers));
+        if (r.body) await pipeline(Readable.fromWeb(r.body as ReadableStream), res).catch(() => {}); else res.end();
+      } catch (e) { next(e); }
+    });
   };
   return { name: 'local-api', configureServer: use, configurePreviewServer: use };
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_', 'PIXABAY_', 'PEXELS_']))],
+  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_', 'PIXABAY_', 'PEXELS_', 'ANTHROPIC_', 'CLAUDE_']))],
   worker: { format: 'es' },
   // Only the caption worker imports this, so Vite would find it at the first upload and reload the page, losing that video.
   optimizeDeps: { include: ['@huggingface/transformers'] },

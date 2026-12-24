@@ -7,6 +7,7 @@ import { contrast, mix } from './basebg.ts';
 import { clamp01, inOut, lerp, outExpo, popIn } from './ease.ts';
 import { drawIcon, isObject } from './icons.ts';
 import { slotsFor } from './drawn.ts';
+import { drawBars, drawChat, drawNotify, drawWay } from './talk.ts';
 import { layWords, lineText, resetTracking, setText } from './text.ts';
 
 type C = CanvasRenderingContext2D;
@@ -83,7 +84,7 @@ function caption(g: C, T: Theme, text: string, at: number, t: number, y = 1290) 
 
 // ---------- things, drawn ----------
 /** A simple drawing of a thing in a w x h box centred on 0, 0. q: 0..1 how far it has built up; t keeps it alive. */
-function mock(g: C, T: Theme, what: MockId, w: number, h: number, q: number, t: number) {
+export function mock(g: C, T: Theme, what: MockId, w: number, h: number, q: number, t: number) {
   const x = -w / 2, y = -h / 2, u = w / 760, step = (i: number, n: number) => outExpo(clamp01(q * (n + 2) / 2.2 - i / 2.2)), sk = (xx: number, yy: number, ww: number, hh = 20 * u, c = T.line) => box(g, xx, yy, ww, hh, hh / 2, c);
   const win = (f: () => void) => { card(g, T, x, y, w, h, 34 * u); g.save(); rr(g, x, y, w, h, 34 * u); g.clip(); f(); g.restore(); };
   const bar = () => { box(g, x, y, w, 70 * u, 0, T.line); [0, 1, 2].forEach((i) => dot(g, x + (40 + i * 34) * u, y + 35 * u, 10 * u, T.soft)); };
@@ -178,14 +179,18 @@ function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, sta
 export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number, tall = false, feed = false) {
   // what is due at the cut is already in place on its first frame: a cut never lands on an empty page (later items still come in on their words)
   const landed = <X extends { at: number }>(c: X) => (c.at <= start + 0.2 ? { ...c, at: c.at - 0.6 } : c);
-  if (s.kind === 'text') s = { ...s, words: s.words.map(landed) }; else if ('items' in s && s.items.length) s = { ...s, items: [landed(s.items[0]), ...s.items.slice(1)] };
+  if (s.kind === 'text' || s.kind === 'chat') s = { ...s, words: s.words.map(landed) }; else if (s.kind === 'bars') { /* old columns stand already, see drawBars */ } else if ('items' in s && s.items.length) s = { ...s, items: [landed(s.items[0]), ...s.items.slice(1)] };
   const show = tall ? SHOW : feed ? 3 : Infinity;
   if (tall && (s.kind === 'tiles' || s.kind === 'hub')) return stack(g, T, s, t, start - 0.14);
   if (feed && s.kind === 'tiles' && s.items.length > 3) return stack(g, T, s, t, start - 0.14, 3);
   start -= 0.14; // already landing on the first frame: a cut never shows an empty page
   const e = outExpo(since(t, start, 0.55)), float = Math.sin((t - start) * 1.1) * 7;
   g.save(); g.translate(0, float);
+  const inBox = (f: () => void) => { g.save(); g.translate(80, 300); f(); g.restore(); };
   switch (s.kind) {
+    case 'bars': inBox(() => drawBars(g, T, s, 920, 1040, t)); break;
+    case 'notify': inBox(() => drawNotify(g, T, T, s, 920, 1000, t, start, (x, y, w, h, hot) => card(g, T, x, y, w, h, 40, T.card, hot ? T.accent : T.line))); break;
+    case 'chat': inBox(() => drawChat(g, T, T, s, 920, 1000, t, start)); break;
     case 'search': {
       const y = lerp(760, 560, inOut(since(t, s.send, 0.5))), q = typed(s.type, t);
       g.save(); g.globalAlpha *= clamp01(e * 2); g.translate(0, 80 * (1 - e)); card(g, T, 70, y - 84, 940, 168, 84); lens(g, 160, y - 8, 28, T.accent); small(g, T, 62);
@@ -202,6 +207,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       g.restore(); g.restore(); pointer(g, CX + 40, 800, t, Math.max(start + 0.9, s.url.to + 0.25)); break;
     }
     case 'count': {
+      if (s.way) drawWay(g, s.way === 'up', s.way === 'up' ? T.accent : RED, 150, 1180, 780, 230, since(t, Math.min(s.at, start + 0.15), 1.2), t, T.bg);
       const p = outExpo(since(t, s.at, Math.max(0.5, s.to - s.at))), v = lerp(s.from ?? 0, s.value, p), dec = Number.isInteger(s.value) ? 0 : 1, num = `${s.pre ?? ''}${v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec })}${s.post ?? ''}`, ring = s.of || s.timer;
       if (ring) { g.lineCap = 'round'; g.lineWidth = 44; g.strokeStyle = T.line; g.beginPath(); g.arc(CX, 740, 330 * e, 0, 7); g.stroke(); const f = s.of ? (s.value / s.of) * p : since(t, s.at, Math.max(0.6, s.to - s.at + 0.25)); if (f > 0) { g.strokeStyle = T.accent; g.beginPath(); g.arc(CX, 740, 330 * e, -1.5708, -1.5708 + 6.2832 * Math.min(0.9999, f)); g.stroke(); } }
       else { const k = since(t, s.to, 0.6); if (k > 0 && k < 1) for (let i = 0; i < 12; i++) { const a = i * 0.5236, r0 = 300 + 130 * outExpo(k); line(g, [[CX + Math.cos(a) * r0 * 1.3, 740 + Math.sin(a) * r0], [CX + Math.cos(a) * (r0 * 1.3 + 60 * (1 - k)), 740 + Math.sin(a) * (r0 + 50 * (1 - k))]], 12, T.accent); } }
@@ -231,9 +237,9 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       break;
     }
     case 'checks': {
-      const n = s.items.length;
+      const n = s.items.length; if (s.head) fit(g, T, s.head, CX, 290, 900, 90, 76, T.soft);
       if (n === 1) { const c = { ...s.items[0], at: Math.min(s.items[0].at, start + 0.2) }; pop(g, t, c.at, CX, 640, () => { dot(g, 0, 0, 230, T.accent); tick(g, 0, 0, 190, since(t, c.at + 0.12, 0.4), T.on, 46); }); const k = since(t, c.at + 0.1, 0.6); if (k > 0 && k < 1) { g.strokeStyle = T.accent; g.globalAlpha *= 1 - k; g.lineWidth = 10; g.beginPath(); g.arc(CX, 640, 230 + 130 * outExpo(k), 0, 7); g.stroke(); g.globalAlpha /= 1 - k; } caption(g, T, c.text, c.at + 0.05, t, 1090); break; }
-      const h = Math.min(290, 1080 / n), y0 = CY - ((n - 1) * h) / 2;
+      const h = Math.min(290, (s.head ? 900 : 1080) / n), y0 = CY + (s.head ? 50 : 0) - ((n - 1) * h) / 2;
       s.items.forEach((c, i) => pop(g, t, c.at - 0.05, CX, y0 + i * h, () => { card(g, T, -450, -h / 2 + 16, 900, h - 32, 40); dot(g, -340, 0, h * 0.26, T.accent); tick(g, -340, 0, h * 0.22, since(t, c.at + 0.08, 0.35), T.on, 16); fit(g, T, c.text, -225, 0, 630, h - 70, 96, T.ink, { left: true }); }));
       break;
     }

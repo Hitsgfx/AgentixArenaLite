@@ -30,7 +30,7 @@ export interface Project {
   capStyle: CaptionStyleId | 'auto';
   aspect: Aspect;
   seed: number;
-  face: { x: number; y: number };
+  face: import('./rules').Face;
   captions: boolean;
   screen: { on: boolean; detected: boolean; key: KeySettings };
   bg: Bg;
@@ -62,6 +62,10 @@ export interface Project {
   layoutMix?: Partial<Record<import('./packs').LayoutKind, number>>;
   /** I4: the template applyTemplate last applied (the Style tab's Template row); missing = none. */
   templateId?: string;
+  /** The template's recipe (recipes.ts): how Smart AI edit paces and stages it; missing = none, or a project from before recipes. */
+  recipe?: import('./recipes').Skin;
+  /** Generated under the core rules (rules.ts); missing = an older edit, drawn as it was. */
+  rules?: true;
   /** A template's own colours in place of the preset's; missing = the preset's. */
   palette?: import('./basebg').Palette;
   /** An own theme's fonts in place of the look's (theme.ts). */
@@ -77,6 +81,8 @@ export interface Project {
   cleanup?: boolean;
   /** Where nobody speaks, measured from the sound (waveform.ts quietRanges); missing = a project from before 0.24.1, measured on its next Re-run AI edit. */
   quiet?: [number, number][];
+  /** Final check: the marks the user called fine (finalcheck.ts markKey). */
+  checked?: string[];
   /** A scene plan for this script (director.ts), with its pictures and sounds; missing = the rules make the shots. */
   plan?: import('./director').Plan;
   /** Saved multi-track timeline; missing = old project, edit derived from cutPauses + shotEdits. */

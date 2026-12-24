@@ -5,6 +5,7 @@ import { thumb, fetchAsset, DriveError } from '../../lib/drive';
 import type { LibRowLike } from '../../lib/libuse';
 import { signOutNeedsConfirm } from '../../lib/route';
 import LibraryLink from './LibraryLink';
+import { libraryOn, setLibraryOn } from '../../lib/meaning';
 import AssetDetail from './AssetDetail';
 import { useGrid, ROW_H, GAP } from './useGrid';
 
@@ -75,6 +76,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
 
   const { box, onScroll, cols, r } = useGrid(list.length, state);
 
+  const [always, setAlways] = useState(libraryOn);
   const busy = signOutNeedsConfirm(stage, exporting);
   if (state !== 'ok') {
     return (
@@ -101,6 +103,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, exporting, 
       <div className="row" style={{ gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
         <span className="note"><b>{rows.filter((x) => x.tab === tab).length.toLocaleString('en')}</b> in your connected library</span>
         <button className="btn btn-g btn-sm" onClick={() => setSwap((x) => !x)}>{swap ? 'Cancel' : 'Use another folder'}</button>
+        {tab === 'broll' && <label className="row note" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" role="switch" checked={always} onChange={(e) => { setAlways(e.target.checked); setLibraryOn(e.target.checked); }} /> Use my library in every video</label>}
       </div>
       {swap && <LibraryLink busy={busy} onRows={(r) => { setSwap(false); onRows(r); }} />}
       <input className="input" style={{ width: '100%', maxWidth: 360, marginBottom: 10 }} placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />

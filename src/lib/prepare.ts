@@ -9,6 +9,7 @@ import { applyTemplate, allTemplates, type Template } from './templates';
 import { autoTemplate, getDefault } from './taste';
 import { detectScreen, faceFromScreen, faceFromDetector, DEFAULT_KEY } from './keyer';
 import { findFace } from './segment';
+import type { Face } from './rules';
 import { cachedIndex, loadIndex } from './drive';
 import { parseClipName, type NameFields } from './brollname';
 import { createTranscriber, type OnStep } from './transcribe';
@@ -51,6 +52,13 @@ export async function checkVideo(file: File): Promise<Probe> {
   return info;
 }
 
+/** Where his face is, from five moments of the video. */
+export async function faceIn(file: Blob, dur: number): Promise<Face | null> {
+  const at = [0.08, 0.27, 0.46, 0.65, 0.84].map((f) => f * dur), pics: string[] = [];
+  for (const t of at) { const u = await thumbnail(file, t, 640).catch(() => ''); if (u) pics.push(u); }
+  return pics.length ? findFace(...pics) : null;
+}
+
 /** How to hear and shape a new video: the choices on the upload page. */
 export interface SpeechOpts { aspect: Aspect; lang: string; acc: 'fast' | 'accurate' }
 export interface PrepareOpts extends SpeechOpts {
@@ -75,15 +83,14 @@ export async function prepareVideo(file: File, o: PrepareOpts): Promise<{ p: Pro
   signal?.throwIfAborted();
   // green screen + face
   let screen = { on: false, detected: false, key: DEFAULT_KEY };
-  let face = { x: 0.5, y: 0.3 };
+  let face: Face = { x: 0.5, y: 0.3 };
   if (thumb) {
     const scr = await detectScreen(thumb).catch(() => null);
     if (scr?.isScreen) {
       screen = { on: true, detected: true, key: { ...DEFAULT_KEY, color: scr.color } };
-      face = (await faceFromScreen(thumb, scr.color).catch(() => null)) ?? face;
+      face = (await faceIn(file, info.duration)) ?? (await faceFromScreen(thumb, scr.color).catch(() => null)) ?? face;
     } else {
-      const big = await thumbnail(file, Math.min(1, info.duration / 3), 640).catch(() => '');
-      face = (big ? await findFace(big) : null) ?? (await faceFromDetector(thumb)) ?? face;
+      face = (await faceIn(file, info.duration)) ?? (await faceFromDetector(thumb)) ?? face;
     }
   }
   const buf = await decodeAudio(file, (p) => onStep?.('read', { p, note: `${Math.round(p * 100)}%` }));

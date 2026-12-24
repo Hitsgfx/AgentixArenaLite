@@ -29,19 +29,21 @@ interface Props {
   hideShotStrip?: boolean;
   /** Space plays only while the Editor tab is in front and no dialog is open (the hidden editor stays mounted). */
   active?: boolean;
+  /** Final check is open over it: stop playing and drawing, so the two don't pull one clip to two places. */
+  hold?: boolean;
 }
 
 const fmt = (t: number) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }; // rounds like the Export card
 
-export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip, active = true }: Props) {
+export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, timeline, sel, onSelect, onMove, onTime, seekRef, bed, onShot, hideShotStrip, active = true, hold = false }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const [hover, setHover] = useState(false);
   const st = useRef({ t: 0, seg: 0, playing: false, frame: 0 });
-  const props = useRef({ edit, pack, W, H, face, captions, look, sel, timeline });
-  props.current = { edit, pack, W, H, face, captions, look, sel, timeline };
+  const props = useRef({ edit, pack, W, H, face, captions, look, sel, timeline, hold });
+  props.current = { edit, pack, W, H, face, captions, look, sel, timeline, hold };
   const hits = useRef<Hit[]>([]);
   const bp = useRef<BrollPreview | null>(null);
   const drag = useRef<{ id: LayerId; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
@@ -145,7 +147,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
           }
         }
       }
-      draw();
+      if (!props.current.hold) draw();
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -166,6 +168,8 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     if (bedRef.current) audioCtx().resume();
     try { await v.play(); startBed(s.t); } catch { s.playing = false; setPlaying(false); stopBed(); }
   };
+
+  useEffect(() => { if (hold && st.current.playing) void toggle(); }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {

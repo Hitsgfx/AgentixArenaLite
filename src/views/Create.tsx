@@ -4,11 +4,11 @@ import { scriptSubject, PACKS, packById, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, 
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
-import { hasWeights, type Word } from '../lib/style';
+import { hasWeights, type Seg, type Word } from '../lib/style';
 import { createUndo, snapOf, applySnap, changedKeys, patchShotEdits, withShotEdits, renderEdit, isTypingTarget, withTimeline } from '../lib/undo';
 import { decodeAudio, to16kMono } from '../lib/media';
 import { quietRanges } from '../lib/waveform';
-import { prepareVideo, warmCaptions, loadFonts, brollRows, isVideo, NOT_VIDEO, baseName, fmtLen as fmt, type SpeechOpts } from '../lib/prepare';
+import { prepareVideo, faceIn, warmCaptions, loadFonts, brollRows, isVideo, NOT_VIDEO, baseName, fmtLen as fmt, type SpeechOpts } from '../lib/prepare';
 import type { StepKey, StepState } from '../lib/transcribe';
 import { exportMp4, buildSrt, download, sumBeds } from '../lib/export';
 import { buildPackage, getMacFolder, setMacFolder } from '../lib/xmlpack.browser';
@@ -51,10 +51,18 @@ import CheckWords from '../components/CheckWords';
 import { fromHit, loudest, playable } from '../lib/plansound';
 import type { Pics } from '../lib/scenedraw';
 import PlanCard from './editor/PlanCard';
+import FinalCheck from './editor/FinalCheck';
+import { renameAll } from '../lib/finalcheck';
 import { addMusic, addSfx, musicReplaced, tooBig } from '../lib/musicadd';
 import { clearPreviewPool, driveExport, drivePreviewFrame } from '../lib/clipcache';
 import type { FieldRow } from './editor/BrollBrowser';
-import { runAiEdit, aiChoicesOf, type AiChoices } from '../lib/aiedit';
+import { clipHits, libraryOn } from '../lib/meaning';
+import { paceOf, recipeFor } from '../lib/recipes';
+import { checkProject, packOf } from '../lib/look';
+import { claudeEdit, claudeState, teachClaude, type ClaudeResult } from '../lib/claudeedit';
+
+const STOPPED = 'Stopped. Nothing was changed.';
+import { aiSegs, runAiEdit, aiChoicesOf, type AiChoices } from '../lib/aiedit';
 import { noiseGate } from '../lib/cleanup';
 import AiSetup from './start/AiSetup';
 import { MorphGroup, openFrom } from '../components/Morph';
@@ -178,6 +186,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const undoRef = useRef(createUndo(100));
   const lastPush = useRef({ at: 0, keys: '' });
   const [tplOpen, setTplOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
   const [tplName, setTplName] = useState<string | null>(null);
 
   useEffect(() => { loadFonts(); warmCaptions(); askPersist(); }, []);
@@ -255,9 +264,9 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   // The Look card's Background can also swap the last layer (colour, gradient or photo); the preset recolours to fit it.
   const canvasBg = project?.canvas;
   const subject = useMemo(() => scriptSubject(project?.words.map((w) => w.w).join(' ') ?? ''), [project?.words]); // labels name the video's subject, not the look's
-  const pack = useMemo<Pack>(() => withBase({ ...withFonts(withPalette(basePack, project?.palette), project?.fonts), ...(project?.objects && { objects: project.objects }), group: groupPick ?? basePack.group, motif: motifPick ?? basePack.motif, subject }, canvasBg, canvasPhoto), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
+  const pack = useMemo<Pack>(() => (project ? packOf(project, canvasPhoto, subject) : basePack), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
-  const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom, project?.recipe, project?.rules]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).
   const timeline = useMemo(() => (project?.timeline && edit ? syncAuto(project.timeline, edit, project) : undefined), [project?.timeline, edit, project?.sound, project?.userSfx, project?.brolls]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -497,15 +506,15 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   /** Corrected words: captions follow by themselves, hand-made captions get the same fix, and a Smart AI edit is written again from the new words. One undo step. */
   const setWords = async (words: Word[]) => {
     if (!project || !edit) return;
-    const smart = project.plan?.by === 'smart', rows = smart ? await brollRows() : [], segs = edit.segs;
+    const smart = project.plan?.by === 'smart', hits = smart && Object.keys(project.plan?.clips ?? {}).length ? await clipHits(words, await brollRows()) : [], segs = edit.segs;
     upd((p) => {
       const fixed = p.timeline && fixItems(p.timeline, p.words, words), tl = fixed && { ...fixed, shotEdits: moveEdits(fixed.shotEdits, p.words, words) };
       const now: Project = { ...p, words, ...(p.shotEdits && { shotEdits: moveEdits(p.shotEdits, p.words, words) }), ...(tl && { timeline: tl }) };
       if (!smart || !p.plan) return now;
-      const next = smartPlan(words, p.srcDur, { rows, segs, effects: !p.noZoom }), kept = p.plan.scenes.filter((x) => x.kept);
+      const next = smartPlan(words, p.srcDur, { clips: hits, segs, effects: !p.noZoom, pace: paceOf(p) }), kept = p.plan.scenes.filter((x) => x.kept);
       const plan = { ...next, scenes: next.scenes.map((x) => (kept.some((k) => Math.abs(k.start - x.start) < 0.3) ? { start: x.start, on: 'face' as const, zoom: 1.12, kept: true as const } : x)) };
       const cut = renderEdit({ ...now, plan }, pack, { hook: hookPick }); // from the new words, so the saved captions are the new ones too
-      return { ...withTimeline(now, cut, (t) => planClips(t, plan, cut)), plan };
+      return { ...withTimeline(now, cut, (t) => planClips(t, plan, cut, now.recipe)), plan };
     }, false, true, true);
   };
 
@@ -578,16 +587,42 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     const find = (n: string) => { const r = rows.find((x) => x.name === n); if (!r) lost.push(n); return r; };
     plan.clips = Object.fromEntries(need.clips.flatMap((n) => { const r = find(n); return r ? [[n, r]] : []; }));
     plan.files = Object.fromEntries((await Promise.all(need.files.map(async (n) => { const r = find(n); if (!r) return []; try { return [[n, await fetchAsset(r.id)] as const]; } catch { lost.push(n); return []; } }))).flat());
-    upd((p) => ({ ...(edit ? withTimeline(p, edit, (tl) => planClips(tl, plan, edit)) : {}), plan, capStyle: 'box' }), false, true, true);
+    upd((p) => ({ ...(edit ? withTimeline(p, edit, (tl) => planClips(tl, plan, edit)) : {}), plan, rules: true, capStyle: 'box' }), false, true, true);
     return lost.length ? `Loaded. Not in your library, so left out: ${[...new Set(lost)].join(', ')}.` : 'Loaded. Every clip and sound was found.';
   };
   /** Smart AI edit on the open project: the same cuts, with scenes written from the script. One undo step. */
   const makeSmart = async (): Promise<string> => {
     if (!project || !edit) return '';
-    const plan = smartPlan(project.words, project.srcDur, { rows: await brollRows(), segs: edit.segs, effects: !project.noZoom });
-    upd((p) => ({ ...withTimeline(p, edit, (tl) => planClips(tl, plan, edit)), plan }), false, true, true);
+    const plan = smartPlan(project.words, project.srcDur, { clips: libraryOn() ? await clipHits(project.words, await brollRows()) : [], segs: edit.segs, effects: !project.noZoom, pace: paceOf(project) });
+    upd((p) => ({ ...withTimeline(p, edit, (tl) => planClips(tl, plan, edit, p.recipe)), plan, rules: true }), false, true, true);
     const n = plan.scenes.filter((s) => s.on === 'page').length, b = Object.keys(plan.clips ?? {}).length;
     return `${plan.scenes.length} scenes: ${n} with graphics${b ? `, ${b} with B-roll` : ''}. Wrong one? Open Shots and press "Show speaker".`;
+  };
+  /** Claude edit: what it is doing, and the way to stop it. */
+  const [claudeStep, setClaudeStep] = useState('');
+  const claudeStop = useRef<AbortController | null>(null);
+  const withClaude = async (p: Project, segs: Seg[], effects: boolean, broll: boolean, put: (plan: Plan) => Project, wish?: string): Promise<ClaudeResult> => {
+    claudeStop.current?.abort();
+    const ac = (claudeStop.current = new AbortController());
+    setClaudeStep(broll ? 'Reading your library' : 'Getting ready');
+    try {
+      const t = p.templateId ? (await allTemplates()).find((x) => x.id === p.templateId) : undefined;
+      const r = await claudeEdit({ ...p, recipe: p.recipe ?? recipeFor(p.templateId) }, {
+        template: { id: p.templateId ?? 'none', name: t?.name ?? packOf(p).name, ...(t?.note && { note: t.note.slice(0, 600) }) }, segs, effects, rows: broll ? await brollRows() : [],
+        check: (plan) => checkProject(put(plan), ac.signal), onStep: (x) => { if (!ac.signal.aborted) setClaudeStep(x); }, signal: ac.signal, ...(wish && { wish, before: p.plan?.claude?.out }),
+      });
+      r.plan.claude = { out: r.out, skills: r.skills, left: r.left, missing: r.missing };
+      return r;
+    } catch (e) { throw ac.signal.aborted ? new Error(STOPPED) : e; } finally { if (claudeStop.current === ac) { claudeStop.current = null; setClaudeStep(''); } }
+  };
+  /** Claude edit on the open project, or a change to it. One undo step. */
+  const makeClaude = async (wish?: string): Promise<string> => {
+    if (!project || !edit) return '';
+    const id = project.id, put = (p: Project, plan: Plan): Project => ({ ...withTimeline(p, edit, (tl) => planClips(tl, plan, edit, p.recipe)), plan, rules: true });
+    const r = await withClaude(project, edit.segs, !project.noZoom, libraryOn(), (plan) => put(project, plan), wish);
+    if (projRef.current?.id !== id) throw new Error('You opened another video, so this edit was left out.');
+    upd((p) => put(p, r.plan), false, true, true);
+    return `${r.plan.scenes.length} scenes in ${r.rounds} ${r.rounds === 1 ? 'round' : 'rounds'}, about $${r.usd.toFixed(2)}.${r.left.length ? ` ${r.left.length} ${r.left.length === 1 ? 'thing' : 'things'} to look at: open Final check.` : ''}`;
   };
   /** One scene of a smart plan back to the speaker, for when the app read the line wrong. */
   const sceneToSpeaker = (key: string) => upd((p) => { const i = +key.slice(4); return p.plan ? { plan: { ...p.plan, scenes: p.plan.scenes.map((s, k) => (k === i ? { start: s.start, on: 'face' as const, zoom: 1.12, kept: true as const } : s)), sounds: p.plan.sounds?.filter((x) => x.at < p.plan!.scenes[i].start || x.at >= (p.plan!.scenes[i + 1]?.start ?? Infinity)) }, ...(p.timeline && { timeline: { ...p.timeline, tracks: p.timeline.tracks.map((t) => (t.kind === 'broll' ? { ...t, items: t.items.filter((x) => x.props.shotKey !== key) } : t)) } }) } : {}; }, false, true, true);
@@ -630,7 +665,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     save(p);
   };
 
-  const faceOf = async (p: Project) => !p.thumb ? null : p.screen.on ? await faceFromScreen(p.thumb, p.screen.key.color) : (await findFace(p.thumb)) ?? (await faceFromDetector(p.thumb));
+  const faceOf = async (p: Project) => !p.thumb ? null : (p.file ? await faceIn(p.file, p.srcDur) : null) ?? (p.screen.on ? await faceFromScreen(p.thumb, p.screen.key.color) : (await findFace(p.thumb)) ?? (await faceFromDetector(p.thumb)));
   const autoFace = async () => {
     if (!project?.thumb) return;
     const f = await faceOf(project);
@@ -649,10 +684,20 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     if (!setup) return;
     if (setup.rerun && !window.confirm(RERUN_CONFIRM)) return;
     const rows = c.broll ? await brollRows() : [];
+    let hits = c.director === 'smart' ? await clipHits(setup.p.words, rows) : [];
     const quiet = c.cuts ? await quietOf(setup.p) : setup.p.quiet;
-    const p = runAiEdit({ ...setup.p, quiet }, c, rows);
+    let plan: Plan | undefined, use = c;
+    if (c.director === 'claude' && (await claudeState())?.ready) {
+      const raw = { ...setup.p, quiet };
+      try { plan = (await withClaude(raw, aiSegs(raw, c.cuts), c.effects, c.broll, (x) => runAiEdit(raw, c, rows, [], x))).plan; } catch (e) {
+        if ((e as Error).message === STOPPED) return;
+        toast(`${(e as Error).message} Your video opens with Smart AI edit instead.`);
+        use = { ...c, director: 'smart' }; hits = await clipHits(setup.p.words, rows);
+      }
+    }
+    const p = runAiEdit({ ...setup.p, quiet }, use, rows, hits, plan);
     const placed = p.timeline!.tracks.filter((t) => t.kind === 'broll').flatMap((t) => t.items).filter((i) => i.props.auto !== true).length;
-    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit({ ...cur, quiet }, c, rows)); setStage('editor'); } // one undo step, on the live project
+    if (setup.rerun) { setSetup(null); upd((cur) => runAiEdit({ ...cur, quiet }, use, rows, hits, plan)); setStage('editor'); } // one undo step, on the live project
     else {
       // R38: the setup (and the transcription behind it) stays until the project is really saved
       try {
@@ -666,6 +711,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
     if (c.broll && !placed) toast(rows.length ? NO_BROLL_MATCH : NO_BROLL_INDEX);
   };
   const leaveSetup = () => {
+    claudeStop.current?.abort();
     if (setup?.rerun) { setSetup(null); setStage('editor'); return; }
     reset();
     onRestart?.();
@@ -689,7 +735,8 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   const projRef = useRef(project);
   projRef.current = project;
   const keysOn = useRef(active);
-  keysOn.current = active && !tplOpen;
+  const editing = active && !tplOpen && !checkOpen; // the hotkeys act only with no dialog open
+  keysOn.current = editing;
   useEffect(() => {
     if (stage !== 'editor') return;
     const onKey = (e: KeyboardEvent) => {
@@ -852,7 +899,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
   if (stage === 'setup' && setup) {
     const sp = setup.p;
-    return <AiSetup key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words} quiet={sp.quiet}
+    return <AiSetup step={claudeStep} onStop={() => claudeStop.current?.abort()} key={`${sp.id}:${setup.rerun ? 'rerun' : 'new'}`} name={sp.name} meta={setup.meta} thumb={sp.thumb} srcW={sp.srcW} srcH={sp.srcH} srcDur={sp.srcDur} words={sp.words} quiet={sp.quiet}
       initial={aiChoicesOf(sp)} found={setup.found} rerun={setup.rerun} onWords={(words) => { setSetup((x) => x && { ...x, p: { ...x.p, words } }); if (setup.rerun) void setWords(words); }} onBack={leaveSetup} onRun={runSetup} />;
   }
 
@@ -894,8 +941,8 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
         <div className="ed-main">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} timeline={timeline} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={openShot} hideShotStrip={!!tlShown} active={active && !tplOpen} />
-        {tlShown && <TimelineEditor active={active && !tplOpen} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
+          onShot={openShot} hideShotStrip={!!tlShown} active={editing} hold={checkOpen} />
+        {tlShown && <TimelineEditor active={editing} tl={tlShown} saved={!!project.timeline} edit={edit} now={now} srcDur={project.srcDur} brolls={project.brolls ?? []} seek={(t) => seekRef.current?.(t)} apply={applyTl}
           onShot={openShot}
           onSelect={(ids) => {
             const id = ids.length === 1 ? ids[0] : null;
@@ -909,7 +956,11 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
+            <button className="btn btn-g btn-lg w100" style={{ marginBottom: 8 }} onClick={() => setCheckOpen(true)} title="A picture of every shot, with likely mistakes marked">Final check</button>
             <button className="btn btn-o btn-lg w100" onClick={runExport}>Export MP4</button>
+            {checkOpen && project.file && <FinalCheck input={{ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, look, brolls: project.brolls ?? [], timeline, audio: getAudio }} edit={edit} words={project.words}
+              fine={project.checked ?? []} onFine={(k) => upd((p) => ({ checked: [...(p.checked ?? []), k] }), false, false)} onSeek={(t) => seekRef.current?.(t)} onExport={runExport} onClose={() => setCheckOpen(false)}
+              onName={(from, to) => void setWords(renameAll(project.words, from, to))} {...(project.plan?.by === 'smart' && { onSpeaker: sceneToSpeaker, onRewrite: () => void setWords([...project.words]) })} />}
             <div className="note" style={{ marginTop: 6 }}>Renders run one after another in the Renders tab; you can keep editing.</div>
             <div className="grid2" style={{ marginTop: 10 }}>
               <button className="btn btn-b btn-sm" onClick={xml} disabled={pk.running || rendering} title={rendering ? 'Wait for the render list to finish' : 'One ZIP: a Premiere project and XML with every layer apart (your original video cut at each shot, B-roll, backgrounds, text and graphics, captions, voice, music, SFX), its media and an SRT'}>{pk.running ? `${pk.step} ${Math.round(pk.p * 100)}%` : 'Premiere package (.zip)'}</button>
@@ -931,7 +982,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
 
           {tab === 'style' && (
             <>
-          <PlanCard key={project.id} plan={project.plan} onSmart={makeSmart} onLoad={loadPlan} onRemove={removePlan} onScript={() => download(scriptFile(project), `${fileSafe(project.name)}_script.json`, 'application/json')} />
+          <PlanCard key={project.id} plan={project.plan} onSmart={makeSmart} onClaude={makeClaude} step={claudeStep} onStop={() => claudeStop.current?.abort()} onTeach={(x) => teachClaude(project.templateId ?? '*', x)} onLoad={loadPlan} onRemove={removePlan} onScript={() => download(scriptFile(project), `${fileSafe(project.name)}_script.json`, 'application/json')} />
           <div className="card">
             <div className="card-h">
               <div className="card-t">Template</div>
@@ -1112,7 +1163,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
           <div className="card">
             <div className="card-h"><div className="card-t">Framing</div><button className="btn btn-g btn-sm" onClick={autoFace}><Icon name="target" size={14} /> Auto-find face</button></div>
             {project.thumb && (
-              <div className="frame-pick" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); upd({ face: { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } }); }}>
+              <div className="frame-pick" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); upd({ face: { ...(project.face.h && { h: project.face.h }), x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } }); }}>
                 <img src={project.thumb} alt="Source frame" />
                 <div className="frame-dot" style={{ left: `${project.face.x * 100}%`, top: `${project.face.y * 100}%` }} />
               </div>

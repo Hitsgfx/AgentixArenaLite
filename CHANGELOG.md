@@ -2,6 +2,24 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.28.0 · 24 Dec 2026
+
+- Final check: a page with a picture of every shot, drawn like the export, and marks for titles that stop mid-phrase, cut-short numbers, text off the edge, captions over titles, text over the face, empty shots, missing B-roll and cuts inside a word. It never blocks an export and sends nothing out
+- Final check lists the names and codes that are said; fixing one changes it everywhere
+- "100" ",000" from the caption AI is one number again, in captions and graphics
+- Claude edit, on this computer only: Style, Who edits, Claude sends the words, their times and matching clip names to Claude (claude-opus-5-6), which names scenes by phrase and word number; the app draws the plan, checks every shot, sends back what is wrong at most twice, and opens the result. A change can be asked for in words and remembered for the template. The key, the brief and the skill packs stay on the server side; a monthly limit stops it (claudeserver.ts, claudeplan.ts, claudeedit.ts). The website has no route for it yet and keeps the steps by hand
+- Core rules for every generated edit (rules.ts), which no template switches off: no text on the face, the whole head in the picture, captions at one height above the apps' buttons, shots that change on a pause or a clause, and a closer framing at every pause cut so none shows as a jump
+- Template recipes (recipes.ts, skins.ts): Crimson Glass News, Red Spotlight Doc and Paper Arch Select pace and stage a Smart AI edit like the finished videos they came from: the speaker and the graphic in one frame from the first second, the spoken words as type, glass cards, torn paper and stamps. Choose the template again or re-run the AI edit on an older project
+- Smart AI edit, every template: a shot whose graphic has landed gives way within about 4.5 seconds, at most two graphics alone in a row, and the speaker has the last line
+- B-roll by meaning (meaning.ts): a small model on this computer matches the lines with the library's clip names, at most one clip every 8 seconds and a fifth of the video. Library → B-roll has a switch for using the library in every video. Replaces the match by words
+- The speaker's face is found from five moments of the video instead of one
+- Final check marks a picture where nothing new comes in for too long
+- Read right now: "10 to 15" is one figure, "20 %" keeps its sign, a price belongs to what was said before its comma, "401k" is not an amount
+- Charts and messages (talk.ts): figures of one kind become one chart that grows with each figure, a figure he says went up or down draws its line, an arriving message or lead drops in as a notification, and a quoted line is typed as a chat message
+- Every spoken word is on screen, in the graphic or the caption, little words too; Final check marks one that is missing
+- Claude edit knows charts, falling and rising figures, notifications and chat; a numbered point ("1.") no longer counts as a made-up number
+- Final check no longer takes a shirt or a plant for the speaker's face
+
 ## 0.27.0 · 24 Dec 2026
 
 - Batch drop: several videos at once, prepared one after another in the background, each saved as its own project in a batch folder

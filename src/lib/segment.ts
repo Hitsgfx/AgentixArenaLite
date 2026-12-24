@@ -1,5 +1,6 @@
 // Subject cut-out in the browser: MediaPipe selfie segmentation (multiclass model: hair, face,
 // body, clothes vs background). Gives a soft person matte per frame, smoothed over time.
+import type { Face } from './rules';
 import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -12,20 +13,39 @@ const fileset = () => (filesP ??= import('@mediapipe/tasks-vision').then((m) => 
 
 const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 
-/** Point between the eyes (0..1 of the frame) from MediaPipe's face detector, largest face wins. */
-export async function findFace(src: string): Promise<{ x: number; y: number } | null> {
+/** Point between the eyes (0..1 of the frame) from MediaPipe's face detector, largest face wins. Several pictures of one video: the place most of them agree on, so a hand or a shirt taken for a face in one of them loses. */
+export async function findFace(...srcs: string[]): Promise<Found | null> {
   try {
     const { FaceDetector } = await import('@mediapipe/tasks-vision');
     const det = await FaceDetector.createFromOptions(await fileset(), { baseOptions: { modelAssetPath: FACE_MODEL, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.4 });
-    const img = await loadImg(src);
-    const res = det.detect(img);
+    const found: Found[] = [];
+    for (const src of srcs) { const img = await loadImg(src), f = eyes(det.detect(img), img); if (f) found.push(f); }
     det.close();
-    const d = [...res.detections].sort((a, b) => (b.boundingBox?.width ?? 0) * (b.boundingBox?.height ?? 0) - (a.boundingBox?.width ?? 0) * (a.boundingBox?.height ?? 0))[0];
-    if (!d) return null;
-    const kp = d.keypoints;
-    if (kp && kp.length >= 2) return { x: (kp[0].x + kp[1].x) / 2, y: (kp[0].y + kp[1].y) / 2 };
-    const b = d.boundingBox;
-    return b ? { x: (b.originX + b.width / 2) / img.naturalWidth, y: (b.originY + b.height * 0.42) / img.naturalHeight } : null;
+    return middleOf(found);
+  } catch (e) { console.warn('face detector unavailable', e); return null; }
+}
+type Found = import('./rules').Face;
+/** The one nearest to all the others. */
+export const middleOf = (l: Found[]): Found | null => l.map((p) => ({ p, d: l.reduce((n, q) => n + Math.hypot(p.x - q.x, p.y - q.y), 0) })).sort((a, b) => a.d - b.d)[0]?.p ?? null;
+function eyes(res: { detections: { boundingBox?: { originX: number; originY: number; width: number; height: number }; keypoints?: { x: number; y: number }[] }[] }, img: HTMLImageElement): Found | null {
+  const d = [...res.detections].sort((a, b) => (b.boundingBox?.width ?? 0) * (b.boundingBox?.height ?? 0) - (a.boundingBox?.width ?? 0) * (a.boundingBox?.height ?? 0))[0];
+  if (!d) return null;
+  const kp = d.keypoints, h = d.boundingBox ? d.boundingBox.height / img.naturalHeight : undefined;
+  if (kp && kp.length >= 2) return { x: (kp[0].x + kp[1].x) / 2, y: (kp[0].y + kp[1].y) / 2, h };
+  const b = d.boundingBox;
+  return b ? { x: (b.originX + b.width / 2) / img.naturalWidth, y: (b.originY + b.height * 0.42) / img.naturalHeight, h } : null;
+}
+
+/** The largest face in a frame, as shares of it. One detector for many frames; null = not available here. */
+export async function faceFinder(): Promise<{ find: (c: HTMLCanvasElement, about?: Face) => { x: number; y: number; w: number; h: number } | null; close: () => void } | null> {
+  try {
+    const { FaceDetector } = await import('@mediapipe/tasks-vision');
+    const det = await FaceDetector.createFromOptions(await fileset(), { baseOptions: { modelAssetPath: FACE_MODEL, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.4 });
+    return {
+      // about: where his face is known to be. A shirt or a plant is sometimes taken for a second face.
+      find: (c, about) => { const b = det.detect(c).detections.map((d) => d.boundingBox!).filter((q) => q && (!about?.h || Math.hypot(q.originX + q.width / 2 - about.x * c.width, q.originY + q.height / 2 - about.y * c.height) < 1.2 * about.h * c.height)).sort((p, q) => q.width * q.height - p.width * p.height)[0]; return b ? { x: b.originX / c.width, y: b.originY / c.height, w: b.width / c.width, h: b.height / c.height } : null; },
+      close: () => det.close(),
+    };
   } catch (e) { console.warn('face detector unavailable', e); return null; }
 }
 
