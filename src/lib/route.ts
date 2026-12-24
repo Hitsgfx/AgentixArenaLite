@@ -24,6 +24,8 @@ export function stageTab(stage: string, tab: Tab): Tab | null {
 }
 /** Show the "ready" toast when processing finishes (into the AI edit setup, or straight to the editor) while the user is somewhere else. */
 export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && (next === 'setup' || next === 'editor') && tab !== 'editor';
+/** Editor and Renders stay out of the top bar until there is something in them; the tab you are on always shows. */
+export const tabShown = (id: Tab, tab: Tab, stage: string, jobs: number): boolean => id === tab || (id === 'editor' ? stage !== 'drop' : id !== 'renders' || jobs > 0);
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 /** I2: Create stays mounted (hidden) on other tabs, so its editor hotkeys act only on the Editor tab with no dialog open. */

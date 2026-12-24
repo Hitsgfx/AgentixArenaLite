@@ -13,7 +13,7 @@ test('#pro/trainer and #more/plan → what\'s new (hidden)', () => { assert.deep
 test('junk → projects', () => assert.equal(parseRoute('#zzz/9').tab, 'projects'));
 test('round trip', () => assert.deepEqual(parseRoute(routeHash('more', 'help')), { tab: 'more', sub: 'help' }));
 
-import { stageTab, newVideoBlocked, readyNotice, canonicalHash, leaveNeedsConfirm } from '../src/lib/route.ts';
+import { stageTab, newVideoBlocked, readyNotice, canonicalHash, tabShown, leaveNeedsConfirm } from '../src/lib/route.ts';
 test('stageTab: processing finished while on Library stays on Library', () => {
   assert.equal(stageTab('editor', 'library'), null);
   assert.equal(stageTab('editor', 'more'), null);
@@ -56,4 +56,13 @@ test('I2: editor hotkeys only on the Editor tab with no dialog open', async () =
   assert.equal(editorKeysOn('projects', false), false, 'Projects tab: the hidden editor ignores B / Delete');
   assert.equal(editorKeysOn('library', false), false);
   assert.equal(editorKeysOn('editor', true), false, 'a dialog (New video, template picker) is open');
+});
+
+test('Editor and Renders show only with something in them, or when open', () => {
+  assert.equal(tabShown('editor', 'projects', 'drop', 0), false);
+  assert.equal(tabShown('editor', 'projects', 'editor', 0), true);
+  assert.equal(tabShown('editor', 'editor', 'drop', 0), true);
+  assert.equal(tabShown('renders', 'projects', 'editor', 0), false);
+  assert.equal(tabShown('renders', 'projects', 'drop', 1), true);
+  for (const t of ['projects', 'library', 'more'] as const) assert.equal(tabShown(t, 'projects', 'drop', 0), true);
 });

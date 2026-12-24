@@ -3,6 +3,8 @@ import { stockUrlAllowed, type StockItem } from '../../lib/stock';
 import { useBlocked, type LibRowLike } from '../../lib/libuse';
 import { useGrid, ROW_H, GAP } from './useGrid';
 
+/** First searches, for when the page is still empty. */
+const IDEAS = ['Business', 'Office', 'Money', 'Phone', 'Technology', 'City', 'Home', 'Health', 'Nature', 'People'];
 const SRC = { pexels: 'Pexels', pixabay: 'Pixabay' } as const;
 
 /** Browser fetch with progress. A CORS block surfaces as a TypeError. */
@@ -55,14 +57,14 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
   useEffect(() => () => { search.current?.abort(); dl.current?.abort(); }, []);
   const { box, onScroll, cols, r } = useGrid(items.length, items);
 
-  const go = async (o = orient) => {
-    if (!q.trim()) return;
+  const go = async (o = orient, text = q) => {
+    if (!text.trim()) return;
     search.current?.abort();
     const c = search.current = new AbortController();
     setBusy(true); setNote(''); setSel(null);
     try {
       // v: raise it when the server's answer changes, so a browser's 24 h cache of older results is not reused
-      const res = await fetch(`/api/stock?${new URLSearchParams({ q: q.trim(), orientation: o, v: '2' })}`, { signal: c.signal });
+      const res = await fetch(`/api/stock?${new URLSearchParams({ q: text.trim(), orientation: o, v: '2' })}`, { signal: c.signal });
       if (res.status === 401) { setItems([]); setNote('Your login has ended. Reload the page and sign in again.'); setBusy(false); return; }
       if (!res.ok) throw new Error('http');
       const { items: l, keys } = await res.json() as { items: StockItem[]; keys?: number };
@@ -116,7 +118,14 @@ export default function StockTab({ stage, pick, onUseAsset }: Props) {
         </div>
       )}
       <div className="lscroll" ref={box} onScroll={onScroll}>
-        {items.length === 0 ? <div className="note">{busy ? 'Searching…' : note || 'Search for B-roll clips.'}</div> : (
+        {items.length === 0 ? (busy ? <div className="note">Searching…</div> : (
+          <section className="lib-start">
+            {note && <p className="note" role="status">{note}</p>}
+            <h2>Find free clips for your video</h2>
+            <p className="note">Pick a topic, or search for what you say in the video. A clip you like goes straight on a shot.</p>
+            <div className="ideas">{IDEAS.map((x) => <button key={x} type="button" onClick={() => { setQ(x); void go(orient, x); }}>{x}</button>)}</div>
+          </section>
+        )) : (
           <div style={{ paddingTop: r.padTop, paddingBottom: r.padBottom }}>
             <div className="lvgrid wide" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: ROW_H - GAP }}>
               {items.slice(r.from, r.to).map((x) => <Cell key={x.src + x.id} it={x} on={sel?.id === x.id && sel.src === x.src} onOpen={() => open(x)} />)}
