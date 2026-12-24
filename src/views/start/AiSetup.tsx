@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import type { Face } from '../../lib/rules';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ASPECTS, NO_WIDE, canMake, type Aspect } from '../../lib/packs';
 import { aiSegs, type AiChoices } from '../../lib/aiedit';
 import type { Word } from '../../lib/style';
 import { MorphGroup } from '../../components/Morph';
 import CheckWords from '../../components/CheckWords';
+import { CLAUDE_SENDS, claudeState, type ClaudeState } from '../../lib/claudeedit';
 
 type Flag = 'cuts' | 'broll' | 'cleanup' | 'effects' | 'subtitles';
 const CHIPS: { id: Flag; name: string; note: string }[] = [
@@ -22,7 +24,9 @@ interface Props {
   srcW: number; srcH: number; srcDur: number; words: Word[]; quiet?: [number, number][];
   initial: AiChoices;
   /** The face findFace found: "Center" goes back to it. */
-  found: { x: number; y: number };
+  found: Face;
+  /** Claude edit at work: what it is doing. */
+  step?: string; onStop?: () => void;
   /** Opened from the editor's "Re-run AI edit". */
   rerun?: boolean;
   /** The user corrected a misheard word. */
@@ -32,7 +36,9 @@ interface Props {
 }
 
 /** AI edit setup: between transcription and the editor. Nothing is saved until "Edit with AI". */
-export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, quiet, initial, found, rerun, onWords, onBack, onRun }: Props) {
+export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, quiet, initial, found, rerun, step, onStop, onWords, onBack, onRun }: Props) {
+  const [claude, setClaude] = useState<ClaudeState | null>(null);
+  useEffect(() => { void claudeState().then(setClaude); }, []);
   const [c, setC] = useState<AiChoices>(() => (canMake(initial.aspect, srcW, srcH) ? initial : { ...initial, aspect: '9:16' }));
   const drag = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -82,7 +88,7 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
             <div className="card">
               <div className="card-h"><div className="card-t">Who edits</div></div>
               <MorphGroup className="seg" value={c.director ?? 'claude'} onChange={(d) => set({ director: d as AiChoices['director'] })} options={[{ id: 'smart', label: 'Smart AI edit' }, { id: 'claude', label: 'Claude' }]} />
-              <div className="hint">{c.director === 'smart' ? 'Reads your script and draws motion graphics for it. B-roll only where a clip matches exactly.' : 'Starts with the template\'s automatic shots. In the editor, open Style → Who edits to save the script for Claude and load its plan.'}</div>
+              <div className="hint">{c.director === 'smart' ? 'Reads your script and draws motion graphics for it. B-roll where one of your clips fits the line.' : claude?.ready ? `Claude reads your script and plans every scene for this template, then the app checks it. ${CLAUDE_SENDS}` : `${claude ? claude.why + ' ' : ''}Starts with the template\'s automatic shots. In the editor, open Style → Who edits to save the script for Claude and load its plan.`}</div>
             </div>
             <div className="card">
               <div className="card-h"><div className="card-t">What the AI does</div></div>
@@ -106,6 +112,7 @@ export default function AiSetup({ name, meta, thumb, srcW, srcH, srcDur, words, 
         <div className="ai-foot">
           {/* shortcut: render time is estimated at 1.5× the edit length; upgrade from measured export times when the render list keeps them. */}
           <span>{fmt(len)} · {c.aspect} · about {Math.max(1, Math.ceil((len * 1.5) / 60))} min to export</span>
+          {step && <><span role="status">{step}…</span><button className="btn btn-g btn-lg" onClick={onStop}>Stop</button></>}
           <button className="btn btn-o btn-lg" disabled={busy} onClick={() => { setBusy(true); Promise.resolve(onRun(c)).finally(() => setBusy(false)); }}>{busy ? 'Editing…' : 'Edit with AI'}</button>
         </div>
       </div>

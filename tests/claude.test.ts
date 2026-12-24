@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import Anthropic from '@anthropic-ai/sdk';
+import { planOf, scriptOf } from '../src/lib/claudeplan.ts';
+import { MOCKS, PLAIN, SCHEMA, type ClaudeOut, type ClaudeScene } from '../src/lib/claudeschema.ts';
+import { costOf, handleClaude, MODEL, plain, promptOf, readAsk, skillsFor, type Ask, type Kit, type Learned, type Store } from '../src/lib/claudeserver.ts';
+import { handleLogin } from '../src/lib/session.ts';
+import { ICONS } from '../src/lib/icons.ts';
+import { nearest } from '../src/lib/meaning.ts';
+import { readPlan } from '../src/lib/director.ts';
+import { renderEdit } from '../src/lib/undo.ts';
+import { packById } from '../src/lib/packs.ts';
+
+const say = (text: string) => text.split(' ').map((w, i) => ({ w, s: i * 0.35, e: i * 0.35 + 0.33 }));
+const TEXT = 'Most teams lose money on tools they never open. We checked forty accounts last month, and the average was $400 a month. Here is what we did instead. We kept one tool, moved everything there, and trained the team. Now the bill is down and nobody misses the rest. Would you cancel yours today, or wait another year?';
+const words = say(TEXT), end = words.at(-1)!.e + 0.3, S = scriptOf(words, end);
+const at = (w: string) => S.T.findIndex((x) => x.low === w || x.t === w), phrase = (w: string) => S.phrases.findLastIndex((k) => k <= at(w));
+const G = { kind: 'none', text: '', value: 0, pre: '', post: '', word: 0, items: [], what: '', icon: '', up: false, strike: false } as ClaudeScene['graphic'];
+const sc = (p: number, show: ClaudeScene['show'], more: Partial<ClaudeScene> = {}, g: Partial<ClaudeScene['graphic']> = {}): ClaudeScene => ({ phrase: p, show, key: -1, tone: 'none', clip: '', why: 'x', ...more, graphic: { ...G, ...g } });
+const good = (): ClaudeOut => ({ missing: '', scenes: [
+  sc(0, 'words', { key: at('money') }),
+  sc(phrase('checked'), 'words'),
+  sc(phrase('$400'), 'graphic', {}, { kind: 'count', value: 400, pre: '$', text: 'A month', word: at('$400') }),
+  sc(phrase('instead'), 'speaker'),
+  sc(phrase('kept'), 'graphic', {}, { kind: 'steps', items: [{ text: 'Keep one tool', icon: 'check', word: at('kept') }, { text: 'Move everything', icon: 'layers', word: at('moved') }, { text: 'Train the team', icon: 'users', word: at('trained') }] }),
+  sc(phrase('bill'), 'words'), sc(phrase('cancel'), 'words', { key: at('cancel') }),
+] });
+
+test('the script names every word by number, and a phrase starts only after a mark or a pause', () => {
+  assert.match(S.text, /^P0 0\.0 \| 0:Most 1:teams/); assert.equal(S.T.length, words.length);
+  for (const k of S.phrases.slice(1)) assert.match(words[k - 1].w, /[.,?!]$/);
+});
+test('a good answer becomes a plan: timed by the words, readable, with his key word, and drawn in the template', () => {
+  const { plan, problems } = planOf(good(), S); assert.deepEqual(problems, []); readPlan(JSON.stringify(plan));
+  assert.equal(plan!.by, 'claude'); assert.ok(plan!.scenes[0].said!.some((w) => w.key && w.text === 'money'));
+  const count = plan!.scenes.find((s) => s.graphic?.kind === 'count')!.graphic as any; assert.ok(Math.abs(count.at - words[at('$400')].s) < 0.2); // a hair early when the scene ends soon after
+  const steps = plan!.scenes.find((s) => s.graphic?.kind === 'steps')!.graphic as any; assert.ok(Math.abs(steps.items[1].at - words[at('moved')].s) < 0.05);
+  for (const recipe of ['glass', 'ring', 'paper'] as const) assert.ok(renderEdit({ words, srcDur: end, seed: 1, shotEdits: {}, cutout: true, plan: plan!, recipe, rules: true } as any, packById('ignite')).shots.every((s) => s.skin === recipe));
+  assert.ok(renderEdit({ words, srcDur: end, seed: 1, shotEdits: {}, cutout: true, plan: plan!, layoutMix: { arch: 1 } } as any, packById('mint')).shots.some((s) => s.layout === 'arch' || s.panel === 'arch'), 'a template without a recipe lays it out too');
+});
+test('what breaks a rule is named by scene and never drawn', () => {
+  const wrong = (f: (o: ClaudeOut) => void, re: RegExp) => { const o = good(); f(o); const r = planOf(o, S); assert.match(r.problems.join('\n'), re); return r.plan!; };
+  const p = wrong((o) => { o.scenes[2].graphic.value = 500; }, /Scene 3 .*500, which he does not say/); assert.ok(!p.scenes.some((s) => s.graphic?.kind === 'count'));
+  wrong((o) => { o.scenes[4].graphic.items[0].text = 'Save 90%'; }, /90, which he does not say/);
+  wrong((o) => { o.scenes[0].show = 'graphic'; }, /graphic.kind is missing|first scene must be/); wrong((o) => { o.scenes[3].phrase = 0; }, /Scene 4 starts at phrase 0/);
+  wrong((o) => { o.scenes[3].phrase = 99; }, /no higher than/); wrong((o) => { o.scenes[3].show = 'clip'; o.scenes[3].clip = 'c9'; }, /no clip "c9"/);
+  wrong((o) => { o.scenes[4].graphic.items.length = 1; }, /needs 2 to 6 items/);
+  assert.equal(planOf({ scenes: [], missing: '' }, S).plan, null); assert.equal(planOf(null as any, S).plan, null);
+});
+test('clips: the listed ones only, each once, 8 seconds apart', () => {
+  const row = (id: string) => ({ id, name: `${id}.mp4`, folder_path: '', tab: 'broll' }) as any, o = good(); o.scenes[3] = sc(o.scenes[3].phrase, 'clip', { clip: 'c1' }); o.scenes[5] = sc(o.scenes[5].phrase, 'clip', { clip: 'c1' });
+  const r = planOf(o, S, { clips: { c1: row('office') } }); assert.equal(r.plan!.scenes.filter((s) => s.on === 'clip').length, 1); assert.match(r.problems.join(), /used already|8 seconds apart|a fifth/);
+  assert.deepEqual(nearest([[1, 0], [0, 1]], [[0.9, 0], [0, 0.5], [0.1, 0.1]], 5), [0, 1]);
+});
+test('the schema is strict all the way down, and its icons and drawings exist', () => {
+  const walk = (x: any): void => { if (!x || typeof x !== 'object') return; if (x.type === 'object') { assert.equal(x.additionalProperties, false); assert.deepEqual(x.required, Object.keys(x.properties)); } Object.values(x).forEach(walk); }; walk(SCHEMA);
+  for (const i of PLAIN) assert.ok(i in ICONS, i); assert.equal(new Set(MOCKS).size, MOCKS.length);
+});
+
+// ---------- the server ----------
+const kit: Kit = { core: 'CORE', packs: { a: { about: '', text: 'PACK A' }, b: { about: '', text: 'PACK B' }, c: { about: '', text: 'PACK C' } }, templates: { TPL_081: { sheet: 'SHEET', tags: ['a'], spare: ['b', 'c'] } }, other: { tags: ['b'], spare: [] } };
+const shelf = (spent = 0) => { const s = { spent, learned: [] as Learned[] }; const store: Store = { kit: async () => kit, learned: async () => s.learned, teach: async (l) => { s.learned.push(l); }, spent: async () => s.spent, spend: async (_, usd) => { s.spent += usd; } }; return { s, store }; };
+const env = { ADMIN_USER: 'admin', ADMIN_PASSWORD: 'a long test password', SESSION_SECRET: 'x'.repeat(40), ANTHROPIC_API_KEY: 'test' };
+const cookie = (await handleLogin(new Request('http://x/', { method: 'POST', body: JSON.stringify({ username: env.ADMIN_USER, password: env.ADMIN_PASSWORD }) }), env)).headers.get('set-cookie')!.split(';')[0];
+const ask: Ask = { script: S.text, clips: [], template: { id: 'TPL_081', name: 'Glass' }, round: 0 };
+const req = (method: string, body?: unknown, c = cookie) => new Request('http://x/api/claude', { method, headers: { cookie: c }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+const usage = { input_tokens: 1000, output_tokens: 2000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 10000 };
+/** Stands in for the SDK: records the request, streams an answer in pieces. */
+const fake = (answer: string, stop_reason = 'end_turn', fail?: Error) => {
+  const calls: any[] = [];
+  const client = { beta: { messages: { stream: (b: any) => { calls.push(b); return { async *[Symbol.asyncIterator]() { yield { type: 'message_start', message: { usage: { ...usage, output_tokens: 1 } } }; if (fail) throw fail; for (let i = 0; i < answer.length; i += 50) yield { type: 'content_block_delta', delta: { type: 'text_delta', text: answer.slice(i, i + 50) } }; }, finalMessage: async () => ({ stop_reason, usage, content: [{ type: 'text', text: answer }] }) }; } } } } as unknown as Anthropic;
+  return { client, calls };
+};
+const lines = async (r: Response) => (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+
+test('only the signed-in admin gets in, and the month\'s limit stops it', async () => {
+  const f = fake(JSON.stringify(good()));
+  for (const m of ['GET', 'POST', 'PUT']) assert.equal((await handleClaude(req(m, m === 'GET' ? undefined : ask, ''), env, shelf().store, f.client)).status, 401);
+  assert.equal((await handleClaude(req('POST', ask), env, shelf(25).store, f.client)).status, 402); assert.equal((await handleClaude(req('POST', ask), { ...env, CLAUDE_LIMIT_USD: '0' }, shelf().store, f.client)).status, 402);
+  assert.equal(f.calls.length, 0, 'nothing was asked, so nothing was spent');
+  const g = await (await handleClaude(req('GET'), { ...env, ANTHROPIC_API_KEY: '' }, shelf().store)).json(); assert.deepEqual([g.ready, g.limit], [false, 25]); assert.match(g.why, /key/);
+});
+test('an edit: the plan comes back in lines, the cost is counted, the key and the brief stay on the server', async () => {
+  const f = fake(JSON.stringify(good())), h = shelf(), r = await handleClaude(req('POST', ask), env, h.store, f.client), ls = await lines(r), last = ls.at(-1);
+  assert.equal(last.type, 'done'); assert.deepEqual(last.out, good()); assert.ok(ls.filter((l) => l.type === 'scenes').length > 1); assert.deepEqual(last.skills, ['a']);
+  assert.equal(costOf(usage), (1000 * 4 + 4000 * 5 + 10000 * 0.2 + 2000 * 20) / 1e6); assert.ok(Math.abs(h.s.spent - costOf(usage)) < 1e-9);
+  assert.doesNotMatch(JSON.stringify(ls), /CORE|SHEET|PACK/); const b = f.calls[0]; assert.equal(b.model, MODEL); assert.equal(b.output_config.format.schema, SCHEMA); assert.ok(b.system.every((x: any) => x.cache_control));
+});
+test('what goes wrong is said plainly, and what it cost still counts', async () => {
+  for (const [stop, re] of [['refusal', /declined/], ['max_tokens', /too long/], ['schema_enforcement_failed', /did not fit/]] as const) { const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, fake('{', stop).client))).at(-1); assert.equal(l.type, 'error'); assert.match(l.message, re); assert.ok(h.s.spent > 0); }
+  const h = shelf(), l = (await lines(await handleClaude(req('POST', ask), env, h.store, fake('', 'end_turn', new Error('secret detail sk-ant-123')).client))).at(-1); assert.doesNotMatch(l.message, /secret|sk-ant/); assert.ok(h.s.spent > 0);
+  assert.match(plain(new Anthropic.APIConnectionError({ message: 'x' })), /internet/);
+});
+test('the first try uses the template\'s skills, the third adds another; a wish and what was taught go along', async () => {
+  assert.deepEqual([0, 1, 2, 3].map((r) => skillsFor(kit, 'TPL_081', r)), [['a'], ['a'], ['a', 'b'], ['a', 'b', 'c']]); assert.deepEqual(skillsFor(kit, 'other', 0), ['b']);
+  const h = shelf(); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: '  Fewer   figures ' }), env, h.store)).status, 200); assert.equal((await handleClaude(req('PUT', { template: 'TPL_081', text: ' ' }), env, h.store)).status, 400);
+  const p = promptOf(kit, h.s.learned, { ...ask, wish: 'Calmer ending', before: good(), problems: ['Scene 2: too short'] }); assert.match(p.system[1].text, /SHEET[\s\S]*- Fewer figures[\s\S]*PACK A/); assert.match(p.user, /Calmer ending/); assert.match(p.user, /Scene 2: too short/);
+  assert.equal(p.system[0].text, 'CORE', 'the brief is the same every time, so it stays in the cache'); assert.doesNotMatch(promptOf(kit, h.s.learned, { ...ask, template: { id: 'other', name: 'Mint' } }).system[1].text, /Fewer figures/);
+});
+test('a request that is too big or misshapen is turned away before anything is spent', () => {
+  assert.ok(readAsk(ask)); for (const bad of [null, {}, { ...ask, script: '' }, { ...ask, script: 'x'.repeat(60001) }, { ...ask, clips: Array(101).fill({ id: 'c', name: 'n' }) }, { ...ask, wish: 'x'.repeat(1001) }, { ...ask, problems: [1] }, { ...ask, template: { id: 1, name: 'x' } }]) assert.equal(readAsk(bad), null);
+});

@@ -43,7 +43,7 @@ export function joinSlash<T extends { w: string; e: number }>(words: T[]): T[] {
   const low = (w?: T) => (w?.w ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), out: T[] = [];
   for (let i = 0; i < words.length; i++) {
     if (out.length && /^[-.][a-z]{2,}/i.test(words[i].w.trim()) && !/[.?!,]$/.test(out.at(-1)!.w.trim())) { const last = out.pop()!; out.push({ ...last, w: last.w.trimEnd() + words[i].w.trim(), e: words[i].e }); continue; } // "pesticide" "-free", "openarena" ".ai"
-    if (out.length && /^\.\d/.test(words[i].w.trim()) && /\d$/.test(out.at(-1)!.w.trim())) { const last = out.pop()!; out.push({ ...last, w: last.w.trimEnd() + words[i].w.trim(), e: words[i].e }); continue; } // "5" ".6": the caption AI splits decimals
+    if (out.length && /^(\.\d|,\d{3}(?!\d)|%)/.test(words[i].w.trim()) && /\d$/.test(out.at(-1)!.w.trim())) { const last = out.pop()!; out.push({ ...last, w: last.w.trimEnd() + words[i].w.trim(), e: words[i].e }); continue; } // "5" ".6", "100" ",000", "20" "%": the caption AI splits figures
     const w = words[i], next = words[i + 1], prev = words[i - 1];
     const near = words.slice(Math.max(0, i - 4), i), cue = near.some((x, k) => SAYS.test(low(x)) && !near.slice(k).some((y) => /[.?!]["”’]?$/.test(y.w.trim())));
     const told = /^(tell|ask)$/.test(low(words[i - 2])) && low(prev) !== 'to';

@@ -21,7 +21,7 @@ function harness(o: Partial<BatchDeps> = {}) {
   let folders = 0;
   const b = createBatch({
     prepare: async (f, p) => { seen.push(f.name); if (f.name.startsWith('bad')) throw new Error('No speech was detected.'); return proj({ id: p.id, name: f.name }); },
-    rows: async () => [], folder: async () => `f${++folders}`, room: async () => true, idle: async () => {},
+    rows: async () => [], hits: async () => [], folder: async () => `f${++folders}`, room: async () => true, idle: async () => {},
     save: async (p) => { saved.push(p); }, drop: async (id) => { dropped.push(id); }, ...o,
   });
   return { b, saved, dropped, seen, folders: () => folders, states: () => b.queue.list().map((j) => j.state) };

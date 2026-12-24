@@ -146,6 +146,7 @@ const ease = (p: number) => { const q = Math.min(1, Math.max(0, p)); return q * 
 export function clipWindows(kind: string, W: number, H: number, lt: number, t: number): (Rect & { r: number })[] {
   const k = Math.min(W, H) / 1080;
   if (kind === 'takeover' || kind === 'select') { const a = stageRects(kind, W, H).art; return [{ ...a, y: a.y + (kind === 'takeover' ? (H - a.y) * (1 - ease((lt - 0.35) / 0.6)) : 0), r: (kind === 'takeover' ? 44 : 6) * k }]; }
+  if (kind === 'paper') return [{ ...(W > H ? { x: 0.05 * W, y: 0.2 * H, w: 0.43 * W, h: 0.5 * H } : { x: 0.075 * W, y: 0.07 * H, w: 0.85 * W, h: 0.3 * H }), r: 4 * k }]; // a recipe's clip, above him (skins.ts)
   const win = pageRects(kind as PageLayout, W, H).win;
   if (kind === 'film') { const step = win.w + 26 * k, off = (t * 90 * k) % step; return [-2, -1, 0, 1, 2].map((i) => ({ ...win, x: win.x + i * step + off, r: 14 * k })).filter((r) => r.x < W && r.x + r.w > 0); }
   if (kind === 'triptych') { const wide = W > H, dx = win.w + 0.02 * W, dy = win.h + 0.01 * H; return [-1, 1].map((i) => ({ ...win, x: win.x + (wide ? i * dx : 0), y: win.y + (wide ? 0 : i * dy), r: 22 * k })); }

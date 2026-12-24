@@ -36,6 +36,8 @@ export interface Shot {
   panel?: LayoutKind;
   /** Smart AI edit, 16:9: the speaker is on the left and the graphic on the right. */
   mirror?: true;
+  /** Smart AI edit in a template with a recipe: drawn by skins.ts. turn: which of the recipe's shots this is. */
+  skin?: import('./recipes').Skin; turn?: number;
 }
 export interface CapGroup { outS: number; outE: number; words: Word[];
   /** Every one of its words is already on screen in the scene's graphic: not drawn, but kept for subtitle files. */
@@ -59,11 +61,13 @@ export interface Edit {
   hookEnd: number;
   /** Set only by EditOpts.noZoom: the renderer drops its slow push too (R23). */
   noZoom?: true;
+  /** The core rules (rules.ts) hold for this edit: where he moves closer, so no pause cut shows as a jump. */
+  hide?: import('./rules').Step[];
 }
 
 /** True when a shot needs the speaker cut out (text behind, frame break, sticker). */
 export const usesCutout = (edit: Edit) =>
-  edit.shots.some((s) => s.layout === 'behind' || s.layout === 'frame' || s.layout === 'sticker' || (s.mg?.kind === 'hook' && !!s.mg.behind));
+  edit.shots.some((s) => s.layout === 'behind' || s.layout === 'frame' || s.layout === 'sticker' || s.skin === 'ring' || s.skin === 'paper' || (s.mg?.kind === 'hook' && !!s.mg.behind));
 
 export function rng(seed: number) {
   let a = seed >>> 0;

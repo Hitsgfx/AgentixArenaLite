@@ -10,6 +10,7 @@ import type { StepKey, OnStep } from './transcribe.ts';
 import type { PrepareOpts } from './prepare';
 import type { NameFields } from './brollname.ts';
 import type { LibRow } from './libindex.ts';
+import type { ClipHit } from './smart.ts';
 import type { Project } from './db';
 
 /** What a ready row says. The project itself is in storage, not here. */
@@ -19,6 +20,8 @@ export type BatchOpts = Pick<PrepareOpts, 'aspect' | 'lang' | 'acc' | 'template'
 export interface BatchDeps {
   prepare(file: File, o: BatchOpts & { id: string; signal: AbortSignal; onStep: OnStep }): Promise<Project>;
   rows(): Promise<(LibRow & { fields: NameFields })[]>;
+  /** Library clips that mean what is said. */
+  hits(words: Project['words'], rows: LibRow[]): Promise<ClipHit[]>;
   /** Makes this batch's folder and returns its id; null = no folder could be made. */
   folder(): Promise<string | null>;
   /** Is there space for this file? */
@@ -54,7 +57,7 @@ export function createBatch(d: BatchDeps) {
             const made = await d.prepare(file, { ...o, id, signal, onStep: (k, s) => { if (s.status !== 'done') on(s.p ?? 0, DOING[k]); } });
             const { c, note } = batchChoices(made, o.aspect);
             const rows = c.broll ? await d.rows() : [];
-            const p = runAiEdit(made, c, rows);
+            const p = runAiEdit(made, c, rows, c.director === 'smart' ? await d.hits(made.words, rows) : []);
             signal.throwIfAborted();
             p.folderId = await (folder ??= d.folder());
             await d.save(p);

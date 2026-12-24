@@ -83,7 +83,7 @@ function caption(g: C, T: Theme, text: string, at: number, t: number, y = 1290) 
 
 // ---------- things, drawn ----------
 /** A simple drawing of a thing in a w x h box centred on 0, 0. q: 0..1 how far it has built up; t keeps it alive. */
-function mock(g: C, T: Theme, what: MockId, w: number, h: number, q: number, t: number) {
+export function mock(g: C, T: Theme, what: MockId, w: number, h: number, q: number, t: number) {
   const x = -w / 2, y = -h / 2, u = w / 760, step = (i: number, n: number) => outExpo(clamp01(q * (n + 2) / 2.2 - i / 2.2)), sk = (xx: number, yy: number, ww: number, hh = 20 * u, c = T.line) => box(g, xx, yy, ww, hh, hh / 2, c);
   const win = (f: () => void) => { card(g, T, x, y, w, h, 34 * u); g.save(); rr(g, x, y, w, h, 34 * u); g.clip(); f(); g.restore(); };
   const bar = () => { box(g, x, y, w, 70 * u, 0, T.line); [0, 1, 2].forEach((i) => dot(g, x + (40 + i * 34) * u, y + 35 * u, 10 * u, T.soft)); };
@@ -231,9 +231,9 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       break;
     }
     case 'checks': {
-      const n = s.items.length;
+      const n = s.items.length; if (s.head) fit(g, T, s.head, CX, 290, 900, 90, 76, T.soft);
       if (n === 1) { const c = { ...s.items[0], at: Math.min(s.items[0].at, start + 0.2) }; pop(g, t, c.at, CX, 640, () => { dot(g, 0, 0, 230, T.accent); tick(g, 0, 0, 190, since(t, c.at + 0.12, 0.4), T.on, 46); }); const k = since(t, c.at + 0.1, 0.6); if (k > 0 && k < 1) { g.strokeStyle = T.accent; g.globalAlpha *= 1 - k; g.lineWidth = 10; g.beginPath(); g.arc(CX, 640, 230 + 130 * outExpo(k), 0, 7); g.stroke(); g.globalAlpha /= 1 - k; } caption(g, T, c.text, c.at + 0.05, t, 1090); break; }
-      const h = Math.min(290, 1080 / n), y0 = CY - ((n - 1) * h) / 2;
+      const h = Math.min(290, (s.head ? 900 : 1080) / n), y0 = CY + (s.head ? 50 : 0) - ((n - 1) * h) / 2;
       s.items.forEach((c, i) => pop(g, t, c.at - 0.05, CX, y0 + i * h, () => { card(g, T, -450, -h / 2 + 16, 900, h - 32, 40); dot(g, -340, 0, h * 0.26, T.accent); tick(g, -340, 0, h * 0.22, since(t, c.at + 0.08, 0.35), T.on, 16); fit(g, T, c.text, -225, 0, 630, h - 70, 96, T.ink, { left: true }); }));
       break;
     }

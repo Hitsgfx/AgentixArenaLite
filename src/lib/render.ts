@@ -21,13 +21,15 @@ import { drawLockup, lockupOf, measureLockup, type LockupText } from './kinetic'
 import { hashStr } from './style';
 import { popIn } from './ease';
 import { windowRect, cardRects, speakerZoom, CARD_LAYOUTS, type CardLayout } from './layouts';
-import { CUTOUT_STAGES, PAGE_LAYOUTS, pageRects, pageTags, STAGE_LAYOUTS, stageRects, STUDY_LAYOUTS, type PageLayout, type StageLayout } from './layouts';
+import { clipWindows, CUTOUT_STAGES, PAGE_LAYOUTS, pageRects, pageTags, STAGE_LAYOUTS, stageRects, STUDY_LAYOUTS, type PageLayout, type StageLayout } from './layouts';
 import { drawSet } from './setdraw';
+import { frameOf, ringShape, selection, skinBack, skinGraphic, stageOf } from './skins';
 import { drawOverFx, drawPageFx, type FxId, type FxText } from './fx';
 import { drawPoster } from './poster';
 import { MIXED_Y } from './text';
 
-export interface Face { x: number; y: number }
+export type { Face } from './rules';
+import { clearOf, fitsIn, headAt, seat, stepAt, type Face } from './rules';
 export interface FrameSrc { img: CanvasImageSource; w: number; h: number }
 type Rect = { x: number; y: number; w: number; h: number };
 interface Win extends Rect { rt: number; rb: number; rot: number; zoom: number; ax: number; ay: number }
@@ -56,8 +58,8 @@ function coverXf(src: FrameSrc, r: Rect, face: Face, zoom: number, ax: number, a
   dy = Math.min(r.y, Math.max(r.y + r.h - dh, dy));
   return { dx, dy, dw, dh };
 }
-function drawCover(ctx: CanvasRenderingContext2D, src: FrameSrc, r: Rect, face: Face, zoom: number, ax = 0.5, ay = 0.42) {
-  const x = coverXf(src, r, face, zoom, ax, ay);
+function drawCover(ctx: CanvasRenderingContext2D, src: FrameSrc, r: Rect, face: Face, zoom: number, ax = 0.5, ay = 0.42, whole = false) {
+  const x0 = coverXf(src, r, face, zoom, ax, ay), x = whole ? seat(x0, r, face) : x0;
   ctx.save();
   ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
   ctx.drawImage(src.img, x.dx, x.dy, x.dw, x.dh);
@@ -431,8 +433,8 @@ export interface RenderOpts {
   base?: string;
   /** Premiere package: a scene's page is its own layer, so it isn't painted here. */
   noPage?: boolean;
-  /** Premiere package: told where the speaker's whole frame was placed. */
-  place?: (x: { dx: number; dy: number; dw: number; dh: number }) => void;
+  /** Premiere package, Final check: told where the speaker's whole frame was placed, and the window it shows through. */
+  place?: (x: { dx: number; dy: number; dw: number; dh: number }, win: { x: number; y: number; w: number; h: number }) => void;
   /** The timeline's hand B-roll / media (drawOverlays): over the A-roll, cut-out and layout, under grain and captions (I1). */
   under?: (ctx: CanvasRenderingContext2D) => void;
   /** Style effects (fx.ts) and the words on their tags. */
@@ -533,20 +535,22 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const theme = scene?.look === 'pack' ? themeOf(pack) : null;
   // Wide video has room for him beside every graphic, and a graphic alone would leave most of the frame empty: no layout picked = the plain half and half.
   const kind = theme && covers(scene) ? shot.panel ?? (X.wide && scene!.graphic ? 'split' as const : undefined) : undefined;
-  const share0 = kind ? panelGeo(kind, g, X, W, H, landscapeSrc, shot.mirror) ?? (X.wide ? panelGeo('split', g, X, W, H, landscapeSrc, shot.mirror) : null) : null;
+  const share0 = kind && !shot.skin ? panelGeo(kind, g, X, W, H, landscapeSrc, shot.mirror) ?? (X.wide ? panelGeo('split', g, X, W, H, landscapeSrc, shot.mirror) : null) : null;
   // 16:9: the graphic stays clear of the caption line at the bottom
   const share = share0 && X.wide ? { ...share0, box: { ...share0.box, h: Math.min(share0.box.h, H * 0.84 - share0.box.y) } } : share0;
   const fx = scene ? [] : o.fx ?? [];
   if (bgNow && shot.layout !== 'poster') { drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); if (fx.length) drawPageFx(ctx, W, H, pack, fx, t); }
+  const near1 = stepAt(edit.hide, t), ruled = !!edit.hide; // the core rules (rules.ts): closer after a pause cut, and never without the top of his head
+  const roomy = (w: Win) => (ruled && src ? fitsIn(w.zoom, w.h, coverXf(src, w, o.face, 1, w.ax, w.ay).dh, o.face) : w.zoom);
   const speaker = (w: Win) => {
     ctx.save();
     rotateAbout(ctx, w);
     winPath(ctx, w);
     ctx.clip();
     if (keyed) drawBg(ctx, w, bg, pack, t, o.photo?.img ?? null, o.photo ?? undefined, k);
-    const x = src ? drawCover(ctx, src, w, o.face, w.zoom, w.ax, w.ay) : null;
+    const x = src ? drawCover(ctx, src, w, o.face, roomy(w) * near1, w.ax, w.ay, ruled) : null;
     ctx.restore();
-    if (x) o.place?.(x);
+    if (x) o.place?.(x, w);
     return x;
   };
   /** The speaker alone (green-screen key or the in-browser cut-out), aligned to transform Xc. */
@@ -662,8 +666,46 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   const bt = resolveText('behind', pack, W, H, o.capStyle, o.text);
   const hp = resolveText('hook', pack, W, H, o.capStyle, o.text);
 
+  // A template with a recipe: its own set, him and the graphic in one frame (skins.ts).
+  const stage = scene && theme && shot.skin && !scene.phone && !scene.comment && !scene.tag ? stageOf(shot.skin, W, H, shot.panel ? 'both' : covers(scene) ? 'page' : 'face') : null;
+  /** Where he is on a recipe's stage, p of the way through the shot. */
+  const stagedAt = (r: Rect, p: number, step: number) => {
+    const skin = shot.skin!, full = !shot.panel, near = (edit.noZoom ? 1 : ((shot.turn ?? 0) % 2 ? 1.07 : 1) + 0.025 * p) * step, ay = skin === 'glass' ? 0.4 : full ? 0.36 : 0.34;
+    // glass: he fills the top as in the finished video, whatever the raw framing
+    const fit = src && ruled && o.face.h && skin === 'glass' && !X.wide ? Math.min(1.35, Math.max(1, (0.215 * H) / (o.face.h * coverXf(src, r, o.face, 1, 0.5, ay).dh))) : 1, x = coverXf(src!, r, o.face, near * fit, 0.5, ay);
+    return ruled ? seat(x, r, o.face, skin === 'glass' && !X.wide ? 0.455 * H : Infinity) : x;
+  };
+  const staged = (S: NonNullable<typeof stage>, TT: NonNullable<typeof theme>) => {
+    const skin = shot.skin!, turn = shot.turn ?? 0, r = S.win;
+    if (!o.noPage || r) { if (skin === 'paper') drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); else skinBack(ctx, W, H, TT, skin, t, turn); }
+    if (r && src) {
+      const full = !shot.panel, soft = skin === 'glass' || (skin === 'ring' && !cutOK), X0 = stagedAt(r, clamp01(lt / Math.max(dur, 0.1)), near1);
+      if (soft) { // his own room, fading into the dark
+        const lay = personLayer(W, H), c = lay.getContext('2d')!; c.clearRect(0, 0, W, H); c.save(); c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip(); c.drawImage(src.img, X0.dx, X0.dy, X0.dw, X0.dh); c.restore();
+        const f = X.wide ? c.createLinearGradient(r.x, 0, r.x + r.w * 0.45, 0) : c.createLinearGradient(0, r.y + r.h, 0, r.y + r.h * 0.55); f.addColorStop(0, 'rgba(0,0,0,1)'); f.addColorStop(0.2, 'rgba(0,0,0,0.94)'); f.addColorStop(1, 'rgba(0,0,0,0)');
+        c.save(); c.globalCompositeOperation = 'destination-out'; c.fillStyle = f; c.fillRect(0, 0, W, H); if (r.y > 0) { const up = c.createLinearGradient(0, r.y, 0, r.y + r.h * 0.16); up.addColorStop(0, 'rgba(0,0,0,1)'); up.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = up; c.fillRect(0, 0, W, H); } c.restore(); ctx.drawImage(lay, 0, 0);
+      } else if (skin === 'ring') { ringShape(ctx, r, TT, turn, lt); const cut = cutLayer(X0); if (cut) ctx.drawImage(cut, 0, 0); }
+      else if (full) speaker({ ...g.full, rt: 0, rb: 0, rot: 0, zoom: 1 + 0.025 * clamp01(lt / Math.max(dur, 0.1)), ax: 0.5, ay: 0.42 });
+      else { // the frame, and his head over its edge
+        const F = frameOf(W, H); ctx.save(); ctx.beginPath(); ctx.rect(F.x, F.y, F.w, F.h); ctx.clip(); ctx.fillStyle = pack.bg2; ctx.fillRect(F.x, F.y, F.w, F.h); ctx.drawImage(src.img, X0.dx, X0.dy, X0.dw, X0.dh); ctx.restore();
+        selection(ctx, F, TT, lt + (shot.turn ? 1 : 0), k);
+        const cut = cutOK ? cutLayer(X0) : null; if (cut) { ctx.save(); ctx.beginPath(); ctx.rect(F.x, 0, F.w, F.y + F.h * 0.3); ctx.clip(); ctx.drawImage(cut, 0, 0); ctx.restore(); }
+      }
+      if (skin === 'glass' || skin === 'ring' || !full) o.place?.(X0, r);
+    }
+    if (scene!.graphic) { ctx.save(); ctx.translate(S.box.x, S.box.y); ctx.scale(k, k); skinGraphic(ctx, pack, TT, skin, scene!.graphic, S.box.w / k, S.box.h / k, t, shot.outS); ctx.restore(); }
+    if (scene!.on === 'clip' && skin === 'paper') { const c = clipWindows('paper', W, H, lt, t)[0]; ctx.fillStyle = '#0B0B0B'; ctx.fillRect(c.x, c.y, c.w, c.h); late = () => selection(ctx, c, TT, lt, k); }
+  };
+
+  /** His head at its closest in this shot: one answer for the whole shot, so nothing that keeps clear of it wanders. null = not in the picture, or not measured. */
+  const headNear = () => {
+    if (!ruled || !src || !o.face.h || (covers(scene) && !shot.panel) || scene?.on === 'clip' || ['broll', 'poster', 'card'].includes(shot.layout)) return null;
+    const most = Math.max(...edit.hide!.filter((s, i, l) => s.t < shot.outE && (l[i + 1]?.t ?? Infinity) > shot.outS).map((s) => s.z)), w = share?.win ?? winFor(shot, g, X, landscapeSrc, dur, dur, cutOK, fit, edit.noZoom);
+    return headAt(stage?.win ? stagedAt(stage.win, 1, most) : seat(coverXf(src, w, o.face, roomy(w) * most, w.ax, w.ay), w, o.face), o.face);
+  };
   let late: (() => void) | undefined; // a set layout's top layer: over the clips placed on the timeline
-  if (scene && share) {
+  if (stage) staged(stage, theme!);
+  else if (scene && share) {
     // he shrinks from the full frame into the layout's window when the shot before was him
     const p = prevShot?.panel === shot.panel && covers(prevShot?.scene) ? 1 : prevShot && !covers(prevShot.scene) ? inOut(clamp01(lt / MORPH)) : 1, w = p < 1 ? lerpWin({ ...g.full, rt: 0, rb: 0, rot: 0, zoom: 1, ax: 0.5, ay: 0.42 }, share.win, p) : share.win;
     drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k);
@@ -680,7 +722,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   } else if (scene) {
     if (!covers(scene)) speaker(win);
     else drawSceneBase(ctx, W, H, scene, t, shot.outS, o.pics ?? {}, () => { if (o.noPage) return; if (theme) return drawBg(ctx, g.full, { type: 'pack' }, pack, t, null, undefined, k); ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H); drawPageFx(ctx, W, H, { ...pack, bg: PAPER, ink: '#141414' }, ['paper'], t); },
-      (r) => { if (src) { const x = drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); o.place?.(x); } }, theme);
+      (r) => { if (src) { const x = drawCover(ctx, src, r, o.face, landscapeSrc ? 1.25 : 1, 0.5, 0.36); o.place?.(x, r); } }, theme);
   } else switch (shot.layout) {
     case 'full': case 'punch': case 'behind': {
       const Xc = speaker(win);
@@ -901,7 +943,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       speaker(win);
       drawCard(ctx, shot, {
         T, lt, dur, t, idx: mgIndex(edit, si), last: !nextShot,
-        bubble: src ? (cx, cy, r) => { const z = landscapeSrc ? 2.2 : 1.6; const x = drawCover(ctx, src!, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, o.face, z, 0.5, 0.5); o.place?.(x); } : undefined,
+        bubble: src ? (cx, cy, r) => { const z = landscapeSrc ? 2.2 : 1.6; const x = drawCover(ctx, src!, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, o.face, z, 0.5, 0.5); o.place?.(x, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }); } : undefined,
       });
       break;
     }
@@ -1012,7 +1054,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
           ctx.save(); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.r); ctx.clip(); kb(r, fr, 0.5, zoom); ctx.restore();
         },
         stand: (r, light = 1) => {
-          const cut = cutOK && src ? cutLayer(coverXf(src, r, o.face, 1, 0.5, 0.36)) : null;
+          const cut = cutOK && src ? cutLayer(coverXf(src, r, o.face, near1, 0.5, 0.36)) : null;
           ctx.save();
           if (light < 1) ctx.filter = `brightness(${light.toFixed(2)})`;
           if (cut) { const head = headOf(cut, shot.layout); ctx.drawImage(cut, 0, head != null && head < r.y ? r.y - head : 0); } // his head stays under the drawing
@@ -1041,7 +1083,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   }
   o.under?.(ctx);
   if (!visualOn) late?.();
-  if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS, theme);
+  if (scene) drawSceneOver(ctx, W, H, scene, t, shot.outS, theme, scene.title ? headNear()?.chin : 0);
 
   if (pack.grain > 0) {
     const gc = grain();
@@ -1062,9 +1104,13 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (shot.layout === 'polaroid' || (shot.layout === 'sticker' && !cutOK)) capY = X.wide ? g.capY : X.pola.capY;
   if (scene) capY = H * (X.wide && share ? 0.905 : share?.capY ?? (X.tall ? TALL_CAP_Y : isFeed(W, H) ? FEED_CAP_Y : PLAN_CAP_Y)); // 16:9: one line, bottom centre
   else if (X.tall && edit.shots[0]?.scene) capY = Math.min(capY, H * (shot.layout === 'page' || shot.layout === 'polaroid' ? 0.825 : 0.8)); // the look's own layouts inside a plan
+  if (stage) capY = H * stage.capY;
+  // Core rule: a caption never lies on his face.
+  if (cp.y == null) capY = clearOf(capY, g.capSize * u * (['mixed', 'one', 'stack'].includes(o.capStyle) ? 1.7 : 0.8), headNear(), H, H * (X.tall ? 0.83 : 0.965));
   let ov = cp.y == null && capY !== g.capY ? { ...cp, y: capY / H } : cp;
   // 16:9: graphics own the left half, so captions sit under the speaker on the right.
   const leftPanel = W > H && (['split', 'circle', 'card', 'arch', 'polaroid', 'frame', 'sticker', 'gallery', 'stacked', ...CUTOUT_STAGES].includes(shot.layout) || (shot.layout === 'broll' && shot.broll?.mode === 'split'));
+  if (stage && X.wide && cp.x == null) ov = { ...ov, x: stage.capX, ...(cp.size == null && { size: g.capSize * 0.72 }) };
   if (share && cp.x == null) ov = { ...ov, x: share.capX }; // 16:9: on his side, under him
   if (scene && cp.size == null && ['mixed', 'one', 'stack'].includes(o.capStyle)) ov = { ...ov, size: g.capSize * (share?.over ? 0.8 : 0.62) }; // tall caption styles, in the strip that is left
   if (scene && share && X.wide && cp.size == null) ov = { ...ov, size: g.capSize * 0.72 }; // 16:9 beside a graphic: small, so it never reaches the graphic
@@ -1073,7 +1119,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (half && cp.size == null) ov = { ...ov, size: g.capSize * 0.6 };
   if (leftPanel && cp.x == null && !scene) ov = { ...ov, x: shot.layout === 'circle' ? g.circle.c.x / W : 0.75 };
   // Captions that sit on the preset background rather than footage need dark ink on light presets.
-  const onBg = (covers(scene) && !share?.over) || (isPage(shot.layout) && shot.layout !== 'laptop') || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
+  const onBg = (covers(scene) && !share?.over && !stage) || (isPage(shot.layout) && shot.layout !== 'laptop') || shot.layout === 'polaroid' || shot.layout === 'band' || shot.layout === 'card' || (shot.layout === 'sticker' && !cutOK) || (shot.layout === 'circle' && W <= H);
   // Over footage the words get a dark fade from the nearest edge, so they read on a white shirt too. It sits under the effects and holds for
   // the whole shot (no flicker between captions); titles bring their own, and styles with a box don't need it.
   if (o.captions && cp.visible !== false && !onBg && (!scene || share) && !visualOn && shot.layout !== 'poster' && shot.mg?.kind !== 'hook' && !['box', 'ticker', 'frosted'].includes(o.capStyle)) {

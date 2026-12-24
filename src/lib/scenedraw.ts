@@ -259,8 +259,8 @@ export function drawSceneBase(g: C, W: number, H: number, s: Scene, t: number, s
   g.restore();
 }
 
-/** What goes over the speaker or a clip: the fade, titles, the tag and the comment box. */
-export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, start: number, theme: Theme | null = null) {
+/** What goes over the speaker or a clip: the fade, titles, the tag and the comment box. chin: where his face ends (px); a title stays under it. */
+export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, start: number, theme: Theme | null = null, chin = 0) {
   TH = theme;
   if (s.on === 'page') return;
   if (s.dim) { g.fillStyle = `rgba(0,0,0,${s.dim * outExpo(since(t, start, 0.3))})`; g.fillRect(0, 0, W, H); }
@@ -282,7 +282,7 @@ export function drawSceneOver(g: C, W: number, H: number, s: Scene, t: number, s
       let x = 540 - (ws.reduce((a, b) => a + b, 0) + space * (ls.length - 1)) / 2;
       ls.forEach((l, i) => { titleLine(g, l, x, last, size, t, { align: 'left', ink: '#FFF' }); x += ws[i] + space; });
     } else {
-      const lines = feed ? twoLines(s.title.lines) : s.title.lines, size = fitSize(g, lines, mid ? 190 : 124, 940), gap = size * (mid ? 1.1 : 1.16);
+      const lines = feed ? twoLines(s.title.lines) : s.title.lines, room = chin ? (last - ((chin - ty) / k + 24)) / (lines.length * (mid ? 1.1 : 1.16)) : Infinity, size = Math.min(fitSize(g, lines, mid ? 190 : 124, 940), Math.max(56, room)), gap = size * (mid ? 1.1 : 1.16);
       lines.forEach((l, i) => titleLine(g, l, mid ? 540 : 70, last - (lines.length - 1 - i) * gap, size, t, { align: mid ? 'center' : 'left', ink: '#FFF' }));
     }
   }

@@ -90,3 +90,17 @@ test('a version number belongs to its name: never a big number, in any mode', ()
   assert.equal(numberIn(say('We tested Gemini 4 Neon today')), null);
   assert.equal(numberIn(say('We tested 4 tools today')), '4');
 });
+
+test('"100" ",000" is one number: captions, graphics and hand edits all say 100,000', async () => {
+  const w = say('We hit big numbers here. Multiple videos hitting 100 ,000 plus views every single month now. That is a lot of people watching what we make for them today.');
+  assert.deepEqual(joinSlash(w).map((x) => x.w).filter((x) => /\d/.test(x)), ['100,000']);
+  assert.deepEqual(joinSlash(say('about 1 ,250 ,000 people')).map((x) => x.w), ['about', '1,250,000', 'people']);
+  assert.deepEqual(joinSlash(say('take 3 , then 4')).map((x) => x.w), ['take', '3', ',', 'then', '4']);
+  const n = smartPlan(w, w.at(-1)!.e + 0.3).scenes.flatMap((s) => (s.graphic?.kind === 'count' ? [[s.graphic.value, s.graphic.label]] : []));
+  assert.equal(n.length, 1); assert.equal(n[0][0], 100000); assert.doesNotMatch(String(n[0][1]), /000/);
+  const { spanOf } = await import('../src/lib/wordcheck.ts');
+  const i = w.findIndex((x) => x.w === '100');
+  assert.equal(spanOf(w, i, '100,000'), 2, 'changing the caption takes both heard words');
+  assert.equal(spanOf(say('GPT 5 .6 is out'), 1, '5.6'), 2);
+  assert.equal(spanOf(say('about 1 ,250 ,000 people'), 1, '1,250,000'), 3);
+});

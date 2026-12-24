@@ -1,7 +1,7 @@
 {
   "name": "agentix-arena-lite",
   "private": true,
-  "version": "0.27.0",
+  "version": "0.28.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "test": "node --test tests/"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@huggingface/transformers": "4.3.2",
     "@mediapipe/tasks-vision": "^1.2.3",
     "@supabase/supabase-js": "^2.119.1",

@@ -6,6 +6,7 @@ import { lockupFromWords } from './kinetic.ts';
 import { iconForText } from './icons.ts';
 import { FILL, wordWeight } from './keyword.ts';
 import { SET_LAYOUTS } from './layouts.ts';
+import type { Skin } from './recipes.ts';
 import type { LayoutKind } from './packs';
 import type { LibRow } from './libindex.ts';
 import { placeAuto } from './automatch.ts';
@@ -22,20 +23,22 @@ export type PenMark = { kind: 'ring' | 'tick' | 'line'; at: number; box: Box };
 /** One thing a graphic shows, on the word that names it. */
 export interface Cue { text: string; icon?: string; at: number }
 export type MockId = 'mindmap' | 'notes' | 'sheet' | 'doc' | 'dash' | 'calendar' | 'image' | 'video' | 'audio' | 'code' | 'chat' | 'mail' | 'web' | 'room' | 'qr' | 'palette' | 'progress' | 'files' | 'game' | 'post' | 'slides' | 'cube' | 'plant' | 'robot';
+/** One spoken word set as type, on the moment it is said. */
+export interface TypeWord { text: string; at: number; key?: true; /** Starts a new group: the words before it go. */ cut?: true }
 /** A motion graphic made from the words alone (smart.ts writes it, smartdraw.ts draws it). */
 export type Graphic =
   | { kind: 'search'; type: Typed; send: number }
   | { kind: 'site'; url: Typed; head: string }
   | { kind: 'count'; value: number; from?: number; pre?: string; post?: string; label: string; at: number; to: number; of?: number; timer?: true }
   | { kind: 'tiles' | 'hub' | 'steps'; items: Cue[]; head: string }
-  | { kind: 'checks'; items: Cue[] }
+  | { kind: 'checks'; items: Cue[]; head?: string }
   | { kind: 'flow'; a: Cue; b: Cue }
   | { kind: 'versus'; a: Cue; b?: Cue; strike?: number }
   | { kind: 'trend'; up: boolean; text: string; at: number }
   | { kind: 'many'; text: string; icon: string; at: number }
   | { kind: 'mock'; what: MockId; text: string; at: number }
   /** The line itself, set big, each word on its moment. tone: a problem or a result. */
-  | { kind: 'text'; words: { text: string; at: number; key?: true }[]; tone?: 'bad' | 'good' }
+  | { kind: 'text'; words: TypeWord[]; tone?: 'bad' | 'good' }
   | { kind: 'idea'; icon: string; text: string; at: number };
 
 export interface Scene {
@@ -45,6 +48,8 @@ export interface Scene {
   /** face: 1 = as filmed, 1.2 = tighter. dim: 0..1 darker. */
   zoom?: number; dim?: number;
   title?: { lines: TitleLine[]; pos?: 'top' | 'bottom' | 'middle'; hand?: boolean };
+  /** All its words as they are said, for a recipe's type (skins.ts), which shows them a few at a time. Only on scenes with a title or a text graphic. */
+  said?: TypeWord[];
   /** A small taped paper tag in the top corner. */
   tag?: { text: string; at: number };
   phone?: { name: string; place?: 'centre' | 'right'; from?: 'below' | 'centre' | 'right'; hello?: string; tap?: number; asked?: { text: string; pic?: string }; type?: Typed[]; send?: number };
@@ -66,9 +71,13 @@ export interface Scene {
 /** A library sound (file) or a built-in one (fx) on an exact moment. len: seconds to play; vol: 1 = as it is. */
 export interface PlanSound { at: number; file?: string; fx?: 'whoosh' | 'click' | 'capture' | 'pop'; len?: number; vol?: number; /** Its loudest point lands on the moment, not its start: a slap with a rustle before it. */ peak?: boolean }
 export interface Plan {
-  /** Who wrote it; missing = a file the user loaded. */
-  by?: 'smart';
+  /** Who wrote it, in the app; missing = a file the user loaded. */
+  by?: 'smart' | 'claude';
   look?: 'pack';
+  /** Written with the pace rules (recipes.ts): never more than `pages` graphics alone in a row. Missing = an older plan, drawn as it was. */
+  pages?: number;
+  /** Claude edit: its own answer, so a change can be asked for, the skills it used and what the check still found. */
+  claude?: { out: import('./claudeschema').ClaudeOut; skills: string[]; left: string[]; missing: string };
   name: string; end: number; scenes: Scene[]; sounds?: PlanSound[];
   /** The music drops almost away between these moments. */
   quiet?: { at: number; to: number }[];
@@ -99,7 +108,7 @@ export const scriptFile = (p: { name: string; srcDur: number; words: { w: string
 
 const bare = (t: string) => t.toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}'/ ]/gu, ' ').replace(/(^|\s)\//g, '$1').split(/\s+/).filter(Boolean);
 /** Every text a scene shows, with the moment it is there. Typing counts from when it is done. */
-function texts(s: Scene): { text: string; at: number }[] {
+export function texts(s: Scene): { text: string; at: number }[] {
   const g = s.graphic, t: { text: string; at: number }[] = [...(s.title?.lines ?? []), ...(s.tag ? [s.tag] : []), ...(s.notes ?? []), ...(s.phone?.type ?? []), ...(s.comment ? [{ text: s.comment.text.text, at: s.comment.text.at }, ...(s.comment.sub ? [s.comment.sub] : [])] : [])];
   if (!g) return t;
   if ('items' in g) return [...t, ...g.items, ...('head' in g && g.head ? [{ text: g.head, at: s.start }] : [])];
@@ -123,9 +132,11 @@ function repeated(c: CapGroup, shots: Shot[]): boolean {
 }
 
 /** The look's own layouts and their weights, so a smart plan is laid out like the rest of its template. */
-export interface LookMix { layouts: Partial<Record<LayoutKind, number>>; cutout: boolean; seed: number }
+export interface LookMix { layouts: Partial<Record<LayoutKind, number>>; cutout: boolean; seed: number; skin?: Skin }
 /** Layouts that can hold a drawn graphic beside the speaker. The others keep their graphics on a full page. */
 const SHARES = new Set<LayoutKind>(['split', 'stacked', 'circle', 'arch', 'polaroid', 'frame', 'page', 'phone', 'compare', 'band']);
+/** A recipe's graphics that need the whole page: a browser or a search has no room above his head. */
+export const wholePage = (g: Graphic): boolean => g.kind === 'site' || g.kind === 'search' || g.kind === 'many' || ('items' in g && g.items.length > 4);
 /** Half a screen is too small for a long list or a mind map. */
 const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.items.length <= (g.kind === 'steps' ? 4 : 3) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
 /**
@@ -133,7 +144,8 @@ const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.items.length <= (g.k
  * frame with him where the layout has room. The opening, the comment box and the phone keep their own scenes. Picked live, so another template
  * lays the same plan out its own way.
  */
-function dress(shots: Shot[], look: LookMix): void {
+function dress(shots: Shot[], look: LookMix, pages = Infinity): void {
+  if (look.skin) return staged(shots, look.skin);
   const mix = { ...look.layouts }, r = rng(look.seed);
   if (!look.cutout) for (const [k, to] of Object.entries({ ...NEEDS_CUT, behind: 'full' }) as [LayoutKind, LayoutKind][]) if (mix[k]) { mix[to] = (mix[to] ?? 0) + mix[k]!; delete mix[k]; }
   if (mix.broll) { mix.full = (mix.full ?? 0) + mix.broll; delete mix.broll; } // clips come from exact matches only
@@ -165,6 +177,31 @@ function dress(shots: Shot[], look: LookMix): void {
     if (c.on === 'page' && c.graphic && !c.comment && !c.phone) { if (run >= 3 || (beat && run >= 2)) { side = !side; run = 0; } run++; beat = false; if (side) s.mirror = true; }
     else if (c.on === 'face') beat = true;
   }
+  // too many pages in a row: the next graphic shares the frame with him, in one of the look's own layouts when it has one
+  const own2 = (Object.entries(look.layouts) as [LayoutKind, number][]).filter(([k, v]) => v > 0 && SHARES.has(k)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'frame'; run = 0;
+  for (const s of shots) {
+    const c = s.scene; if (!c || !covers(c) || s.panel) { run = 0; continue; }
+    if (run >= pages && c.graphic && fitsHalf(c.graphic)) { s.panel = own2; run = 0; } else run++;
+  }
+}
+/**
+ * A recipe's staging, from the first scene on: he and the graphic share the frame. A title is set as the words he says. A graphic takes the page when
+ * it needs the room, or now and then after two shared shots, so the picture changes.
+ */
+function staged(shots: Shot[], skin: Skin): void {
+  let shared = 0, n = 0;
+  for (const s of shots) {
+    const c = s.scene!; if (c.on === 'clip' && skin === 'paper') { s.skin = skin; s.turn = n++; s.panel = 'select'; shared++; continue; } // the clip above him, not in his place
+    if (c.on === 'clip') { s.skin = skin; s.turn = n++; shared = 0; continue; } // full frame; the set is under it while it loads
+    if (c.comment || c.phone || (c.tag && !c.said?.length)) { shared = 0; continue; }
+    s.skin = skin; s.turn = n++;
+    const g: Graphic | undefined = c.said?.length ? { kind: 'text', words: c.said, ...(c.graphic?.kind === 'text' && c.graphic.tone && { tone: c.graphic.tone }) } : c.graphic ?? (c.title && { kind: 'text', words: c.title.lines.flatMap((l) => l.text.split(' ').map((text, i) => ({ text, at: l.at + i * 0.12 }))) }); // a plan from before recipes has its title only
+    if (!g) { shared = 0; continue; }
+    const page = wholePage(g) || (shared >= 2 && !!c.graphic && ['count', 'mock', 'trend', 'flow', 'steps', 'checks'].includes(g.kind));
+    s.scene = { ...c, on: 'page', graphic: g, tag: undefined, title: undefined }; // the title's and the tag's words are among those he says
+    shared = page ? 0 : shared + 1;
+    if (!page) s.panel = skin === 'glass' ? 'glass' : skin === 'ring' ? 'halo' : 'select';
+  }
 }
 
 /** The edit with the plan's scenes as its shots. Cuts, words and sound stay the edit's own. */
@@ -178,7 +215,7 @@ export function planEdit(e: Edit, plan: Plan | undefined, look?: LookMix): Edit 
     return [{ key: `plan${i}`, outS, outE, layout, auto: layout, zoom, text: e.words.filter((w) => w.s >= outS && w.s < outE).map((w) => w.w.trim()).join(' '), kw: '', scene: { ...retime(s, e.segs), ...(plan.look && { look: plan.look }) } }];
   });
   if (!shots.length) return e;
-  if (plan.by === 'smart' && look) dress(shots, look);
+  if (plan.by && look) dress(shots, look, plan.pages);
   // A caption never crosses a scene change: it splits there, and the one before it is gone by the cut.
   const cuts = shots.slice(1).map((s) => s.outS), part = (t: number) => cuts.filter((c) => c <= t + 0.12).length; // a word a hair before the cut belongs to the new scene
   const caps = e.caps.flatMap((c) => {
@@ -190,10 +227,10 @@ export function planEdit(e: Edit, plan: Plan | undefined, look?: LookMix): Edit 
 }
 
 /** The plan's library clips on the B-roll track, in place of whatever was there. */
-export function planClips(tl: Timeline, plan: Plan, e: Edit): Timeline {
+export function planClips(tl: Timeline, plan: Plan, e: Edit, skin?: Skin): Timeline {
   const clean = { ...tl, tracks: tl.tracks.map((t) => (t.kind === 'broll' ? { ...t, items: t.items.filter((i) => i.props.auto === true) } : t)) };
   const rows = Object.values(plan.clips ?? {});
-  const spots = planEdit(e, plan).shots.flatMap((s) => { const r = s.scene?.clip && plan.clips?.[s.scene.clip]; return r ? [{ shotKey: s.key, start: s.outS, end: s.outE, rowId: r.id, score: 0 }] : []; });
+  const spots = planEdit(e, plan).shots.flatMap((s) => { const r = s.scene?.clip && plan.clips?.[s.scene.clip]; return r ? [{ shotKey: s.key, start: s.outS, end: s.outE, rowId: r.id, score: 0, ...(skin === 'paper' && !s.scene!.title && { win: 'paper' }) }] : []; });
   return placeAuto(clean, spots, rows);
 }
 

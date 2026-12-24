@@ -526,6 +526,23 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .batch-rows .bar { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 760px) { .batch-rows li { grid-template-columns: minmax(0, 1fr) 84px; } .batch-rows .note { grid-row: 2; } .batch-rows .btn { grid-row: 1 / 3; grid-column: 2; } }
 
+/* ---------- final check: one picture per shot ---------- */
+.check { padding-bottom: 26px; } .check section { margin-top: 20px; } .check h2 { margin: 0 0 10px; }
+.check .start-head { position: sticky; top: -26px; z-index: 2; margin: -26px -28px 0; padding: 22px 28px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.check .start-head .note { margin: 4px 0 0; }
+.check-marks { list-style: none; margin: 0; padding: 0; }
+.check-marks li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.check-n { color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 14px; }
+.check-grid.wide { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.check-pic { padding: 0; text-align: left; color: var(--ink); border-radius: 12px; }
+.check-img { display: block; border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); }
+.check-pic:hover .check-img { border-color: var(--line2); } .check-pic.on .check-img { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
+.check-img img { display: block; width: 100%; height: 100%; }
+.check-cap { display: flex; gap: 8px; align-items: baseline; padding: 6px 2px 0; font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; } .check-cap b { color: var(--ink); }
+.check-cap em { margin-left: auto; font-style: normal; font-weight: 600; color: var(--orange); }
+@media (max-width: 760px) { .check-marks li { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---------- start dialog + template gallery (Step 3, Part 4) ---------- */
 .start { width: min(1100px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 26px 28px 0; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg2); color: var(--ink); overflow: auto; }
 .start::backdrop { background: rgba(0,0,0,.6); }

@@ -6,11 +6,12 @@ import type { Project } from './db.ts';
 import type { Pack } from './packs.ts';
 import { groupById, type HookStyle } from './looks.ts';
 import { planEdit } from './director.ts';
+import { hideCuts } from './rules.ts';
 
 const TEXT_LAYOUTS = new Set<string>([...MG_LAYOUTS, ...CLIP_LAYOUTS]);
 // R36: captions, noZoom, layoutMix, face and cleanup too, so undoing "Re-run AI edit" restores everything it set.
 // I4: templateId and motion too, so undoing a template switch puts its row and its motion back with the look.
-const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'motion', 'palette', 'fonts', 'objects', 'fx', 'fxText', 'plan', 'words'] as const;
+const LOOK = ['packId', 'group', 'motif', 'hookStyle', 'capStyle', 'aspect', 'textProps', 'sound', 'canvas', 'captions', 'noZoom', 'layoutMix', 'face', 'cleanup', 'templateId', 'recipe', 'rules', 'motion', 'palette', 'fonts', 'objects', 'fx', 'fxText', 'plan', 'words'] as const;
 type LookKey = (typeof LOOK)[number];
 /**
  * shotEdits is beyond the plan's interface: commitTimeline clears p.shotEdits, so undoing the first timeline
@@ -77,9 +78,12 @@ export function withShotEdits(p: Project, f: (cur: Record<string, ShotEdit>) => 
 }
 
 /** The edit to render: old projects exactly as before; with a timeline, its cuts, its shot edits, its hand captions and its track flags (R15). */
-export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom' | 'plan'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
+export function renderEdit(p: Pick<Project, 'words' | 'srcDur' | 'seed' | 'shotEdits' | 'cutout' | 'timeline' | 'layoutMix' | 'noZoom' | 'plan' | 'recipe' | 'rules'>, pack: Pack, o: { hook?: HookStyle } = {}): Edit {
+  const e = editOf(p, pack, o); return p.rules ? { ...e, hide: hideCuts(e) } : e;
+}
+function editOf(p: Parameters<typeof renderEdit>[0], pack: Pack, o: { hook?: HookStyle }): Edit {
   const base = { cutout: p.cutout !== false, hook: o.hook, ...(hasWeights(p.layoutMix) && { layouts: p.layoutMix }), ...(p.noZoom && { noZoom: true }) };
-  const look = { layouts: hasWeights(p.layoutMix) ? p.layoutMix! : groupById(pack.group).layouts, cutout: p.cutout !== false, seed: p.seed };
+  const look = { layouts: hasWeights(p.layoutMix) ? p.layoutMix! : groupById(pack.group).layouts, cutout: p.cutout !== false, seed: p.seed, ...(p.recipe && { skin: p.recipe }) };
   const tl = p.timeline;
   if (!tl) return planEdit(buildEdit(p.words, p.srcDur, pack, p.seed, { edits: p.shotEdits, ...base }), p.plan, look);
   const segs = timelineSegs(tl);

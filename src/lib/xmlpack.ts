@@ -50,7 +50,7 @@ export function graphicStills(edit: Edit, extra: number[] = []): (Range & { t: n
     return cuts.slice(0, -1).map((a, i) => {
       const e = cuts[i + 1], n = e - a;
       // drawn just before the next one starts to move (cards and arrows lean in early, words don't); an automatic layout fades out at its end, so it is drawn earlier
-      return { s: a, e, shot, first: i === 0, t: s.scene ? Math.max(a + n / 2, e - (s.scene.graphic && s.scene.graphic.kind !== 'text' ? 0.16 : 0.03)) : a + Math.min(n * 0.65, 1.6) };
+      return { s: a, e, shot, first: i === 0, t: s.scene ? Math.max(a + n / 2, e - (s.scene.graphic && s.scene.graphic.kind !== 'text' ? 0.16 : s.skin ? 0.1 : 0.03)) : a + Math.min(n * 0.65, 1.6) };
     });
   });
 }
