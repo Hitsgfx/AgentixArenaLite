@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { listProjects, deleteProject, removeVideo, storageInfo, listFolders, saveFolder, deleteFolder, moveProject, trashProject, restoreProject, purgeDue, type ProjectMeta, type Folder } from '../lib/db';
 import { inView, forgetText, TRASH_DAYS_MS, type ProjectTab } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
+import { useBatchReady } from './BatchList';
 import { packById } from '../lib/packs';
 import Icon from '../components/Icon';
 
@@ -41,7 +42,8 @@ export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { 
     }
     setList(l);
   };
-  useEffect(() => { load(); }, []);
+  const batchReady = useBatchReady(); // a batch video just landed here
+  useEffect(() => { load(); }, [batchReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (f: () => Promise<unknown>) => {
     try { await f(); } catch (e) { console.warn(e); toast("That didn't save: the browser's storage may be full. Free some space and try again."); }
     await load(); onChange();

@@ -2,6 +2,13 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.27.0 · 24 Dec 2026
+
+- Batch drop: several videos at once, prepared one after another in the background, each saved as its own project in a batch folder
+- A batch never removes an older saved video when browser storage is full: it stops and keeps the ready ones
+- A video with a silent sound track is refused instead of getting a made-up caption
+- The caption AI's code loads with the page, so a page left open through a site update or a lost connection still works
+
 ## 0.26.0 · 24 Dec 2026
 
 - Editor and Renders show in the top bar only when there is something in them

@@ -1,9 +1,10 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.26.0';
+export const VERSION = '0.27.0';
 export const RELEASED = '24 Dec 2026';
 
 /** For customers: what they can now do, in plain words. Everything else goes in CHANGELOG.md. */
 export const WHATS_NEW = [
+  'Drop several videos at once: they are edited one after another while you keep working, and wait for you in Projects',
   'The Library is easier to browse: rows of talking head, card and real estate templates, with every category at the side',
   'My themes and Stock open with ready ideas to start from',
   'More than 240 templates are ready to use, with new windows, charts, checklists and screen looks',

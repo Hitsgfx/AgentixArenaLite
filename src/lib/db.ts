@@ -89,7 +89,7 @@ export interface Project {
 
 export interface Folder { id: string; name: string; created: number }
 export { purgeDue, projectTab } from './folders.ts';
-import { evictVictim, skipSave } from './folders.ts';
+import { freeNext, skipSave, STORAGE_FULL } from './folders.ts';
 
 export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx' | 'timeline' | 'plan'> & { hasVideo: boolean };
 
@@ -104,8 +104,9 @@ async function writeRaw(p: Project) {
 /**
  * Save; if the browser is out of space, first drop the library cache, then saved videos (trashed projects first, then the
  * oldest), and retry. existing: the editor's autosave, which writes nothing once the project was deleted forever.
+ * keepOthers: a batch save, which throws STORAGE_FULL instead of removing any video.
  */
-export async function saveProject(p: Project, o: { existing?: boolean } = {}): Promise<{ freed: string[] }> {
+export async function saveProject(p: Project, o: { existing?: boolean; keepOthers?: boolean } = {}): Promise<{ freed: string[] }> {
   // The editor stays mounted while Projects moves/trashes, so its copy never decides these two.
   const cur = (await get('m:' + p.id)) as ProjectMeta | undefined;
   if (skipSave(o, cur)) return { freed: [] };
@@ -117,7 +118,8 @@ export async function saveProject(p: Project, o: { existing?: boolean } = {}): P
     try { await writeRaw(p); return { freed }; } catch (e) {
       if (!isQuota(e)) throw e;
       if (!libCleared) { libCleared = true; await clearLibraryCache(); continue; } // re-downloadable, so it goes first
-      const victim = evictVictim(await listProjects(), p.id);
+      const victim = freeNext(o, await listProjects(), p.id);
+      if (victim === 'stop') { if (!cur) await deleteProject(p.id); throw new Error(STORAGE_FULL); } // no half-written record left behind
       if (!victim) {
         // nothing else to free: keep this project's edit but not its video
         if (p.file) { await writeRaw({ ...p, file: null }); freed.push(p.name); }

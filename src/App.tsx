@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import Create, { type Stage } from './views/Create';
 import Projects from './views/Projects';
 import Library from './views/Library';
-import StartDialog, { type StartPick } from './views/start/StartDialog';
+import BatchList, { useBatching, useBatchReady } from './views/BatchList';
+import { batch } from './lib/batchrun';
+import { BATCH_NOTICE, batchSummary } from './lib/batch';
+import type { SpeechOpts } from './lib/prepare';
+import StartDialog, { type BatchPick, type StartPick } from './views/start/StartDialog';
 import type { Template } from './lib/templates';
 import { listProjects } from './lib/db';
 import { loadIndex } from './lib/drive';
@@ -43,6 +47,9 @@ export default function App() {
   const active = useActive(); // queued + running renders
   const jobs = useJobs().length;
   const exporting = active > 0;
+  const batching = useBatching(), batchReady = useBatchReady();
+  const speechRef = useRef<SpeechOpts>({ aspect: '9:16', lang: 'en', acc: 'accurate' }); // kept by Create, whose upload page sets them
+  const [dropped, setDropped] = useState<File[]>([]); // several videos dropped on the upload page
   const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
   const [pick, setPick] = useState<{ shot: string } | null>(null);
   const shellMounted = useRef(false);
@@ -55,7 +62,7 @@ export default function App() {
 
   const go = (tab: Tab, sub?: MoreSub) => { if (tab !== 'library') setPick(null); const h = routeHash(tab, sub); setRoute(parseRoute(h)); history.replaceState(null, '', h); };
   const logout = async () => {
-    if (signOutNeedsConfirm(stage, exporting) && !window.confirm('A video is still processing. Sign out anyway?')) return;
+    if (signOutNeedsConfirm(stage, exporting || batching) && !window.confirm('A video is still processing. Sign out anyway?')) return;
     try { await signOut(); setUser(null); } catch { toast("Couldn't sign out. Try again."); }
   };
   const refresh = () => listProjects().then((l) => setCount(l.filter((m) => m.trashedAt == null).length)).catch(() => {});
@@ -71,6 +78,17 @@ export default function App() {
     setStarting(true);
   };
   const start = (s: StartPick) => { setStartSignal((x) => ({ ...s, n: (x?.n ?? 0) + 1 })); go('projects'); };
+  const startBatch = ({ files, template, aspect }: BatchPick) => {
+    const o = speechRef.current;
+    batch.start(files, { ...o, template, aspect: aspect ?? o.aspect });
+    go('projects');
+    window.scrollTo(0, 0);
+  };
+  const openProject = (id: string) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); };
+  const openBatch = async (id: string) => {
+    if ((await listProjects()).some((m) => m.id === id && m.trashedAt == null)) openProject(id);
+    else toast('That video is in Trash or was deleted.');
+  };
 
   useEffect(() => {
     refresh();
@@ -101,12 +119,21 @@ export default function App() {
       prev = next;
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (batchReady) refresh(); }, [batchReady]);
   useEffect(() => {
-    if (!exporting) return;
+    let was = batch.queue.busy();
+    return batch.queue.subscribe((jobs) => {
+      const now = batch.queue.busy(), text = was && !now ? batchSummary(jobs) : null;
+      was = now;
+      if (text) toast(text, { label: 'Open Projects', run: () => go('projects') });
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!exporting && !batching) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     addEventListener('beforeunload', h);
     return () => removeEventListener('beforeunload', h);
-  }, [exporting]);
+  }, [exporting, batching]);
   useEffect(() => { if (user) void loadIndex(); }, [user]); // read the library ahead, so the first edit has its B-roll
   useEffect(() => {
     currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
@@ -138,7 +165,7 @@ export default function App() {
         </div>
         <button className="btn btn-o btn-sm" onClick={() => newVideo()}>{Icon.plus}New video</button>
       </header>
-      {exporting && <div className="render-banner" role="status">{RENDER_NOTICE}</div>}
+      {(exporting || batching) && <div className="render-banner" role="status">{batching ? BATCH_NOTICE : RENDER_NOTICE}</div>}
       <main className="main" inert={!user}>
         {!supported ? (
           <div className="unsupported page">
@@ -147,11 +174,12 @@ export default function App() {
           </div>
         ) : (
           <>
+            {tab === 'projects' && <BatchList onOpen={openBatch} />}
             <div style={{ display: showCreate ? 'block' : 'none' }}>
               <Create openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} startSignal={startSignal}
-                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => { setStartTpl(null); setStarting(true); }} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} onRestart={() => { setStartTpl(null); setStarting(true); }} onMany={(fs) => { setStartTpl(null); setDropped(fs); setStarting(true); }} speechRef={speechRef} closeRef={closeRef} active={editorKeysOn(tab, starting || !user)} />
             </div>
-            {tab === 'projects' && <Projects onOpen={(id) => { if (leaveNeedsConfirm(stage) && !window.confirm(LEAVE_SETUP_CONFIRM)) return; setOpenId(id); go('editor'); }} onChange={refresh} onNew={() => newVideo()} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
+            {tab === 'projects' && <Projects onOpen={openProject} onChange={refresh} onNew={() => newVideo()} toast={toast} onClose={async (ids) => { await closeRef.current?.(ids); }} />}
             {tab === 'editor' && stage === 'drop' && (
               <div className="page empty-ed">
                 <h1 className="h1">Open a project or upload a video</h1>
@@ -165,7 +193,7 @@ export default function App() {
           </>
         )}
       </main>
-      {starting && <StartDialog initial={startTpl} toast={toast} onConfirm={start} onClose={() => setStarting(false)} />}
+      {starting && <StartDialog initial={startTpl} toast={toast} dropped={dropped} onConfirm={start} onBatch={startBatch} onClose={() => { setStarting(false); setDropped([]); }} />}
       {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>
