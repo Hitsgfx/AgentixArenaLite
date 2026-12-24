@@ -1,6 +1,6 @@
 import { TEXT_LAYERS } from '../lib/motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { scriptSubject, PACKS, packById, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
+import { PACKS, packById, ASPECTS, NO_WIDE, canMake, OBJ_STYLES, CAPTION_STYLES, BG_COLORS, BG_GRADIENTS, BG_PATTERNS, type Aspect, type Bg, type CaptionStyleId, type LayoutKind, type Pack } from '../lib/packs';
 import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } from '../lib/looks';
 import { withBase, withPalette, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
@@ -263,8 +263,7 @@ export default function Create({ openId, onOpened, onSaved, toast, onStage, star
   // A preset is group + palette + motif + captions; the Look card can swap the group or the motif.
   // The Look card's Background can also swap the last layer (colour, gradient or photo); the preset recolours to fit it.
   const canvasBg = project?.canvas;
-  const subject = useMemo(() => scriptSubject(project?.words.map((w) => w.w).join(' ') ?? ''), [project?.words]); // labels name the video's subject, not the look's
-  const pack = useMemo<Pack>(() => (project ? packOf(project, canvasPhoto, subject) : basePack), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, subject, canvasBg, canvasPhoto]);
+  const pack = useMemo<Pack>(() => (project ? packOf(project, canvasPhoto) : basePack), [basePack, project?.palette, project?.fonts, project?.objects, groupPick, motifPick, canvasBg, canvasPhoto]);
   const capStyle: CaptionStyleId = project && project.capStyle !== 'auto' ? project.capStyle : pack.capStyle;
   const edit = useMemo(() => (project ? renderEdit(project, pack, { hook: hookPick }) : null), [project?.words, project?.srcDur, project?.seed, pack.id, pack.group, hookPick, project?.shotEdits, project?.cutout, project?.timeline, project?.layoutMix, project?.noZoom, project?.recipe, project?.rules]); // eslint-disable-line react-hooks/exhaustive-deps
   // The saved timeline with its auto items rebuilt from the current edit (what the timeline shows and export gets).

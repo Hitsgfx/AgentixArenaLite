@@ -46,10 +46,10 @@ export function recorder(W: number, H: number) {
   return { c, ctx, take: (f: () => void) => { seen.length = 0; f(); return seen.slice(); } };
 }
 
-/** Lettering that is part of the look, not the message: a background pattern, and the small tags naming the subject. */
+/** Lettering that is part of the look, not the message: a background pattern. */
 function decoration(o: Pick<CheckInput, 'pack' | 'W' | 'H'>, rec: ReturnType<typeof recorder>) {
-  const { pack, W, H } = o, bg = new Set([0.5, 2, 5].flatMap((t) => rec.take(() => drawBg(rec.ctx, { x: 0, y: 0, w: W, h: H }, { type: 'pack' }, pack, t, null))).map((b) => b.s)), tag = pack.subject.toLowerCase();
-  return (b: Box) => bg.has(b.s) || (!!tag && b.s.toLowerCase().includes(tag));
+  const { pack, W, H } = o, bg = new Set([0.5, 2, 5].flatMap((t) => rec.take(() => drawBg(rec.ctx, { x: 0, y: 0, w: W, h: H }, { type: 'pack' }, pack, t, null))).map((b) => b.s));
+  return (b: Box) => bg.has(b.s);
 }
 /** A word standing behind the speaker is meant to be covered. It is drawn letter by letter, so it is known by its place. */
 const notBehind = (hits: Hit[]) => (b: Box) => !hits.some((h) => h.id === 'behind' && (b.x0 + b.x1) / 2 >= h.x && (b.x0 + b.x1) / 2 <= h.x + h.w && (b.y0 + b.y1) / 2 >= h.y && (b.y0 + b.y1) / 2 <= h.y + h.h);

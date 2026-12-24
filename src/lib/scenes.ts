@@ -374,7 +374,7 @@ function compare(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number) 
   const tall = H >= W;
   const cw = tall ? W * 0.8 : W * 0.36, ch = tall ? H * 0.29 : H * 0.5;
   const pos = tall ? [[W * 0.1, H * 0.16], [W * 0.1, H * 0.53]] : [[W * 0.1, H * 0.28], [W * 0.54, H * 0.28]];
-  const names = [v.labels[0] ?? 'Before', v.key];
+  const names = [v.labels[0] ?? '', v.key];
   pos.forEach(([x, y], i) => {
     const t0 = 0.2 + i * 0.35;
     const e = inn(vt, t0, 0.55);
@@ -396,7 +396,6 @@ function compare(ctx: CanvasRenderingContext2D, L: Look, v: Visual, vt: number) 
     ctx.stroke();
     ctx.restore();
   });
-  text(ctx, 'vs', W * 0.5, tall ? H * 0.5 : H * 0.53, 44 * u, { font: L.body, weight: 800 }, L.mute, 'center', inn(vt, 0.45, 0.4));
 }
 
 /** Quote: the speaker's own frame in a circle above the statement; the key word gets the underline. */

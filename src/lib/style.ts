@@ -342,7 +342,7 @@ export function buildEdit(srcWords: Word[], srcDur: number, pack: Pack, seed: nu
       } else if (isList && allowMG) {
         const items = b.map((w) => clean(w.w)).filter((w) => w && !STOP.has(w.toLowerCase())).slice(0, 3);
         const lay: LayoutKind = ownLay() ?? 'split';
-        shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'list', title: kw || 'Key points', items, icon } };
+        shot = { ...base, layout: lay, auto: lay, zoom: 1, mg: { kind: 'list', title: kw, items, icon } };
       } else {
         const avoid = new Set<LayoutKind>();
         if (prev) avoid.add(prev);

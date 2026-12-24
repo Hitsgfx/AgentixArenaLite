@@ -617,18 +617,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     ctx.beginPath(); ctx.roundRect(w.x - X.pola.pad, w.y - X.pola.pad, w.w + 2 * X.pola.pad, w.h + X.pola.pad + X.pola.bot, 6 * k); ctx.fill();
     ctx.restore();
     speaker(w);
-    const la = outExpo(clamp01((lt - 0.55) / 0.6)) * cardA;
-    if (la > 0) {
-      ctx.save();
-      rotateAbout(ctx, w);
-      ctx.globalAlpha *= la;
-      setText(ctx, { font: 'Instrument Serif', weight: 400, italic: true }, Math.min(X.pola.bot * 0.46, 64 * k));
-      ctx.fillStyle = '#2E2925';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${pack.subject ? pack.subject.toLowerCase() + ', ' : ''}nº ${String(mgIndex(edit, si)).padStart(2, '0')}`, w.x + w.w / 2, w.y + w.h + X.pola.bot * 0.5);
-      ctx.textAlign = 'left';
-      ctx.restore();
-    }
   };
 
   /** A rounded content card (B-roll or graphics) with a drop shadow; rises in as `a` goes 0 → 1. */
@@ -767,7 +755,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
         const m = g.safe.x;
         const topPad = land ? m + H * 0.05 : Math.max(m, H * 0.08) + H * 0.035;
         const inner = { x: pr.x + m, y: pr.y + topPad, w: pr.w - 2 * m, h: pr.h - topPad - m };
-        decor(ctx, T, { x: inner.x, y: inner.y - H * 0.012, w: inner.w, h: inner.h }, pack.subject, mgIndex(edit, si), lt - 0.2);
+        decor(ctx, T, { x: inner.x, y: inner.y - H * 0.012, w: inner.w, h: inner.h }, lt - 0.2);
         drawMG(ctx, shot.mg, { x: inner.x, y: inner.y + H * 0.012, w: inner.w, h: inner.h - H * 0.012 }, T, lt - 0.3, dur);
         ctx.restore();
       }
@@ -788,7 +776,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
         ctx.globalAlpha = mgAlpha;
         if (mgBlur > 0.2) ctx.filter = `blur(${mgBlur}px)`;
         const c = g.circle.content;
-        decor(ctx, T, { x: c.x, y: c.y - H * 0.012, w: c.w, h: c.h }, pack.subject, mgIndex(edit, si), lt - 0.2, false);
+        decor(ctx, T, { x: c.x, y: c.y - H * 0.012, w: c.w, h: c.h }, lt - 0.2);
         drawMG(ctx, shot.mg, { x: c.x, y: c.y + H * 0.01, w: c.w, h: c.h }, T, lt - 0.3, dur);
         ctx.restore();
       }
@@ -926,14 +914,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
         ctx.strokeStyle = 'rgba(255,255,255,0.7)';
         ctx.lineWidth = 2 * k;
         ctx.strokeRect(ins, ins, W - 2 * ins, H - 2 * ins);
-        setText(ctx, { font: pack.body, weight: 800, tracking: 260 }, 22 * k);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pack.subject.toUpperCase(), ins + 26 * k, ins + 44 * k);
-        ctx.textAlign = 'right';
-        ctx.fillText(`Nº ${String(mgIndex(edit, si)).padStart(2, '0')}`, W - ins - 26 * k, ins + 44 * k);
-        ctx.textAlign = 'left';
-        resetTracking(ctx);
         ctx.restore();
       }
       if (shot.mg && hp.visible) drawBottomLockup(ctx, lockupOf(shot.mg, shot.kw, lt - 0.1, dur), F, W, H, lt - 0.1, lockEnd(shot) - 0.1, hp, o.text?.hook, o.hits);
@@ -942,7 +922,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     case 'card': {
       speaker(win);
       drawCard(ctx, shot, {
-        T, lt, dur, t, idx: mgIndex(edit, si), last: !nextShot,
+        T, lt, dur, t, last: !nextShot,
         bubble: src ? (cx, cy, r) => { const z = landscapeSrc ? 2.2 : 1.6; const x = drawCover(ctx, src!, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, o.face, z, 0.5, 0.5); o.place?.(x, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }); } : undefined,
       });
       break;
@@ -981,8 +961,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       const fr = cardBroll();
       // No B-roll: key-word cards in the preset's colours, the shot's main word in the middle.
       const main = shot.mg ? lockupOf(shot.mg, shot.kw, 9, dur).big : shot.kw;
-      const more = [...new Set((shot.hint?.query || shot.text).split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}%$₹]/gu, '')).filter((w) => w.length > 3 && w.toLowerCase() !== main.toLowerCase()))];
-      const words = [more[0] ?? pack.subject, main || more[1] || pack.subject, more[1] ?? more[0] ?? pack.subject];
+      const more = [...new Set(shot.text.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}%$₹]/gu, '')).filter((w) => w.length > 3 && w.toLowerCase() !== main.toLowerCase()))];
+      const words = [more[0] ?? main, main || more[0] || shot.text, more[1] ?? more[0] ?? main];
       const fills = [pack.bg2, pack.accent, pack.ink], inks = [pack.ink, pack.bg, pack.bg];
       cardRects('gallery', W, H).forEach((r, i) => contentCard(r, GALLERY_TILT[i], enter(0.12 + i * 0.09), fills[i], (c) => {
         if (fr) { kb(c, fr, [0.2, 0.5, 0.8][i], 1.25); return; }
@@ -994,11 +974,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
         ctx.fillStyle = inks[i];
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(txt, c.x + c.w / 2, c.y + c.h / 2);
-        resetTracking(ctx);
-        setText(ctx, { font: pack.body, weight: 700, tracking: 120 }, 20 * k);
-        ctx.globalAlpha *= 0.6;
-        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-        ctx.fillText(`Nº ${String(i + 1).padStart(2, '0')}`, c.x + 22 * k, c.y + 40 * k);
         resetTracking(ctx);
       }));
       break;
@@ -1015,15 +990,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
     }
     case 'page': case 'phone': case 'compare': {
       const P = pageRects(shot.layout, W, H), a = enter();
-      const tag = (text: string, r: Rect, fill: string) => {
-        setText(ctx, { font: 'Manrope', weight: 800 }, 30 * k);
-        const tw = ctx.measureText(text).width + 44 * k, th = 54 * k;
-        ctx.save();
-        ctx.globalAlpha *= a;
-        ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(r.x + 18 * k, r.y - th * 0.5, tw, th, 12 * k); ctx.fill();
-        ctx.fillStyle = lum(fill) > 0.35 ? '#111111' : '#FFFFFF'; ctx.textBaseline = 'middle'; ctx.fillText(text, r.x + 40 * k, r.y + 2 * k);
-        ctx.restore();
-      };
       // The plain footage, small and drained of colour, beside the finished look.
       if (P.before && src) {
         const b: Win = { ...P.before, x: P.before.x - (1 - a) * 60 * k, rt: 26 * k, rb: 26 * k, rot: 0, zoom: 1, ax: 0.5, ay: 0.42 };
@@ -1032,7 +998,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
         ctx.filter = 'saturate(0.35) contrast(0.86) brightness(0.92)';
         speaker(b);
         ctx.restore();
-        tag('Before', b, '#E9E9E9');
       }
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,0.34)'; ctx.shadowBlur = 46 * k; ctx.shadowOffsetY = 18 * k; ctx.fillStyle = '#101010';
@@ -1040,7 +1005,6 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
       ctx.restore();
       speaker(win);
       if (shot.layout === 'phone' && a > 0) { ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = '#101010'; ctx.beginPath(); ctx.roundRect(win.x + win.w * 0.34, win.y + 16 * k, win.w * 0.32, 30 * k, 15 * k); ctx.fill(); ctx.restore(); }
-      if (P.before) tag('After', win, T.head.accent);
       areaLockup(P.title);
       break;
     }
@@ -1156,13 +1120,6 @@ const full = reach / Math.max(1, up ? from : H - from); // full strength at the 
   }
   if (o.sel && o.hits) { const h = [...o.hits].reverse().find((x) => x.id === o.sel); if (h) drawSelection(ctx, h, W); }
   ctx.restore();
-}
-
-const MG_LAYOUTS = new Set(['split', 'card', 'circle', 'arch', 'polaroid', 'band', 'frame', 'sticker', 'duotone', ...STUDY_LAYOUTS]);
-function mgIndex(edit: Edit, si: number) {
-  let n = 0;
-  for (let i = 0; i <= si; i++) if (MG_LAYOUTS.has(edit.shots[i].layout)) n++;
-  return Math.max(1, n);
 }
 
 let demoSpk: HTMLCanvasElement | null = null;

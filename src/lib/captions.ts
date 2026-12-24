@@ -198,24 +198,19 @@ export function drawCaption(ctx: CanvasRenderingContext2D, style: CaptionStyleId
     case 'ticker': {
       const size = base * 0.86;
       font(pack.caption, 700, size);
-      const lay = layWords(ctx, words(), W * 0.66);
+      const lay = layWords(ctx, words(), W * 0.82);
       const bh = size * 1.9 * Math.max(1, lay.lines.length * 0.75);
-      const tagW = 150 * u;
+      const edge = 12 * u;
       const x0 = -W * 0.45;
       draw({ x: x0, y: -bh / 2, w: W * 0.9, h: bh }, () => {
         ctx.fillStyle = ov.bgColor ? hexA(ov.bgColor, (ov.bgOpacity ?? 88) / 100) : 'rgba(10,10,10,0.88)';
         if (ov.bg !== false) ctx.fillRect(x0, -bh / 2, W * 0.9, bh);
         ctx.fillStyle = accT(pack.accent);
-        ctx.fillRect(x0, -bh / 2, tagW, bh);
-        ctx.fillStyle = pack.bg === '#0A0C0A' ? '#0A0C0A' : '#111';
-        setText(ctx, { font: 'JetBrains Mono', weight: 800 }, size * 0.62);
-        ctx.textAlign = 'center';
-        ctx.fillText(pack.subject.toUpperCase().slice(0, 8), x0 + tagW / 2, 0);
-        ctx.textAlign = 'left';
+        ctx.fillRect(x0, -bh / 2, edge, bh);
         font(pack.caption, 700, size);
         const ly0 = -(lay.lines.length - 1) * size * 0.55;
         lay.lines.forEach((ln, li) => {
-          let x = x0 + tagW + 26 * u;
+          let x = x0 + edge + 26 * u;
           ln.forEach((i) => {
             const a = fadeA(i);
             if (a > 0) { ctx.globalAlpha = a; ctx.fillStyle = i === act ? accT(pack.accent) : fill('#F2F2F2'); ctx.fillText(lay.words[i], x, ly0 + li * size * 1.1); }

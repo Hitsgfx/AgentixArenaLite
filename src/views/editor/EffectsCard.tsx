@@ -20,7 +20,7 @@ export default function EffectsCard({ fx, text, palette, upd }: { fx: FxId[]; te
           </div>
         ))}
         {fx.includes('name') && <label className="field" style={{ marginTop: 10 }}>Name tag<input className="input" value={text.name ?? ''} placeholder="Your name / your role" maxLength={60} onChange={(e) => upd({ fxText: { ...text, name: e.target.value } })} /></label>}
-        {fx.includes('cta') && <label className="field" style={{ marginTop: 10 }}>End button<input className="input" value={text.cta ?? ''} placeholder="Follow for more" maxLength={40} onChange={(e) => upd({ fxText: { ...text, cta: e.target.value } })} /></label>}
+        {fx.includes('cta') && <label className="field" style={{ marginTop: 10 }}>End button<input className="input" value={text.cta ?? ''} placeholder="Type the button words to show it" maxLength={40} onChange={(e) => upd({ fxText: { ...text, cta: e.target.value } })} /></label>}
         <div className="hint">Page effects show on poster scenes, cards and phone frames.</div>
         {palette && <button type="button" className="btn btn-g btn-sm" style={{ marginTop: 8 }} onClick={() => upd({ palette: undefined })} title="This template brings its own colours">Use the preset's colours</button>}
       </div>

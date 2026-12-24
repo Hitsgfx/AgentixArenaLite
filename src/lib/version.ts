@@ -1,9 +1,10 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.28.0';
+export const VERSION = '0.28.1';
 export const RELEASED = '24 Dec 2026';
 
 /** For customers: what they can now do, in plain words. Everything else goes in CHANGELOG.md. */
 export const WHATS_NEW = [
+  'No made-up words on your video: templates show only what is said or what you type. For an end button, type its words in Style, Effects',
   'Cleaner cuts: no more jumps where a pause was cut out, and captions stay off your face. On an older video, press Re-run AI edit once',
   'Smart AI edit draws charts that grow with each number, lines that fall or rise, message pop-ups and chat bubbles, and every word you say is on screen',
   'Three templates now edit like the videos they came from: Crimson Glass News, Red Spotlight Doc and Paper Arch Select',

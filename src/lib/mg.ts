@@ -119,36 +119,14 @@ export function iconBadge(ctx: CanvasRenderingContext2D, name: string, x: number
   ctx.restore();
 }
 
-/** Kicker row + faint index numeral: structure for panels and cards (two font families only). */
-export function decor(ctx: CanvasRenderingContext2D, T: Typo, r: Rect, label: string, idx: number, lt: number, numeral = true) {
+/** Thin rule above panels and cards. No words or numbers here: a video shows only what is said or typed. */
+export function decor(ctx: CanvasRenderingContext2D, T: Typo, r: Rect, lt: number) {
   const { pack, u } = T;
-  const a = outExpo(clamp01(lt / 0.5));
   ctx.save();
-  ctx.globalAlpha *= a;
-  if (label) { ctx.fillStyle = T.head.accent; ctx.fillRect(r.x, r.y - 15 * u, 14 * u, 14 * u); }
-  setText(ctx, { font: T.body.font, weight: 700, tracking: 140 }, 24 * u);
+  ctx.globalAlpha *= outExpo(clamp01(lt / 0.5)) * 0.35;
   ctx.fillStyle = pack.muted;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label.toUpperCase(), r.x + 26 * u, r.y - 7 * u);
-  const nm = String(idx).padStart(2, '0');
-  ctx.textAlign = 'right';
-  ctx.fillText(nm, r.x + r.w, r.y - 7 * u);
-  ctx.textAlign = 'left';
-  resetTracking(ctx);
-  ctx.globalAlpha *= 0.35;
   ctx.fillRect(r.x, r.y + 14 * u, r.w * outExpo(clamp01((lt - 0.1) / 0.7)), Math.max(1, 1.5 * u));
   ctx.restore();
-  if (numeral) {
-    ctx.save();
-    setText(ctx, { font: T.head.font, weight: T.head.weight }, r.h * 0.42);
-    ctx.globalAlpha *= 0.09 * a;
-    ctx.strokeStyle = pack.ink;
-    ctx.lineWidth = 2.5 * u;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'alphabetic';
-    ctx.strokeText(nm, r.x + r.w + 6 * u, r.y + r.h);
-    ctx.restore();
-  }
 }
 
 /** Graphics inside split panels and above the circle. */
@@ -264,6 +242,8 @@ export function drawMG(ctx: CanvasRenderingContext2D, mg: MG, b: Rect, T: Typo, 
       setText(ctx, T.head, f.size);
       maskText(ctx, f.lines, cx, top, f.size, 1.04, lt, ink, 'center');
       resetTracking(ctx);
+      const btn = /follow|subscribe|comment|link in (?:my |the )?bio|link|bio|register|join|sign.?up/i.exec(mg.text)?.[0].toUpperCase(); // the word he said, never one of ours
+      if (!btn) break;
       const after = top + (f.lines.length - 1) * f.size * 1.04 + f.size * 0.4;
       const ay = after + 16 * u;
       const bob = Math.sin(lt * 6) * 6 * u;
@@ -273,8 +253,6 @@ export function drawMG(ctx: CanvasRenderingContext2D, mg: MG, b: Rect, T: Typo, 
       ctx.moveTo(cx, ay + bob); ctx.lineTo(cx, ay + 58 * u + bob);
       ctx.moveTo(cx - 22 * u, ay + 36 * u + bob); ctx.lineTo(cx, ay + 60 * u + bob); ctx.lineTo(cx + 22 * u, ay + 36 * u + bob);
       ctx.stroke();
-      const t = mg.text.toLowerCase();
-      const btn = /follow/.test(t) ? 'FOLLOW' : /subscribe/.test(t) ? 'SUBSCRIBE' : /comment/.test(t) ? 'COMMENT' : /link|bio/.test(t) ? 'LINK IN BIO' : /regist|join|sign/.test(t) ? 'JOIN NOW' : 'LEARN MORE';
       setText(ctx, { font: T.body.font, weight: 800 }, 44 * u);
       const iconS = 46 * u;
       const bw = ctx.measureText(btn).width + 120 * u + iconS;

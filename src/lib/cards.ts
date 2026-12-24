@@ -1,5 +1,5 @@
 // Full-graphic templates. Each card is a designed page, not text on a plain colour:
-// a kicker row, layered type, one hero element, structure (rules, grids, numerals) and the live
+// layered type, one hero element, structure (rules, grids, list numbers) and the live
 // speaker in a bubble so the presenter never disappears.
 import type { Shot, MG, CardKind } from './style';
 import { rng, hashStr } from './style';
@@ -13,11 +13,9 @@ import { groupById } from './looks';
 import { drawLockup, lockupOf } from './kinetic';
 
 export interface CardCtx {
-  T: Typo; lt: number; dur: number; t: number; idx: number; last: boolean;
+  T: Typo; lt: number; dur: number; t: number; last: boolean;
   bubble?: (cx: number, cy: number, r: number) => void;
 }
-
-const LABEL: Record<MG['kind'], string> = { hook: 'Intro', stat: 'By the numbers', list: 'Step by step', keyword: 'In focus', quote: 'Key point', cta: 'Next step', word: 'In focus' };
 
 export function cardGeo(W: number, H: number) {
   const wide = W > H, tall = H / W > 1.5;
@@ -54,7 +52,7 @@ export function drawCard(ctx: CanvasRenderingContext2D, shot: Shot, c: CardCtx) 
   const kind: CardKind = shot.card ?? 'editorial';
   const g = cardGeo(W, H);
   const mg = shot.mg;
-  decor(ctx, T, { x: g.C.x, y: g.C.y - (g.tall ? H * 0.035 : H * 0.05), w: g.wide ? W - 2 * g.m : g.C.w, h: g.C.h }, LABEL[mg?.kind ?? 'quote'], c.idx, lc, false);
+  decor(ctx, T, { x: g.C.x, y: g.C.y - (g.tall ? H * 0.035 : H * 0.05), w: g.wide ? W - 2 * g.m : g.C.w, h: g.C.h }, lc);
   switch (kind) {
     case 'data': data(ctx, shot, g.C, T, lc, dur); break;
     case 'stack': stack(ctx, shot, g.C, T, lc); break;
@@ -146,7 +144,7 @@ function editorial(ctx: CanvasRenderingContext2D, shot: Shot, C: Rect, T: Typo, 
 function data(ctx: CanvasRenderingContext2D, shot: Shot, C: Rect, T: Typo, lt: number, dur: number) {
   const { u, pack } = T;
   const mg = shot.mg;
-  const value = mg?.kind === 'stat' ? mg.value : (shot.text.match(/\d[\d,.%]*/)?.[0] ?? '1');
+  const value = mg?.kind === 'stat' ? mg.value : (shot.text.match(/\d[\d,.%]*/)?.[0] ?? '');
   const label = mg?.kind === 'stat' ? mg.label : (mg && 'text' in mg ? mg.text : shot.kw);
   // Faint horizontal grid.
   ctx.save();
@@ -249,7 +247,7 @@ const W0 = (T: Typo) => T.W;
 function index(ctx: CanvasRenderingContext2D, shot: Shot, C: Rect, T: Typo, lt: number) {
   const { u, pack } = T;
   const mg = shot.mg;
-  const title = mg?.kind === 'list' ? mg.title : shot.kw || 'Key points';
+  const title = mg?.kind === 'list' ? mg.title : shot.kw;
   const items = mg?.kind === 'list' && mg.items.length ? mg.items : textOf(mg, shot).split(/\s+/).filter((w) => w.length > 3).slice(0, 3);
   // Dot grid, top right.
   ctx.save();

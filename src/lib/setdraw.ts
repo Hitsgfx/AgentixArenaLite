@@ -30,11 +30,11 @@ export interface SetTools {
 
 const RED = '#E8432E', STEEL = '#CDCDCA';
 /** Content words of a shot that its title does not already show, never empty. */
-export function setWords(shot: Pick<Shot, 'text' | 'kw' | 'mg'>, subject: string): string[] {
+export function setWords(shot: Pick<Shot, 'text' | 'kw' | 'mg'>): string[] {
   const list = shot.mg?.kind === 'list' ? shot.mg.items : [], used = shot.kw.toLowerCase();
   const all = [...list, ...chipWords(shot.text)].filter((w, i, a) => w && a.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i);
   const fresh = all.filter((w) => w.toLowerCase() !== used);
-  return fresh.length ? fresh : all.length ? all : [shot.kw || subject];
+  return fresh.length ? fresh : all.length ? all : [shot.kw || shot.text];
 }
 /** The sentence in up to n even pieces, in order; every word is in exactly one. */
 export function pieces(text: string, n: number): string[] {
@@ -58,7 +58,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
   /** Draw in 1080-wide units inside a rect whose top-left becomes 0, 0. */
   const units = (r: R, f: (w: number, h: number) => void) => { g.save(); g.translate(r.x, r.y); g.scale(k, k); f(r.w / k, r.h / k); g.restore(); };
   const shadow = (r: R & { r: number }, fill: string) => { g.save(); g.shadowColor = 'rgba(0,0,0,0.34)'; g.shadowBlur = 46 * k; g.shadowOffsetY = 18 * k; box(g, r.x, r.y, r.w, r.h, r.r, fill); g.restore(); };
-  const words = () => setWords(shot, pack.subject);
+  const words = () => setWords(shot);
   /** A search typed and answered, where a clip could be. */
   const search = (r: R) => {
     const z = Math.min(r.w / 1060, r.h / 960), said = [shot.kw, words()[0]].filter((w, i, a) => w && a.indexOf(w) === i).join(' ').toLowerCase();
@@ -146,8 +146,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
         // the ticket: two bites out of its sides, a torn-off line of dots
         g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 50; g.shadowOffsetY = 22; g.fillStyle = T.accent; const X = cw / 2, Y = h1 / 2; g.beginPath(); g.moveTo(0, -Y); g.arcTo(X, -Y, X, 0, 34); g.arc(X, 0, 42, -Math.PI / 2, Math.PI / 2, true); g.arcTo(X, Y, 0, Y, 34); g.arcTo(-X, Y, -X, 0, 34); g.arc(-X, 0, 42, Math.PI / 2, -Math.PI / 2, true); g.arcTo(-X, -Y, 0, -Y, 34); g.closePath(); g.fill(); g.shadowColor = 'transparent';
         for (let y = -h1 / 2 + 34; y < h1 / 2 - 20; y += 36) dot(g, cw / 2 - 190, y, 6, mix(T.accent, T.on, 0.45));
-        fit(g, T, pack.subject.toUpperCase(), -cw / 2 + 84, -h1 / 2 + 74, cw - 330, 50, 40, T.on, { left: true, body: true });
-        fit(g, T, ws[0], -cw / 2 + 84, 40, cw - 330, h1 * 0.55, 190, T.on, { left: true });
+        fit(g, T, ws[0], -cw / 2 + 84, 0, cw - 330, h1 * 0.6, 190, T.on, { left: true });
         drawIcon(g, iconForText(shot.text, pack.icon), cw / 2 - 150, -52, 104, T.on, outExpo(clamp01((lt - 0.4) / 0.7)), 2); g.restore();
         const q = outExpo(clamp01((lt - 0.55) / 0.6)); if (q <= 0) return; // a card under it fills up as the shot runs
         g.save(); g.globalAlpha *= q; g.translate(0, 70 * (1 - q)); const x = cx - cw / 2, y = y0 + h1 + 60; card(g, T, x, y, cw, h2, 34);
@@ -225,11 +224,11 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
           const p = outExpo(clamp01((lt - 0.1 - i * 0.22) / 0.55)); if (p <= 0) return;
           const x = [0, 34, 8][i], y = y0 + i * (ch + gap), cw = w - 44;
           g.save(); g.globalAlpha *= p; g.translate(x + 60 * (1 - p), 0); g.save(); g.shadowColor = 'rgba(0,0,0,0.2)'; g.shadowBlur = 26; g.shadowOffsetY = 10; box(g, 0, y, cw, ch, 12, '#FFFFFF'); g.restore();
-          setText(g, { font: pack.body, weight: 700, tracking: 160 }, 17); g.fillStyle = '#8A8A86'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText(pack.subject.toUpperCase(), 30, y + ch * 0.3); resetTracking(g);
+          g.textBaseline = 'alphabetic'; g.textAlign = 'left'; const base = y + ch * 0.63;
           let z = Math.min(58, ch * 0.44); for (; z > 20; z *= 0.94) { setText(g, { font: 'Instrument Serif', weight: 400, italic: true }, z); if (g.measureText(txt).width <= cw - 60) break; }
           const at = shot.kw ? txt.toLowerCase().indexOf(shot.kw.toLowerCase()) : -1;
-          if (at >= 0) { const ww = g.measureText(txt.slice(at, at + shot.kw.length)).width, x0 = 30 + g.measureText(isRtl(txt) ? txt.slice(at + shot.kw.length) : txt.slice(0, at)).width; g.fillStyle = '#FFE14A'; g.fillRect(x0 - 5, y + ch * 0.8 - z * 0.8, (ww + 10) * inOut(clamp01((lt - 0.7 - i * 0.22) / 0.45)), z); }
-          g.fillStyle = '#16161A'; g.fillText(txt, 30, y + ch * 0.8); g.restore();
+          if (at >= 0) { const ww = g.measureText(txt.slice(at, at + shot.kw.length)).width, x0 = 30 + g.measureText(isRtl(txt) ? txt.slice(at + shot.kw.length) : txt.slice(0, at)).width; g.fillStyle = '#FFE14A'; g.fillRect(x0 - 5, base - z * 0.8, (ww + 10) * inOut(clamp01((lt - 0.7 - i * 0.22) / 0.45)), z); }
+          g.fillStyle = '#16161A'; g.fillText(txt, 30, base); g.restore();
         });
       });
       s.stand(S!.win);
@@ -241,7 +240,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
       units(S!.art, (w, h) => {
         const x0 = 20, y1 = h - 44, gw = w - 60, gh = y1 - 20, p = inOut(clamp01((lt - 0.25) / Math.min(1.6, dur * 0.6))), c = down ? RED : T.accent;
         g.save(); g.globalAlpha *= e; for (let i = 1; i < 6; i++) line(g, [[x0 + (gw * i) / 6, 20], [x0 + (gw * i) / 6, y1]], 2, T.line); for (let i = 0; i < 4; i++) line(g, [[x0, 20 + (gh * i) / 4], [x0 + gw, 20 + (gh * i) / 4]], 2, T.line); line(g, [[x0, 20], [x0, y1], [x0 + gw, y1]], 4, T.soft);
-        setText(g, { font: pack.body, weight: 700, tracking: 120 }, 24); g.textBaseline = 'alphabetic'; g.fillStyle = T.soft; g.textAlign = 'left'; g.fillText('BEFORE', x0, h - 4); g.fillStyle = c; g.textAlign = 'right'; g.fillText('AFTER', x0 + gw, h - 4); g.textAlign = 'left'; resetTracking(g); g.restore();
+        g.restore();
         if (p <= 0) return;
         const pt = (i: number): [number, number] => [x0 + (gw * i) / (ys.length - 1), y1 - gh * (down ? 1.04 - ys[i] : ys[i])], f = p * (ys.length - 1), n = Math.min(ys.length - 2, Math.floor(f)), a = pt(n), b = pt(n + 1), tip: [number, number] = [lerp(a[0], b[0], f - n), lerp(a[1], b[1], f - n)], pts = [...Array.from({ length: n + 1 }, (_, i) => pt(i)), tip];
         g.save(); g.globalAlpha *= 0.16; g.fillStyle = c; g.beginPath(); g.moveTo(x0, y1); pts.forEach((q) => g.lineTo(...q)); g.lineTo(tip[0], y1); g.fill(); g.restore(); line(g, pts, 11, c);
@@ -251,7 +250,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
       return;
     }
     case 'checklist': {
-      const items = setWords(shot, pack.subject).slice(0, 3);
+      const items = setWords(shot).slice(0, 3);
       s.title(S!.title);
       units(S!.art, (w, h) => {
         const rh = Math.min(118, (h - 40) / 3), ch = rh * items.length + 40, y0 = (h - ch) / 2, fill = mix(T.ink, T.accent, 0.25), ink = T.bg;
@@ -285,7 +284,7 @@ export function drawSet(g: C, kind: PageLayout | StageLayout, s: SetTools): (() 
         const p = outExpo(clamp01((lt - 0.15) / 0.6)), h = 20 * k; g.save(); g.globalAlpha *= p; g.strokeStyle = T.accent; g.lineWidth = 5 * k; g.strokeRect(r.x, r.y, r.w, r.h);
         for (const x of [0, 0.5, 1]) for (const y of [0, 0.5, 1]) if (x !== 0.5 || y !== 0.5) { box(g, r.x + r.w * x - h / 2, r.y + r.h * y - h / 2, h, h, 3 * k, '#FFFFFF'); g.strokeStyle = T.accent; g.lineWidth = 3 * k; g.strokeRect(r.x + r.w * x - h / 2, r.y + r.h * y - h / 2, h, h); }
         g.restore();
-        if (s.hasClip) units(r, () => setWords(shot, pack.subject).slice(0, 3).forEach((it, i) => { const q = outExpo(clamp01((lt - 0.4 - i * 0.2) / 0.4)); if (q <= 0) return; g.save(); g.globalAlpha *= q; setText(g, { font: pack.body, weight: 800, tracking: 60 }, 30); const w = g.measureText(it.toUpperCase()).width; box(g, 26, 26 + i * 66, w + 74, 54, 8, 'rgba(8,8,10,0.82)'); box(g, 42, 45 + i * 66, 16, 16, 3, T.accent); g.fillStyle = '#FFFFFF'; g.textBaseline = 'middle'; g.fillText(it.toUpperCase(), 72, 54 + i * 66); resetTracking(g); g.restore(); }));
+        if (s.hasClip) units(r, () => setWords(shot).slice(0, 3).forEach((it, i) => { const q = outExpo(clamp01((lt - 0.4 - i * 0.2) / 0.4)); if (q <= 0) return; g.save(); g.globalAlpha *= q; setText(g, { font: pack.body, weight: 800, tracking: 60 }, 30); const w = g.measureText(it.toUpperCase()).width; box(g, 26, 26 + i * 66, w + 74, 54, 8, 'rgba(8,8,10,0.82)'); box(g, 42, 45 + i * 66, 16, 16, 3, T.accent); g.fillStyle = '#FFFFFF'; g.textBaseline = 'middle'; g.fillText(it.toUpperCase(), 72, 54 + i * 66); resetTracking(g); g.restore(); }));
       };
     }
   }

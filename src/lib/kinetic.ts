@@ -60,7 +60,7 @@ export function lockupOf(mg: MG | undefined, fallback: string, lt: number, dur: 
       const ws = mg.text.split(/\s+/);
       return { small: ws.slice(4, 9).join(' '), big: ws.slice(0, 4).join(' '), order: 'big-small' };
     }
-    case 'cta': return { small: 'next step', big: mg.text.split(/\s+/).slice(0, 4).join(' '), order: 'small-big' };
+    case 'cta': return { small: '', big: mg.text.split(/\s+/).slice(0, 4).join(' '), order: 'small-big' };
     case 'word': return { small: mg.small, big: mg.big, order: mg.order };
     case 'hook': return { small: mg.small ?? '', big: mg.big ?? mg.text, order: mg.order };
   }

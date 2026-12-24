@@ -2,6 +2,13 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.28.1 · 24 Dec 2026
+
+- A video shows only words that are said or typed. Gone from every template: the topic and shot number under the polaroid and on panels, cards and posters, "Key point", "next step", "Learn more", Before / After, vs, REC and its clock, film lettering, the news caption's tag and the background made of the topic's name
+- The end button shows once its words are typed in Style, Effects; it no longer says "Follow for more" by itself
+- Final check no longer skips titles that contain the video's topic
+- tests/nowords.test.ts draws every layout, caption style, effect and look, and fails on a word or number nobody said
+
 ## 0.28.0 · 24 Dec 2026
 
 - Final check: a page with a picture of every shot, drawn like the export, and marks for titles that stop mid-phrase, cut-short numbers, text off the edge, captions over titles, text over the face, empty shots, missing B-roll and cuts inside a word. It never blocks an export and sends nothing out

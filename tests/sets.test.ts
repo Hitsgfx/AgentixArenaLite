@@ -39,8 +39,8 @@ test('a side is crossed out only when the line turns it down', () => {
   assert.deepEqual(sides('two words'), { a: 'two words', b: undefined, off: false });
 });
 test('a set never runs out of words', () => {
-  assert.deepEqual(setWords({ text: 'we save hours', kw: 'hours' }, 'Growth'), ['Save']);
-  assert.deepEqual(setWords({ text: 'it is', kw: '' }, 'Growth'), ['Growth']);
+  assert.deepEqual(setWords({ text: 'we save hours', kw: 'hours' }), ['Save']);
+  assert.deepEqual(setWords({ text: 'it is', kw: '' }), ['it is']);
 });
 test('the line falls only for falling words', () => {
   assert.ok(goesDown('sales dropped again') && goesDown('you lose time'));
