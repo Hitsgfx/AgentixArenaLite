@@ -285,23 +285,20 @@ const orbits: Fn = (ctx, { x, y, w, h }, p, t, k) => {
   ctx.restore();
 };
 
+/** Rows of blocks sliding past each other, spaced like big type but with no words in them. */
 const typewall: Fn = (ctx, { x, y, w, h }, p, t, k) => {
-  const word = `${(p.subject || p.name).toUpperCase()}  ·  `;
-  const size = 150 * k;
-  ctx.font = `800 ${Math.max(8, Math.round(size))}px "Archivo", sans-serif`;
-  ctx.textBaseline = 'alphabetic';
-  const seg = ctx.measureText(word).width;
+  const size = 150 * k, bh = size * 0.72, gap = 34 * k, lens = [3.2, 1.6, 2.4, 1.1, 2.8].map((n) => n * size);
+  const seg = lens.reduce((a, b) => a + b + gap, 0);
   if (seg <= 0) return;
   ctx.lineWidth = 2 * k;
   ctx.strokeStyle = hexA(p.ink, 0.06);
   ctx.fillStyle = hexA(p.accent, 0.1);
   let row = 0;
-  for (let by = y + size * 0.9; by < y + h + size; by += size * 0.98, row++) {
-    const dir = row % 2 ? 1 : -1;
-    const off = (((t * 22 * k * dir) % seg) + seg) % seg;
-    for (let tx = x - 2 * seg + off; tx < x + w; tx += seg) {
-      if (row === 2) ctx.fillText(word, tx, by); else ctx.strokeText(word, tx, by);
-    }
+  for (let by = y + size * 0.18; by < y + h; by += size * 0.98, row++) {
+    const off = (((t * 22 * k * (row % 2 ? 1 : -1) + row * size) % seg) + seg) % seg;
+    ctx.beginPath();
+    for (let tx = x - seg + off; tx < x + w; tx += seg) lens.reduce((bx, n) => { ctx.rect(bx, by, n, bh); return bx + n + gap; }, tx);
+    if (row === 2) ctx.fill(); else ctx.stroke();
   }
 };
 
@@ -344,7 +341,7 @@ const soft: Fn = (ctx, { x, y, w, h }, p, t, k) => {
   ctx.stroke();
 };
 
-const GLYPHS = '01{}[]<>/=+*;:#$&|abcdef';
+const GLYPHS = '01{}[]<>/=+*;:#$&|';
 const code: Fn = (ctx, { x, y, w, h }, p, t, k) => {
   const fs = Math.max(6, Math.round(22 * k)), colW = 46 * k, rowH = 34 * k;
   ctx.font = `500 ${fs}px "JetBrains Mono", monospace`;

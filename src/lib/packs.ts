@@ -173,7 +173,7 @@ export const PACKS: Pack[] = [
     bg: '#0D3B2B', bg2: '#11493A', ink: '#E9F2EC', accent: '#E39B57', muted: '#7FA595', capBox: 'rgba(13,59,43,0.9)', capInk: '#E9F2EC', capHi: '#E39B57',
     grain: 0.04, mix: { full: 2, punch: 3, split: 3, card: 2, circle: 2 }, shape: 'sharp', capStyle: 'marker',
     lex: ['chatgpt', 'prompt', 'prompts', 'agent', 'agents', 'automation', 'automate', 'automated', 'workflow', 'workflows', 'llm', 'assistant', 'copilot', 'midjourney', 'perplexity', 'cursor', 'zapier', 'n8n', 'notebooklm'] }),
-  P({ id: 'wire', group: 'news', motif: 'wire', name: 'Wire', subject: 'Breaking news', icon: 'newspaper', blurb: 'Broadcast red, a newswire globe and a ticker bar with a BREAKING tag.',
+  P({ id: 'wire', group: 'news', motif: 'wire', name: 'Wire', subject: 'Breaking news', icon: 'newspaper', blurb: 'Broadcast red, a newswire globe and a ticker bar.',
     display: 'Oswald', displayWeight: 700, displayCase: 'upper', body: 'Manrope', bodyWeight: 700, caption: 'Oswald', captionWeight: 600,
     bg: '#A3141B', bg2: '#8C1117', ink: '#FFFFFF', accent: '#FFD400', muted: '#F2B8B8', capBox: 'rgba(17,17,17,0.9)', capInk: '#FFFFFF', capHi: '#FFD400',
     grain: 0.04, mix: { full: 2, punch: 3, split: 3, card: 2, circle: 1 }, shape: 'sharp', capStyle: 'ticker',
@@ -271,19 +271,13 @@ export function detectTheme(text: string): { packId: string; scores: Record<stri
   return { packId: best, scores };
 }
 
-/** What the script is about, for the small labels on cards; '' when nothing clear, so no look's own subject is shown by mistake. */
-export function scriptSubject(text: string): string {
-  const { packId, scores } = detectTheme(text);
-  return scores[packId] >= 2 ? packById(packId).subject : '';
-}
-
 export const CAPTION_STYLES: { id: CaptionStyleId; name: string; note: string }[] = [
   { id: 'box', name: 'Clean Box', note: 'Fixed box, words fade in' },
   { id: 'pop', name: 'Bold Pop', note: 'Outlined, active word pops' },
   { id: 'karaoke', name: 'Karaoke', note: 'Words fill as spoken' },
   { id: 'marker', name: 'Marker', note: 'Highlight slides word to word' },
   { id: 'one', name: 'One Word', note: 'One big word at a time' },
-  { id: 'ticker', name: 'News Ticker', note: 'Lower-third bar with tag' },
+  { id: 'ticker', name: 'News Ticker', note: 'Lower-third bar' },
   { id: 'outline', name: 'Outline', note: 'Hollow text fills in' },
   { id: 'stack', name: 'Stacked', note: 'Two huge lines, last word accent' },
   { id: 'underline', name: 'Underline', note: 'Accent line follows the voice' },

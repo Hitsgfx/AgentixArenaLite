@@ -28,7 +28,7 @@ export const FX: { id: FxId; name: string; kind: 'Page' | 'Footage' | 'Moments' 
   { id: 'circle', name: 'Drawn circle', kind: 'Moments', note: 'Hand-drawn circle on the key word (poster scenes)' },
   { id: 'neon', name: 'Text glow', kind: 'Moments', note: 'Key word glows (Mixed captions and poster scenes)' },
   { id: 'name', name: 'Name tag', kind: 'Tags', note: 'Your name after the opening' },
-  { id: 'cta', name: 'End button', kind: 'Tags', note: 'A button over the last seconds' },
+  { id: 'cta', name: 'End button', kind: 'Tags', note: 'A button over the last seconds, with the words you type' },
 ];
 export const isFx = (x: unknown): x is FxId => FX.some((f) => f.id === x);
 
@@ -158,21 +158,12 @@ export function drawOverFx(ctx: CanvasRenderingContext2D, W: number, H: number, 
         g.beginPath(); g.roundRect(b * 1.9, b * 0.7, W - b * 3.8, H - b * 1.4, 20 * k); g.fill();
         for (let y = b * 0.6; y < H; y += b * 1.5) { for (const x of [b * 0.5, W - b * 1.2]) { g.beginPath(); g.roundRect(x, y, b * 0.7, b * 0.85, 6 * k); g.fill(); } }
       }), 0, 0);
-      setText(ctx, { font: 'JetBrains Mono', weight: 700, tracking: 160 }, 17 * k);
-      ctx.fillStyle = '#E8A33D'; ctx.textBaseline = 'middle';
-      ctx.save(); ctx.translate(b * 1.56, H * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText('SAFETY FILM  400', 0, 0); ctx.fillText(`▸ ${Math.floor(t) + 1}A`, H * 0.3, 0); ctx.restore();
-      resetTracking(ctx);
     }
     if (on('rec')) {
       const p = 54 * k, L = 74 * k;
       ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 4 * k;
       for (const [x, y, sx, sy] of [[p, p, 1, 1], [W - p, p, -1, 1], [p, H - p, 1, -1], [W - p, H - p, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x + sx * L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * L); ctx.stroke(); }
-      setText(ctx, { font: 'JetBrains Mono', weight: 700 }, 30 * k);
-      ctx.textBaseline = 'middle'; ctx.fillStyle = '#FFFFFF';
-      if (t % 1 < 0.6) { ctx.fillStyle = '#FF3B30'; ctx.beginPath(); ctx.arc(p + 40 * k, p + 46 * k, 11 * k, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#FFFFFF'; }
-      ctx.fillText('REC', p + 64 * k, p + 47 * k);
-      const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
-      ctx.textAlign = 'right'; ctx.fillText(`00:${two(t / 60)}:${two(t % 60)}:${two((t % 1) * 30)}`, W - p - 28 * k, p + 47 * k); ctx.textAlign = 'left';
+      if (t % 1 < 0.6) { ctx.fillStyle = '#FF3B30'; ctx.beginPath(); ctx.arc(p + 40 * k, p + 46 * k, 11 * k, 0, Math.PI * 2); ctx.fill(); }
     }
     const pops = !shot.mg && !shot.behind && shot.outS >= edit.hookEnd - 1e-3 && dur > 1.2;
     const leave = clamp01((dur - lt) / 0.22);
@@ -204,17 +195,19 @@ export function drawOverFx(ctx: CanvasRenderingContext2D, W: number, H: number, 
       });
     }
   }
-  if (on('ticker')) {
-    const h = 46 * k, kws = edit.shots.map((s) => s.kw).filter(Boolean).slice(0, 14);
-    const line = (kws.length ? kws : [pack.subject]).map((w) => w.toUpperCase()).join('   •   ') + '   •   ';
+  const kws = on('ticker') ? edit.shots.map((s) => s.kw).filter(Boolean).slice(0, 14) : [];
+  if (kws.length) {
+    const h = 46 * k;
+    const line = kws.map((w) => w.toUpperCase()).join('   •   ') + '   •   ';
     ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fillRect(0, 0, W, h);
     setText(ctx, { font: 'JetBrains Mono', weight: 700 }, 22 * k);
     ctx.textBaseline = 'middle'; ctx.fillStyle = lum(pack.accent) > 0.16 ? pack.accent : '#FFFFFF';
     const lw = Math.max(1, ctx.measureText(line).width);
     for (let x = -((t * 90 * k) % lw); x < W; x += lw) ctx.fillText(line, x, h / 2 + k);
   }
+  const cta = on('cta') ? f.text?.cta?.trim() : ''; // like the name tag: nothing until the user types it
   const ctaAt = Math.max(edit.hookEnd, edit.duration - 3.6);
-  if (on('wave') && !(on('cta') && t >= ctaAt) && !(f.page && !tall)) { // the end button takes its place
+  if (on('wave') && !(cta && t >= ctaAt) && !(f.page && !tall)) { // the end button takes its place
     const n = wide ? 64 : 40, w = W * (wide ? 0.4 : 0.62), bw = w / n, y = H * (wide ? 0.95 : f.page ? 0.962 : 0.935), amp = (wide ? 30 : 46) * k, loud = speaking(edit, t);
     ctx.fillStyle = f.footage && lum(pack.accent) < 0.16 ? '#FFFFFF' : pack.accent;
     for (let i = 0; i < n; i++) {
@@ -239,19 +232,18 @@ export function drawOverFx(ctx: CanvasRenderingContext2D, W: number, H: number, 
       ctx.restore();
     }
   }
-  if (on('cta')) {
+  if (cta) {
     const p = popIn(clamp01((t - ctaAt) / 0.6));
     if (p > 0) {
-      const txt = f.text?.cta?.trim() || 'Follow for more';
       let size = 44 * k;
       setText(ctx, { font: 'Manrope', weight: 800 }, size);
-      const max = W * (f.page && wide ? 0.36 : 0.78), tw = ctx.measureText(txt).width;
+      const max = W * (f.page && wide ? 0.36 : 0.78), tw = ctx.measureText(cta).width;
       if (tw > max) { size *= max / tw; setText(ctx, { font: 'Manrope', weight: 800 }, size); }
-      const w = ctx.measureText(txt).width + 110 * k, h = (f.page ? 84 : 100) * k, z = p * (1 + 0.025 * Math.sin(t * 5));
+      const w = ctx.measureText(cta).width + 110 * k, h = (f.page ? 84 : 100) * k, z = p * (1 + 0.025 * Math.sin(t * 5));
       ctx.save();
       ctx.translate(f.page?.cta.x ?? W / 2, f.page?.cta.y ?? H * (wide ? 0.952 : 0.895)); ctx.scale(z, z);
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 30 * k; ctx.shadowOffsetY = 10 * k; ctx.fillStyle = pack.accent; pill(ctx, -w / 2, -h / 2, w, h); ctx.fill(); ctx.restore();
-      ctx.fillStyle = ink(pack.accent); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 0, 3 * k);
+      ctx.fillStyle = ink(pack.accent); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(cta, 0, 3 * k);
       ctx.restore();
     }
   }

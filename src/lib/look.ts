@@ -2,16 +2,16 @@
 import type { Project } from './db';
 import type { Mark } from './finalcheck';
 import { withBase, withPalette, type BasePhoto } from './basebg';
-import { ASPECTS, packById, scriptSubject, type Pack } from './packs';
+import { ASPECTS, packById, type Pack } from './packs';
 import { runCheck } from './storyboard';
 import { syncAuto } from './tracks';
 import { renderEdit } from './undo';
 import { withFonts } from './theme';
 
 const own = <T extends string>(x: T | 'auto' | undefined): T | undefined => (x && x !== 'auto' ? (x as T) : undefined);
-export function packOf(p: Project, photo: BasePhoto | null = null, subject = scriptSubject(p.words.map((w) => w.w).join(' '))): Pack {
+export function packOf(p: Project, photo: BasePhoto | null = null): Pack {
   const base = packById(p.packId === 'auto' ? p.autoPackId : p.packId);
-  return withBase({ ...withFonts(withPalette(base, p.palette), p.fonts), ...(p.objects && { objects: p.objects }), group: own(p.group) ?? base.group, motif: own(p.motif) ?? base.motif, subject }, p.canvas, photo);
+  return withBase({ ...withFonts(withPalette(base, p.palette), p.fonts), ...(p.objects && { objects: p.objects }), group: own(p.group) ?? base.group, motif: own(p.motif) ?? base.motif }, p.canvas, photo);
 }
 /** Final check on a project that is not on screen: its plan as the user would see it. */
 export async function checkProject(p: Project, signal: AbortSignal): Promise<Mark[]> {

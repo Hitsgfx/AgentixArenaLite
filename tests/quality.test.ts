@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEdit, keywordOf, numberIn } from '../src/lib/style.ts';
-import { packById, scriptSubject } from '../src/lib/packs.ts';
+import { packById } from '../src/lib/packs.ts';
 import { FILLER } from '../src/lib/mixed.ts';
 import { loudness } from '../src/lib/loudness.ts';
 import { mixDown } from '../src/lib/sound.ts';
@@ -42,11 +42,6 @@ test('a card never quotes across "Part 1." into the next sentence', () => {
 test('the key word comes from the sentence the card quotes', () => {
   const w = say('Here is the opening line for everyone watching. Type your topic, image. It turns that into a board of sticky notes for you. So instead of reading the same pages again you just look.');
   for (const seed of [1, 2, 3, 4, 5]) for (const s of buildEdit(w, w.at(-1)!.e + 0.3, packById('launch'), seed, { cutout: true, layouts: { page: 1, full: 1 } }).shots) if (s.mg?.kind === 'keyword' && (s.mg.sub ?? '').split(' ').length < 7) assert.ok(s.mg.sub!.includes(s.mg.text), `${s.mg.text} / ${s.mg.sub}`);
-});
-
-test('the label names the script\'s subject, or nothing', () => {
-  assert.equal(scriptSubject('ChatGPT prompts for every workflow'), 'AI tools');
-  assert.equal(scriptSubject('hello there my friend'), '');
 });
 
 class Buf { // the little of AudioBuffer that mixDown needs
