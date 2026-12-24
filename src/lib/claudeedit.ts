@@ -54,7 +54,7 @@ export async function claudeEdit(p: Pick<Project, 'words' | 'srcDur' | 'recipe'>
     const { plan, problems: wrong } = planOf(got.out, s, { clips, effects: o.effects, pace: paceOf(p) });
     o.onStep('Checking every shot'); const marks = plan ? await o.check(plan) : []; o.signal.throwIfAborted();
     // what Claude can't change (a cut inside a word, a clip that did not load) is not its problem
-    problems = [...wrong, ...marks.filter((m) => !['cut', 'clip', 'jump'].includes(m.kind)).map((m) => `Around ${m.t.toFixed(1)} seconds: ${m.text}.`)].slice(0, 40).map((x) => x.slice(0, 400));
+    problems = [...wrong, ...marks.filter((m) => !['cut', 'clip', 'jump', 'lost'].includes(m.kind)).map((m) => `Around ${m.t.toFixed(1)} seconds: ${m.text}.`)].slice(0, 40).map((x) => x.slice(0, 400));
     if (plan && (!best || problems.length < best.left.length)) best = { plan, out: got.out, left: problems, rounds, usd, skills: got.skills, missing: got.out.missing };
     if (plan && !problems.length) break;
   }

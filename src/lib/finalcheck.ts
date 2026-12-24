@@ -1,6 +1,6 @@
 // Final check before export: likely mistakes in a finished edit. Pure (no DOM), so Node tests run it; storyboard.ts draws and measures.
 // It only marks what it gets right on real videos: a mark that is usually wrong teaches people to ignore all of them.
-import { texts } from './director.ts';
+import { shownIn, texts } from './director.ts';
 import { hideCuts } from './rules.ts';
 import { PACE, RECIPES } from './recipes.ts';
 import { replaceWords } from './wordcheck.ts';
@@ -10,7 +10,7 @@ import type { Edit, Seg, Shot, Word } from './style.ts';
 export interface Box { s: string; x0: number; y0: number; x1: number; y1: number }
 /** What the edit draws at one moment: the caption, and every other text. */
 export interface Moment { t: number; caps: Box[]; other: Box[] }
-export type MarkKind = 'number' | 'title' | 'edge' | 'over' | 'face' | 'blank' | 'cut' | 'clip' | 'slow' | 'jump';
+export type MarkKind = 'number' | 'title' | 'edge' | 'over' | 'face' | 'blank' | 'cut' | 'clip' | 'slow' | 'jump' | 'lost';
 export interface Mark { kind: MarkKind; shot: number; t: number; text: string }
 
 const area = (b: Box) => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
@@ -78,6 +78,17 @@ export function paceMarks(edit: Edit): Mark[] {
   });
 }
 
+/** Words he says that are nowhere on screen, neither in the graphic nor in a caption that shows. */
+export function lostWords(edit: Edit): { w: Word; shot: number }[] {
+  const parts = (x: string) => x.split(/[\s\-–/]+/).map(bare).filter(Boolean);
+  return edit.words.flatMap((w) => {
+    const mid = (w.s + w.e) / 2, shot = shotOf(edit, mid), want = parts(w.w); if (!want.length || edit.caps.some((c) => !c.shown && c.words.some((x) => Math.abs(x.s - w.s) < 0.02))) return [];
+    const seen = new Set([shot - 1, shot, shot + 1].flatMap((i) => (edit.shots[i] ? shownIn(edit.shots[i]).flatMap((x) => parts(x.text)) : [])));
+    return want.every((x) => seen.has(x)) ? [] : [{ w, shot }];
+  });
+}
+export const lostMarks = (edit: Edit): Mark[] => lostWords(edit).map(({ w, shot }) => ({ kind: 'lost' as const, shot, t: (w.s + w.e) / 2, text: `${quote(w.w.trim())} is said but not on screen` }));
+
 /** Titles that stop in the middle of a phrase, and numbers that are not the number said. */
 export function wordMarks(edit: Edit): Mark[] {
   const out: Mark[] = [];
@@ -137,5 +148,5 @@ export function renameAll(words: Word[], from: string, to: string): Word[] {
   return out;
 }
 
-const ORDER: MarkKind[] = ['number', 'title', 'clip', 'blank', 'edge', 'over', 'face', 'slow', 'jump', 'cut'];
+const ORDER: MarkKind[] = ['number', 'title', 'lost', 'clip', 'blank', 'edge', 'over', 'face', 'slow', 'jump', 'cut'];
 export const sortMarks = (ms: Mark[]) => [...ms].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.t - b.t);

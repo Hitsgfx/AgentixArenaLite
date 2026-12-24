@@ -7,6 +7,7 @@ import { iconForText } from './icons.ts';
 import { FILL, wordWeight } from './keyword.ts';
 import { SET_LAYOUTS } from './layouts.ts';
 import type { Skin } from './recipes.ts';
+import { figure } from './talk.ts';
 import type { LayoutKind } from './packs';
 import type { LibRow } from './libindex.ts';
 import { placeAuto } from './automatch.ts';
@@ -23,13 +24,21 @@ export type PenMark = { kind: 'ring' | 'tick' | 'line'; at: number; box: Box };
 /** One thing a graphic shows, on the word that names it. */
 export interface Cue { text: string; icon?: string; at: number }
 export type MockId = 'mindmap' | 'notes' | 'sheet' | 'doc' | 'dash' | 'calendar' | 'image' | 'video' | 'audio' | 'code' | 'chat' | 'mail' | 'web' | 'room' | 'qr' | 'palette' | 'progress' | 'files' | 'game' | 'post' | 'slides' | 'cube' | 'plant' | 'robot';
+/** One column of a chart. of: how many columns it will have in the end, so nothing moves when the next one comes. */
+export interface Bar extends Cue { value: number; of?: number }
 /** One spoken word set as type, on the moment it is said. */
 export interface TypeWord { text: string; at: number; key?: true; /** Starts a new group: the words before it go. */ cut?: true }
 /** A motion graphic made from the words alone (smart.ts writes it, smartdraw.ts draws it). */
 export type Graphic =
   | { kind: 'search'; type: Typed; send: number }
   | { kind: 'site'; url: Typed; head: string }
-  | { kind: 'count'; value: number; from?: number; pre?: string; post?: string; label: string; at: number; to: number; of?: number; timer?: true }
+  | { kind: 'count'; value: number; from?: number; pre?: string; post?: string; label: string; at: number; to: number; of?: number; timer?: true; /** He says it went up or down. */ way?: 'up' | 'down' }
+  /** Two or more figures of one kind, as columns. */
+  | { kind: 'bars'; items: Bar[]; pre?: string; post?: string }
+  /** A message arrived. */
+  | { kind: 'notify'; icon: string; text: string; at: number; many?: true }
+  /** What somebody said, as a message. me: he says it himself. */
+  | { kind: 'chat'; words: TypeWord[]; me?: true }
   | { kind: 'tiles' | 'hub' | 'steps'; items: Cue[]; head: string }
   | { kind: 'checks'; items: Cue[]; head?: string }
   | { kind: 'flow'; a: Cue; b: Cue }
@@ -106,27 +115,29 @@ export const covers = (s: Scene | undefined): boolean => !!s && s.on === 'page';
 export const scriptFile = (p: { name: string; srcDur: number; words: { w: string; s: number; e: number }[] }): string =>
   JSON.stringify({ name: p.name, seconds: +p.srcDur.toFixed(2), words: p.words.map((w) => [+w.s.toFixed(2), +w.e.toFixed(2), w.w.trim()]) });
 
-const bare = (t: string) => t.toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}'/ ]/gu, ' ').replace(/(^|\s)\//g, '$1').split(/\s+/).filter(Boolean);
+const bare = (t: string) => t.replace(/(\d)[.,](?=\d)/g, '$1').toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}'/ ]/gu, ' ').replace(/(^|\s)\//g, '$1').split(/\s+/).filter(Boolean);
 /** Every text a scene shows, with the moment it is there. Typing counts from when it is done. */
 export function texts(s: Scene): { text: string; at: number }[] {
   const g = s.graphic, t: { text: string; at: number }[] = [...(s.title?.lines ?? []), ...(s.tag ? [s.tag] : []), ...(s.notes ?? []), ...(s.phone?.type ?? []), ...(s.comment ? [{ text: s.comment.text.text, at: s.comment.text.at }, ...(s.comment.sub ? [s.comment.sub] : [])] : [])];
   if (!g) return t;
+  if (g.kind === 'bars') return [...t, ...g.items.map((b) => ({ text: `${figure(b.value, g.pre, g.post)} ${b.text}`, at: b.at }))];
   if ('items' in g) return [...t, ...g.items, ...('head' in g && g.head ? [{ text: g.head, at: s.start }] : [])];
   switch (g.kind) {
     case 'search': return [...t, g.type];
     case 'site': return [...t, g.url, { text: g.head, at: g.url.to }];
     case 'count': return [...t, { text: `${g.value} ${g.post ?? ''} ${g.label}`, at: g.at }];
     case 'flow': case 'versus': return [...t, g.a, ...(g.b ? [g.b] : [])];
-    case 'text': return [...t, ...g.words];
+    case 'text': case 'chat': return [...t, ...g.words];
     default: return [...t, g];
   }
 }
+/** Every text of a shot, from its scene or from the look's own layout. */
+export const shownIn = (s: Shot): { text: string; at: number }[] => (s.scene ? texts(s.scene) : [{ text: s.mg?.kind === 'word' ? `${s.mg.small} ${s.mg.big}` : s.mg?.kind === 'keyword' ? s.mg.text : s.behind ?? '', at: s.outS }]);
 /** A caption that only repeats what the graphic already says. One word missing from the graphic, and the caption stays: nothing spoken is lost. */
-function repeated(c: CapGroup, shots: Shot[]): boolean {
+function repeated(c: CapGroup, shots: Shot[], all = false): boolean {
   const s = shots.find((x) => c.outS >= x.outS - 1e-6 && c.outS < x.outE); if (!s) return false;
-  const own = s.mg?.kind === 'word' ? `${s.mg.small} ${s.mg.big}` : s.mg?.kind === 'keyword' ? s.mg.text : '';
-  const seen = (s.scene ? texts(s.scene) : [{ text: own, at: s.outS }]).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
-  const on = (b: string, w: { s: number }) => seen.some((x) => x.w === b && x.at <= w.s + 0.45), small = (b: string) => FILL.has(b);
+  const seen = shownIn(s).flatMap((x) => bare(x.text).map((w) => ({ w, at: x.at })));
+  const on = (b: string, w: { s: number }) => seen.some((x) => x.w === b && x.at <= w.s + 0.45), small = (b: string) => !all && FILL.has(b); // all: every word counts, "to" and "gave" too
   // every real word is already on screen: little words (the, is, a) don't make it news
   return c.words.some((w) => bare(w.w).some((b) => on(b, w))) && c.words.every((w) => bare(w.w).every((b) => small(b) || on(b, w))); // a lone \u201cthe\u201d the graphic already shows is hidden too
 }
@@ -137,8 +148,10 @@ export interface LookMix { layouts: Partial<Record<LayoutKind, number>>; cutout:
 const SHARES = new Set<LayoutKind>(['split', 'stacked', 'circle', 'arch', 'polaroid', 'frame', 'page', 'phone', 'compare', 'band']);
 /** A recipe's graphics that need the whole page: a browser or a search has no room above his head. */
 export const wholePage = (g: Graphic): boolean => g.kind === 'site' || g.kind === 'search' || g.kind === 'many' || ('items' in g && g.items.length > 4);
+/** Drawn down to the bottom of its room, where the half-and-half layout has its captions. */
+const low = (g: Graphic): boolean => g.kind === 'bars' || (g.kind === 'count' && !!g.way);
 /** Half a screen is too small for a long list or a mind map. */
-const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.items.length <= (g.kind === 'steps' ? 4 : 3) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
+const fitsHalf = (g: Graphic): boolean => ('items' in g ? g.items.length <= (g.kind === 'steps' || g.kind === 'bars' ? 4 : 3) : g.kind === 'text' ? g.words.length <= 7 : g.kind !== 'site' && g.kind !== 'search');
 /**
  * A smart plan in the look's layouts: a speaker scene with a title becomes that layout, drawn exactly as the look draws it; a graphic shares the
  * frame with him where the layout has room. The opening, the comment box and the phone keep their own scenes. Picked live, so another template
@@ -160,7 +173,7 @@ function dress(shots: Shot[], look: LookMix, pages = Infinity): void {
     if (i === 0 || c.comment || c.tag || c.phone || c.on === 'clip') { before = undefined; return; }
     before = undefined; // only a layout that was really used is skipped next time
     const g = c.graphic, own = !!g && SET_LAYOUTS.includes(L) && (g.kind === 'idea' || g.kind === 'text'); // a plain line on a page: the look's own set says it instead
-    if (g && !own) { beat = false; if (SHARES.has(L) && fitsHalf(g)) { s.panel = L; before = L; last = L; } return; }
+    if (g && !own) { beat = false; if (SHARES.has(L) && fitsHalf(g) && !(L === 'split' && low(g))) { s.panel = L; before = L; last = L; } return; }
     if ((!own && (c.on !== 'face' || !c.title?.lines.length)) || L === 'full' || L === 'punch') return;
     before = L;
     const ws = (g?.kind === 'idea' ? g.text : g?.kind === 'text' ? g.words.map((w) => w.text).join(' ') : c.title!.lines.map((l) => l.text).join(' ')).split(' '), say = ws.join(' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()), score = (w: string) => wordWeight(w) - (FILL.has(w.toLowerCase()) ? 20 : 0), big = [...ws].sort((a, b) => score(b) - score(a))[0];
@@ -181,7 +194,7 @@ function dress(shots: Shot[], look: LookMix, pages = Infinity): void {
   const own2 = (Object.entries(look.layouts) as [LayoutKind, number][]).filter(([k, v]) => v > 0 && SHARES.has(k)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'frame'; run = 0;
   for (const s of shots) {
     const c = s.scene; if (!c || !covers(c) || s.panel) { run = 0; continue; }
-    if (run >= pages && c.graphic && fitsHalf(c.graphic)) { s.panel = own2; run = 0; } else run++;
+    if (run >= pages && c.graphic && fitsHalf(c.graphic)) { s.panel = own2 === 'split' && low(c.graphic) ? 'frame' : own2; run = 0; } else run++;
   }
 }
 /**
@@ -223,7 +236,7 @@ export function planEdit(e: Edit, plan: Plan | undefined, look?: LookMix): Edit 
     for (const w of c.words) { const g = groups.at(-1); if (g && part(g.words[0].s) === part(w.s)) g.words.push(w); else groups.push({ outS: Math.max(w.s, part(w.s) ? cuts[part(w.s) - 1] : 0), outE: w.e, words: [w] }); }
     return groups.map((g, i) => ({ ...g, outE: Math.min(i + 1 < groups.length ? groups[i + 1].outS : c.outE, cuts[part(g.words[0].s)] ?? Infinity) }));
   });
-  return { ...e, shots, caps: caps.map((c) => (repeated(c, shots) ? { ...c, shown: true as const } : c)), hookEnd: 0 };
+  return { ...e, shots, caps: caps.map((c) => (repeated(c, shots, plan.pages != null) ? { ...c, shown: true as const } : c)), hookEnd: 0 };
 }
 
 /** The plan's library clips on the B-roll track, in place of whatever was there. */

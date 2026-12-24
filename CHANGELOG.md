@@ -15,6 +15,10 @@ Every change is listed here. More → What's new shows customers only what they 
 - The speaker's face is found from five moments of the video instead of one
 - Final check marks a picture where nothing new comes in for too long
 - Read right now: "10 to 15" is one figure, "20 %" keeps its sign, a price belongs to what was said before its comma, "401k" is not an amount
+- Charts and messages (talk.ts): figures of one kind become one chart that grows with each figure, a figure he says went up or down draws its line, an arriving message or lead drops in as a notification, and a quoted line is typed as a chat message
+- Every spoken word is on screen, in the graphic or the caption, little words too; Final check marks one that is missing
+- Claude edit knows charts, falling and rising figures, notifications and chat; a numbered point ("1.") no longer counts as a made-up number
+- Final check no longer takes a shirt or a plant for the speaker's face
 
 ## 0.27.0 · 24 Dec 2026
 

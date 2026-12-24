@@ -27,7 +27,7 @@ test('pace: once everything in a shot has landed it does not stay for long, and 
   });
 });
 test('a figure is about what was said before its comma, and "10 to 15" is one figure', () => {
-  const count = (x: string) => smartPlan(say(OPEN + x), say(OPEN + x).at(-1)!.e + 0.4).scenes.flatMap((s) => (s.graphic?.kind === 'count' ? [s.graphic] : []));
+  const count = (x: string) => smartPlan(say(OPEN + x), say(OPEN + x).at(-1)!.e + 0.4).scenes.flatMap((s) => (s.graphic?.kind === 'count' ? [s.graphic] : s.graphic?.kind === 'bars' && s.graphic.items.length === 1 ? [{ ...s.graphic, value: s.graphic.items[0].value, label: s.graphic.items[0].text }] : []));
   assert.equal(count('Tesla was worth about $1.6 trillion, and SpaceX was worth about $1.8 trillion.')[0].label, 'Tesla');
   const r = count('They do the work of 10 to 15 hires.'); assert.deepEqual([r.length, r[0].pre, r[0].value, r[0].label], [1, '10–', 15, 'Hires']);
 });

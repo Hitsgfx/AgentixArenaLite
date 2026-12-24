@@ -117,6 +117,16 @@ function lines(ws: Tok[], max: number): TitleLine[] {
 // ---------- what a line is about ----------
 const page = (graphic: Graphic): Partial<Scene> => ({ on: 'page', graphic });
 /** "A, B, and C": the items as [from, to) token ranges, or null. */
+/** "fell about 10%", "went up almost 10%", "up 40%", "20% down": the way a figure went. "Down payment", "not up" and "lost" say nothing sure. */
+function wayOf(before: string[], after: string[]): 'up' | 'down' | undefined {
+  const b = before.join(' '), a = after.join(' '), no = /\b(not|never|n't|if|could|might|would|isn't|didn't|don't|won't)\b/; if (no.test(b)) return undefined;
+  const soft = '(?: (?:by|about|around|almost|nearly|over|another|more|than|a|to|from|just|only))*$';
+  if (new RegExp(`\\b(fell|dropped|falls|drops|sank|declined|decreased|crashed|(?:went|is|are|was|were|goes|down) ?down|down)${soft}`).test(b) || (/^(down|lower|less)$/.test(after[0] ?? '') && after[1] !== 'payment')) return 'down';
+  if (new RegExp(`\\b(rose|grew|jumped|climbed|increased|gained|soared|grows|rises|(?:went|is|are|was|were|goes) up|up)${soft}`).test(b) || /^(up|higher)( |$)/.test(a)) return 'up';
+  return undefined;
+}
+/** What arrives, and its icon. */
+const MSG: Record<string, string> = { email: 'mail', 'e-mail': 'mail', message: 'message', text: 'message', dm: 'message', notification: 'bell', lead: 'users', call: 'phone', booking: 'calendar', payment: 'dollar', order: 'cart', comment: 'message', review: 'star', sale: 'dollar', signup: 'users', 'sign-up': 'users', request: 'mail' };
 const DID = /^(bought|sold|sued|made|got|went|said|told|took|gave|came|found|built|ran|knew|thought|became|left|paid|asked|called|launched|started|decided|wanted|tried)$/;
 function listAt(w: Tok[]): { i: number; j: number; items: Tok[][]; run?: 'steps' | 'tiles' } | null {
   // "your clone, your expertise, your voice" / "more content, more videos": the same little word each time, no "and" needed
@@ -246,6 +256,21 @@ function read(w: Tok[], app: { name: string; site: string }): Hit[] {
     const cues = items.slice(0, 6).map((x) => { const c2 = cue(x), m = mockFor(say(x)); return { ...c2, ...(!c2.icon && m && { icon: MOCK_ICON[m] }) }; });
     put(list.i, list.j, list.run ? 93 : 85, () => page(kind === 'checks' ? { kind, items: cues } : { kind, items: cues, head: verbs || !headWs.length ? '' : cap(say(headWs)) }));
   }
+  // A message comes in: "you get an email", "the leads started coming in"
+  L.forEach((x, i) => {
+    const kind = MSG[x.replace(/s$/, '')]; if (!kind) return; const s0 = last(w.slice(0, i), (y, q) => !!y.p || (/^(and|but|so|then|when|because)$/.test(y.low) && i - q > 2)) + 1, e0 = until(i, 8), pre = L.slice(s0, i), post = L.slice(i + 1, e0).join(' '); if (w[i].p && /^(e-?mail|text|order|call|comment)$/.test(x) && !pre.length) return;
+    if (pre.some((y) => NOT.test(y)) || /\b(send|write|check|open|delete|ignore|need|want|without|no)\b/.test(pre.join(' '))) return;
+    const gets = /\b(get|gets|got|getting|receive|receives|received|receiving|see|saw|notice|noticed)( (?:a|an|another|one|two|three|your|my|this|the|new|more|first|text|phone|voice|\d+))*$/.test(pre.join(' ')), comes = /^(just )?(came|come|comes|coming|roll(?:ed|ing)?|pour(?:ed|ing)?|flood(?:ed|ing)?|(?:keep|kept|start|started|starts) (?:coming|rolling|pouring)|land(?:s|ed)?|arriv(?:es|ed)|pop(?:s|ped)? up)( in)?\b/.test(post);
+    if (!gets && !comes) return; const a = gets ? s0 : DET.has(L[i - 1] ?? '') ? i - 1 : DET.has(L[i - 2] ?? '') ? i - 2 : i, b = comes ? Math.min(e0, i + 1 + Math.max(2, post.split(' ').length)) : Math.min(e0, i + 5), text = w.slice(a, Math.min(b, a + 9)); while (text.length > 2 && !strong(text.at(-1)!)) text.pop();
+    put(a, b, 77, () => page({ kind: 'notify', icon: kind, text: cap(say(text)), at: w[a].s, ...(/s$/.test(x) && comes && { many: true as const }) }));
+  });
+  // Somebody's own words: "she said, I want to start Monday", "people ask me, how did you do that?"
+  L.forEach((x, i) => {
+    if (!/^(said|says|asked|asks|ask|replied|wrote|texted|messaged|commented|told)$/.test(x) || !i) return; const me = /^i$/.test(L[i - 1]), who = /^(i|he|she|they|we|people|everyone|someone|somebody|clients?|customers?|friends?|boss|mom|dad|wife|husband|guy|man|woman)$/.test(L[i - 1]); if (!who) return;
+    let k = i + 1; if (/^(me|him|her|us|them|you)$/.test(L[k] ?? '')) k++; if (k >= n || !(w[k - 1].p === ',' || w[k - 1].p === ':' || w[k].q)) return; if (/^\//.test(L[k])) return;
+    const j = Math.min(n, k + 14); if (j < n && !w[j - 1].p) return; const ws = w.slice(k, j); if (ws.length < 3) return;
+    put(k, j, 88, () => page({ kind: 'chat', ...(me && { me: true as const }), words: ws.map((y, q) => ({ text: (q ? y.t : cap(y.t)) + (q < ws.length - 1 || /[?!]/.test(y.p) ? y.p.replace(/[.;:]/, '') : ''), at: y.s })) }));
+  });
   // Numbers
   L.forEach((x, i) => {
     const m = x.match(/^([$₹€£]?)([\d][\d,]*(?:\.\d+)?)(%|k|m|b|x|\+)?$/), half = x === 'half' && L[i + 1] === 'a' && UNIT[L[i + 2]];
@@ -266,10 +291,10 @@ function read(w: Tok[], app: { name: string; site: string }): Hit[] {
     const per = /^(a|per|every)$/.test(L[k] ?? '') && TIME.test(L[k + 1] ?? '');
     const shut = !timer && !of && /[,.;:?!]/.test(w[k - 1].p); // "$1.6 trillion, and SpaceX…": what follows is about something else
     const lab0 = shut ? [] : timer ? [w[k]] : of ? gist(w.slice(Math.max(0, i - 5), i), 3) : name(w.slice(k, j), 4), money = m?.[1] || (/^(dollars?|bucks|usd)$/.test(L[k] ?? '') ? '$' : '');
-    const bare = !timer && !of && !per && money && !lab0.some((y) => strong(y) && !/^(dollars?|bucks|usd)$/.test(y.low)), from = last(w.slice(0, i), (y) => !!y.p) + 1, what = bare ? name(w.slice(from, i).filter((y) => !/^(costs?|costing|is|are|was|were|worth|around|about|paid|for|only|just|them|me|you|us)$/.test(y.low)), 4) : [], who = /^(scored|scores|scoring|got|gets|reached|reaches|hit|hits)$/.test(L[i - 1] ?? '') && i - 1 - from <= 5 ? w.slice(from, i - 1) : [], dull = post === '%' && lab0.every((y) => !strong(y) || TIME.test(y.low)) && i - from <= 6, whose = dull ? name(w.slice(from, i).filter((y) => !/^(about|around|almost|nearly|over|by|up|down|and)$/.test(y.low)), 4, true) : [], // "Tesla's stock fell about 10% that day"
-      lab1 = what.some(strong) ? what : !lab0.some(strong) && who.some(strong) ? who : whose.some(strong) ? whose : lab0, lab = lab1.some((y) => NOT.test(y.low)) ? [] : lab1, back0 = what.some(strong) && i - w.indexOf(what[0]) <= 7 ? w.indexOf(what[0]) : -1;
+    const bare = !timer && !of && !per && money && !lab0.some((y) => strong(y) && !/^(dollars?|bucks|usd)$/.test(y.low)), from = last(w.slice(0, i), (y) => !!y.p) + 1, what = bare ? name(w.slice(from, i).filter((y) => !/^(costs?|costing|is|are|was|were|worth|around|about|paid|for|only|just|them|me|you|us)$/.test(y.low)), 4) : [], who = /^(scored|scores|scoring|got|gets|reached|reaches|hit|hits)$/.test(L[i - 1] ?? '') && i - 1 - from <= 5 ? w.slice(from, i - 1) : [], way = of || timer || range ? undefined : wayOf(L.slice(Math.max(from, i - 6), i), L.slice(k, k + 2)), dull = post === '%' && (!!way || lab0.every((y) => !strong(y) || TIME.test(y.low))) && i - from <= 8, whose = dull ? name(w.slice(from, i).filter((y) => !/^(about|around|almost|nearly|over|by|up|down|and|while|actually|just|is|are|was|were|went|then)$/.test(y.low)), 4, true) : [], // "Tesla's stock fell about 10% that day"
+      lab1 = what.some(strong) ? what : !lab0.some(strong) && who.some(strong) ? who : whose.some(strong) ? whose : lab0, lab = lab1.some((y) => NOT.test(y.low)) ? [] : lab1, back0 = way && i - from <= 6 ? from : what.some(strong) && i - w.indexOf(what[0]) <= 7 ? w.indexOf(what[0]) : -1;
     const over = /^(over|almost|nearly|about|around)$/.test(L[i - 1] ?? ''), a = back >= 0 ? i - 3 : back0 >= 0 ? back0 : over ? i - 1 : of ? Math.max(0, i - 5) : i;
-    put(a, shut ? k : Math.max(k, timer ? k + 1 : j), m || half ? 74 : 60, () => page({ kind: 'count', value: v, ...(back >= 0 && { from: back }), ...(range && { from: low }), ...((money || range) && { pre: (money || '') + (range ? `${low.toLocaleString('en-US')}–` : '') }), ...(post && { post }), label: money && /^(dollars?|bucks|usd)$/.test(lab.map((y) => y.low).join(' ')) ? '' : per ? `per ${L[k + 1]}` : cap(say(lab)), at: w[i].s, to: r2(Math.max(w[i].e, w[i].s + 0.5)), ...(of && { of }), ...(timer && { timer: true as const }) }));
+    put(a, shut ? k : Math.max(k, timer ? k + 1 : j), m || half ? 74 : 60, () => page({ kind: 'count', value: v, ...(back >= 0 && { from: back }), ...(range && { from: low }), ...((money || range) && { pre: (money || '') + (range ? `${low.toLocaleString('en-US')}–` : '') }), ...(post && { post }), label: money && /^(dollars?|bucks|usd)$/.test(lab.map((y) => y.low).join(' ')) ? '' : per ? `per ${L[k + 1]}` : cap(say(lab)), at: w[i].s, to: r2(Math.max(w[i].e, w[i].s + 0.5)), ...(of && { of }), ...(timer && { timer: true as const }), ...(way && { way }) }));
   });
   L.forEach((x, i) => { if (/^(hundreds|thousands|dozens|millions|tons|loads)$/.test(x) && L[i + 1] === 'of') { const g = name(w.slice(i + 2, until(i + 2, 5)), 3); if (g.length) put(i, i + 2 + g.length, 72, () => page({ kind: 'many', text: `${cap(x)} of ${say(g)}`, icon: iconOf(g) ?? MOCK_ICON[mockFor(say(g)) ?? 'files'], at: w[i].s })); } });
   // Up or down: only for things a chart can show
@@ -359,12 +384,27 @@ export function smartPlan(words: Word[], srcDur: number, o: { clips?: ClipHit[];
   const all = calm(fill(keep, T, zoom), end, T.map((x, i) => ({ s: x.s, clause: i > 0 && /[.?!;:]/.test(T[i - 1].p) })) /* a sentence starts here; a list's commas don't count */, clock).map((s) => (s.on === 'page' && s.graphic ? early(s, s) : s)); // lengths as they play, after the pauses are cut; a graphic's first item is there from its first frame
   const cut = onPauses(halves(all, T, end, clock, pace.longest, (ws, was) => { const line = type(ws); return was.on === 'page' || ws.at(-1) === T.at(-1) || !line ? { on: 'face', zoom: zoom(), ...titled(ws) } : line; }), T, end, clock);
   const fin = cut.at(-1); if (fin?.graphic?.kind === 'text' && !fin.graphic.tone && cut.length > 1) { const t = titled(T.filter((x) => x.s >= fin.start - 0.1)); if (t.title) cut[cut.length - 1] = { start: fin.start, on: 'face', zoom: zoom(), ...t }; } // he has the last word
+  charts(cut);
   for (const c of placeClips(cut, o.clips ?? [], end, clock)) clips[c.name] = c;
   return { name: 'Smart AI edit', by: 'smart', pages: pace.pages, clips, ...finish(cut, T, end, o.effects) };
 }
+/**
+ * Figures of one kind, scene after scene, each with its own name: one chart that grows a column with each figure, in place of one counter after another.
+ * Not for a series of the same thing (its names would repeat), and not when one column would be too small to see.
+ */
+export function charts(cut: Scene[]): void {
+  type Count = Extract<Graphic, { kind: 'count' }>; const one = (s?: Scene): Count | null => (s?.graphic?.kind === 'count' && !s.graphic.of && !s.graphic.timer && !s.graphic.way && s.graphic.from == null && s.graphic.label && s.graphic.value > 0 ? s.graphic : null);
+  for (let i = 0; i < cut.length; i++) {
+    const a = one(cut[i]); if (!a) continue; const at = [i], run = [a]; // the next figure may have one scene before it that leads in ("OpenAI's GPT scored…")
+    for (let j = i + 1, gap = 0; j < cut.length && run.length < 4 && gap < 2; j++) { const b = one(cut[j]); if (b && b.pre === a.pre && b.post === a.post) { at.push(j); run.push(b); gap = 0; } else if (cut[j].graphic?.kind === 'count') break; else gap++; }
+    const v = run.map((x) => x.value); if (run.length > 1 && new Set(run.map((x) => x.label.toLowerCase())).size === run.length && Math.min(...v) / Math.max(...v) > 0.04)
+      run.forEach((x, k) => { const s = cut[at[k]]; s.graphic = { kind: 'bars', ...(a.pre && { pre: a.pre }), ...(a.post && { post: a.post }), items: run.slice(0, k + 1).map((y, q) => ({ text: y.label, value: y.value, at: q < k ? s.start : x.at, of: run.length })) }; });
+    i = at.at(-1)!;
+  }
+}
 /** The last step for every generated plan: nothing lands too late to be read, every moment is inside its scene, the words are ready for a recipe's type, and the sounds sit on the moments. */
 export function finish(cut: Scene[], T: Tok[], end: number, effects?: boolean): Pick<Plan, 'look' | 'end' | 'scenes' | 'sounds' | 'pics' | 'files'> {
-  cut.forEach((s, i) => { const stop = cut[i + 1]?.start ?? end; seen(s, stop); fit(s, s.start, stop); if (s.title || s.graphic?.kind === 'text') s.said = saidOf(T.filter((x) => x.s >= s.start - 0.1 && x.s < stop - 0.15)); fit(s.said, s.start, stop); });
+  cut.forEach((s, i) => { const stop = cut[i + 1]?.start ?? end; seen(s, stop); fit(s, s.start, stop); if (s.title || s.graphic?.kind === 'text') s.said = saidOf(T.filter((x) => x.s >= s.start - 0.1 && x.s < stop - 0.1)); fit(s.said, s.start, stop); });
   return { look: 'pack', end, scenes: cut, sounds: effects === false ? [] : sounds(cut), pics: {}, files: {} };
 }
 /** The speaker's title for some words: their own clause when it is short, else the hardest ones. */
@@ -376,7 +416,7 @@ function saidOf(ws: Tok[]): TypeWord[] {
   return ws.map((x, i) => ({ text: x.t + (x.p === '?' ? '?' : ''), at: x.s, ...(cuts.has(i) && { cut: true as const }) }));
 }
 /** When the last thing of a scene has landed. */
-const landed = (s: Scene): number => { const g = s.graphic; if (!g) return Math.max(s.start, ...(s.title?.lines.map((l) => l.at) ?? [])); return 'items' in g ? Math.max(...g.items.map((c) => c.at)) : g.kind === 'text' ? g.words.at(-1)!.at : g.kind === 'count' ? g.to : g.kind === 'flow' || (g.kind === 'versus' && g.b) ? g.b!.at : g.kind === 'versus' ? g.strike ?? g.a.at : g.kind === 'search' ? g.send + 0.6 : g.kind === 'site' ? s.start + 1.6 : g.at + 0.6; };
+const landed = (s: Scene): number => { const g = s.graphic; if (!g) return Math.max(s.start, ...(s.title?.lines.map((l) => l.at) ?? [])); return 'items' in g ? Math.max(...g.items.map((c) => c.at)) : g.kind === 'text' || g.kind === 'chat' ? g.words.at(-1)!.at : g.kind === 'count' ? g.to : g.kind === 'flow' || (g.kind === 'versus' && g.b) ? g.b!.at : g.kind === 'versus' ? g.strike ?? g.a.at : g.kind === 'search' ? g.send + 0.6 : g.kind === 'site' ? s.start + 1.6 : g.at + 0.6; };
 /**
  * No long still: a shot over the limit gives its second half to a new one, cut where a clause or a joining word starts (else at a breath), nearest the
  * middle. Both halves keep the shortest length, and everything the first one shows has landed before the cut.
@@ -404,7 +444,7 @@ function onPauses(list: Scene[], T: Tok[], end: number, clock: (t: number) => nu
   const out = [...list], spots = T.flatMap((x, k) => (k && breaks(T, k, clock) ? [r2(x.s - 0.08)] : []));
   for (let i = 1; i < out.length; i++) {
     const s = out[i], prev = out[i - 1], stop = out[i + 1]?.start ?? end; if (s.phone || s.comment || s.kept || spots.some((t) => Math.abs(t - s.start) < 0.06)) continue;
-    const g = s.graphic, second = g && ('items' in g ? g.items[1]?.at : g.kind === 'text' ? g.words[2]?.at : 'at' in g ? g.at + 0.5 : undefined);
+    const g = s.graphic, second = g && ('items' in g ? g.items[1]?.at : g.kind === 'text' || g.kind === 'chat' ? g.words[2]?.at : 'at' in g ? g.at + 0.5 : undefined);
     const ok = spots.filter((t) => Math.abs(t - s.start) <= 1.3 && clock(t) - clock(prev.start) >= (i === 1 ? HOLD.edge : HOLD.mid) * 0.9 && clock(stop) - clock(t) >= (i === out.length - 1 ? HOLD.edge : HOLD.mid) * 0.9 && (t > s.start ? t <= (second ?? Infinity) : t >= landed(prev) + (prev.graphic ? 0.5 : -9)));
     const to = ok.sort((a, b) => Math.abs(a - s.start) - Math.abs(b - s.start))[0]; if (to == null) continue;
     const retitle = (x: Scene, a: number, b: number): Scene => (x.on === 'face' && !x.tag && x.title ? { ...x, title: titled(T.filter((w) => w.s >= a - 0.05 && w.s < b - 0.05)).title ?? undefined } : x);
@@ -446,6 +486,7 @@ function shown(s: Scene): number {
   const g = s.graphic;
   if (s.phone) return s.phone.hello ? s.start : s.phone.type?.[0]?.at ?? s.start;
   if (g?.kind === 'text') return g.words[0].at;
+  if (g?.kind === 'chat') return s.start; // the three dots are there first
   return g && 'items' in g && (g.kind !== 'checks' || g.items.length > 1) ? g.items[0].at : s.start;
 }
 /** The speaker fills the blank: he says the words before a graphic starts, and it comes in on its own first word. */
@@ -464,7 +505,7 @@ const HOLD = { edge: 2.4, mid: 2.0 };
  * the next scene early, and that scene's first item comes in at once, so the page is never empty. He always opens the video.
  */
 function calm(list: Scene[], end: number, starts: { s: number; clause: boolean }[], clock: (t: number) => number = (t) => t): Scene[] {
-  const weight = (s: Scene) => { const g = s.graphic; if (s.comment || s.phone) return 6; if (!g) return s.title ? 1.5 : 1; return ['count', 'versus', 'trend', 'flow'].includes(g.kind) ? 5 : 'items' in g ? 4 : g.kind === 'text' ? 3 : 2; };
+  const weight = (s: Scene) => { const g = s.graphic; if (s.comment || s.phone) return 6; if (!g) return s.title ? 1.5 : 1; return ['count', 'versus', 'trend', 'flow', 'bars', 'chat', 'notify'].includes(g.kind) ? 5 : 'items' in g ? 4 : g.kind === 'text' ? 3 : 2; };
   const fin0 = clock(end), min = (s: Scene) => (clock(s.start) < Math.min(4, fin0 * 0.25) || clock(s.start) > fin0 - Math.min(10, fin0 * 0.3) ? HOLD.edge : HOLD.mid) * Math.min(1, fin0 / 30); // a short video's hook and ending are short too, and so are its scenes
   const clauseAt = (t: number) => t <= 0.01 || !!starts.find((x) => Math.abs(x.s - 0.08 - t) < 0.03)?.clause;
   const out = [...list], len = (k: number) => clock(out[k + 1]?.start ?? end) - clock(out[k].start);
@@ -503,7 +544,7 @@ export function early(s: Scene, from: Scene): Scene {
   const at = from.start + 0.1, g = s.graphic;
   const head = from.title && g && (g.kind === 'tiles' || g.kind === 'hub') && !g.head ? from.title.lines.map((l) => l.text).join(' ').toLowerCase().replace(/[,.:;]+$/, '').replace(/(\s+(is|are|the|a|an|of|to|and|that|be|was))+$/, '').replace(/^./, (c) => c.toUpperCase()) : undefined; // a lead-in heads its list without its last small words
   const lead = <T extends { at: number }>(c: T) => ({ ...c, at: Math.min(c.at, at) });
-  const g2: Graphic | undefined = !g ? g : g.kind === 'text' ? { ...g, words: [lead(g.words[0]), ...g.words.slice(1)] } : 'items' in g && g.items.length ? { ...g, items: [lead(g.items[0]), ...g.items.slice(1)], ...(head && { head }) } : g.kind === 'count' ? { ...g, at: Math.min(g.at, at) } : g;
+  const g2: Graphic | undefined = !g ? g : g.kind === 'text' ? { ...g, words: [lead(g.words[0]), ...g.words.slice(1)] } : g.kind === 'bars' ? { ...g, items: [lead(g.items[0]), ...g.items.slice(1)] } : 'items' in g && g.items.length ? { ...g, items: [lead(g.items[0]), ...g.items.slice(1)], ...(head && { head }) } : g.kind === 'count' ? { ...g, at: Math.min(g.at, at) } : g;
   return { ...s, start: from.start, ...(g2 && { graphic: g2 }), ...(s.title && !g && { title: { ...s.title, lines: [lead(s.title.lines[0]), ...s.title.lines.slice(1)] } }) };
 }
 /** A title of one word says little: the rest of its clause comes with it, or the words just before it. */
@@ -520,7 +561,7 @@ function seen(s: Scene, stop: number): void {
   const g = s.graphic, len = stop - s.start, by = (at: number, room: number) => Math.max(s.start + 0.1, Math.min(at, stop - room));
   for (const l of s.title?.lines ?? []) { l.at = by(l.at, 0.8); if (l.mark != null) l.mark = Math.max(l.at + 0.15, by(l.mark, 0.55)); }
   if (!g) return;
-  if (g.kind === 'text') { g.words.forEach((x, i) => { x.at = by(x.at, 0.45 + (g.words.length - 1 - i) * 0.07); }); return; }
+  if (g.kind === 'text' || g.kind === 'chat') { g.words.forEach((x, i) => { x.at = by(x.at, 0.45 + (g.words.length - 1 - i) * 0.07); }); return; }
   if (g.kind === 'search') { g.send = by(g.send, 0.95); g.type.at = Math.min(g.type.at, g.send - 0.35); g.type.to = Math.min(g.type.to, g.send - 0.05); }
   else if (g.kind === 'site') { g.url.at = s.start + 0.12; g.url.to = s.start + Math.min(0.9, len * 0.4); }
   else if (g.kind === 'count') { g.at = by(g.at, 1.1); g.to = Math.min(stop - 0.3, g.at + Math.max(0.6, g.to - g.at)); }

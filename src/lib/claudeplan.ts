@@ -6,7 +6,7 @@ import type { LibRow } from './libindex.ts';
 import type { Seg, Word } from './style.ts';
 import { toOut } from './director.ts';
 import { FILL } from './keyword.ts';
-import { breaks, drawnIcon, early, finish, NUMW, titled, tokensOf, type Tok } from './smart.ts';
+import { breaks, charts, drawnIcon, early, finish, NUMW, titled, tokensOf, type Tok } from './smart.ts';
 import { PACE, type Pace } from './recipes.ts';
 
 /** The script as Claude reads it. phrases[i] = the number of the first word of phrase i. */
@@ -24,7 +24,7 @@ const figures = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((x) =>
  * null = nothing usable.
  */
 export function planOf(out: ClaudeOut, s: Script, o: { clips?: Record<string, LibRow>; effects?: boolean; pace?: Pace } = {}): { plan: Plan | null; problems: string[] } {
-  const { T, phrases, end, clock } = s, problems: string[] = [], pace = o.pace ?? PACE, said = new Set(T.flatMap((x) => [...figures(x.t), ...(NUMW[x.low] ? [NUMW[x.low]] : [])]));
+  const { T, phrases, end, clock } = s, problems: string[] = [], pace = o.pace ?? PACE, said = new Set(T.flatMap((x) => [...figures(x.t), ...(NUMW[x.low] ? [NUMW[x.low]] : /^(one|first)$/.test(x.low) ? [1] : [])]));
   if (!T.length || !out?.scenes?.length) return { plan: null, problems: ['There are no scenes.'] };
   const list: { c: ClaudeScene; n: number; a: number }[] = [];
   out.scenes.forEach((c, n) => {
@@ -44,7 +44,7 @@ export function planOf(out: ClaudeOut, s: Script, o: { clips?: Record<string, Li
     const first = items[0] && { ...items[0], at: +(start + 0.1).toFixed(2) }; // the first of a pair is there from the start: no empty frame
     let gr: Graphic | null = null;
     if (c.show === 'graphic') {
-      const wrong = [text, ...items.map((x) => x.text), ...(g.kind === 'count' ? [`${g.value}`] : [])].flatMap(figures).filter((f) => !said.has(f));
+      const wrong = [text, ...items.map((x) => x.text), ...(g.kind === 'count' || (g.kind === 'trend' && g.value) ? [`${g.value}`] : [])].flatMap(figures).filter((f) => !said.has(f));
       if (wrong.length) bad(`it shows ${wrong.join(', ')}, which he does not say.`);
       else if ([text, ...items.map((x) => x.text)].some((x) => x.split(/\s+/).length > 9)) bad('a label is too long. Five words at most.');
       else switch (g.kind) {
@@ -53,7 +53,14 @@ export function planOf(out: ClaudeOut, s: Script, o: { clips?: Record<string, Li
         case 'checks': if (items.length && items.length <= 4) gr = { kind: 'checks', items, ...(text && { head: text }) }; else bad('checks needs 1 to 4 items.'); break;
         case 'flow': if (items.length === 2) gr = { kind: 'flow', a: first, b: items[1] }; else bad('flow needs exactly two items.'); break;
         case 'versus': if (items.length === 2 && !g.strike) gr = { kind: 'versus', a: first, b: items[1] }; else if (items.length) gr = { kind: 'versus', a: first, strike: +Math.min(stop - 0.5, items[0].at + 0.6).toFixed(2) }; else bad('versus needs one or two items.'); break;
-        case 'trend': if (text) gr = { kind: 'trend', up: g.up, text, at: inside(g.word) }; else bad('trend needs a text.'); break;
+        case 'trend': if (text && g.value) gr = { kind: 'count', value: g.value, ...(g.pre && { pre: g.pre }), ...(g.post && { post: g.post }), label: text, at: inside(g.word), to: +(inside(g.word) + 0.7).toFixed(2), way: g.up ? 'up' : 'down' }; else if (text) gr = { kind: 'trend', up: g.up, text, at: inside(g.word) }; else bad('trend needs a text.'); break;
+        case 'notify': if (text) gr = { kind: 'notify', icon: drawnIcon(g.icon || 'bell'), text, at: inside(g.word) }; else bad('notify needs a text.'); break;
+        case 'chat': { // his own words, never Claude's: from the first quoted word to the end of the scene
+          const q = Math.min(b - 1, Math.max(a, g.word)), said = T.slice(q, b);
+          if (said.length < 2 || said.length > 14) bad('chat needs 2 to 14 quoted words, from `word` to the end of the scene.');
+          else gr = { kind: 'chat', words: said.map((x, i) => ({ text: x.t + (i < said.length - 1 || /[?!]/.test(x.p) ? x.p.replace(/[.;:]/, '') : ''), at: x.s })), ...(T.slice(Math.max(0, q - 4), q).some((x) => x.low === 'i') && { me: true as const }) };
+          break;
+        }
         case 'mock': if (g.what && text) gr = { kind: 'mock', what: g.what, text, at: start }; else bad('mock needs what and text.'); break;
         case 'idea': if (text) gr = { kind: 'idea', icon: drawnIcon(g.icon || 'star'), text, at: start }; else bad('idea needs a text.'); break;
         default: bad('graphic.kind is missing.');
@@ -78,6 +85,7 @@ export function planOf(out: ClaudeOut, s: Script, o: { clips?: Record<string, Li
   });
   const graphics = cut.filter((x) => x.on !== 'face' && x.graphic?.kind !== 'text').length; if (cut.length > 4 && graphics > cut.length * 0.6) problems.push(`${graphics} of ${cut.length} scenes are graphics or clips. He must lead in more of them.`);
   if (cut.length > 5 && !graphics) problems.push('There is no graphic at all. Give the strongest lines one.');
+  charts(cut); // figures one after the other become one chart that grows
   const done = finish(cut, T, end, o.effects);
   for (const k of keys) { const w = done.scenes[k.i].said?.find((x) => Math.abs(x.at - k.at) < 0.06); if (w) w.key = true; }
   return { plan: { name: 'Claude edit', by: 'claude', pages: pace.pages, clips: used, ...done }, problems };

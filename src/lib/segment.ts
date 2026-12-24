@@ -1,5 +1,6 @@
 // Subject cut-out in the browser: MediaPipe selfie segmentation (multiclass model: hair, face,
 // body, clothes vs background). Gives a soft person matte per frame, smoothed over time.
+import type { Face } from './rules';
 import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -36,12 +37,13 @@ function eyes(res: { detections: { boundingBox?: { originX: number; originY: num
 }
 
 /** The largest face in a frame, as shares of it. One detector for many frames; null = not available here. */
-export async function faceFinder(): Promise<{ find: (c: HTMLCanvasElement) => { x: number; y: number; w: number; h: number } | null; close: () => void } | null> {
+export async function faceFinder(): Promise<{ find: (c: HTMLCanvasElement, about?: Face) => { x: number; y: number; w: number; h: number } | null; close: () => void } | null> {
   try {
     const { FaceDetector } = await import('@mediapipe/tasks-vision');
     const det = await FaceDetector.createFromOptions(await fileset(), { baseOptions: { modelAssetPath: FACE_MODEL, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.4 });
     return {
-      find: (c) => { const b = det.detect(c).detections.map((d) => d.boundingBox!).filter(Boolean).sort((p, q) => q.width * q.height - p.width * p.height)[0]; return b ? { x: b.originX / c.width, y: b.originY / c.height, w: b.width / c.width, h: b.height / c.height } : null; },
+      // about: where his face is known to be. A shirt or a plant is sometimes taken for a second face.
+      find: (c, about) => { const b = det.detect(c).detections.map((d) => d.boundingBox!).filter((q) => q && (!about?.h || Math.hypot(q.originX + q.width / 2 - about.x * c.width, q.originY + q.height / 2 - about.y * c.height) < 1.2 * about.h * c.height)).sort((p, q) => q.width * q.height - p.width * p.height)[0]; return b ? { x: b.originX / c.width, y: b.originY / c.height, w: b.width / c.width, h: b.height / c.height } : null; },
       close: () => det.close(),
     };
   } catch (e) { console.warn('face detector unavailable', e); return null; }

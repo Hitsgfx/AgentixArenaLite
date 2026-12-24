@@ -10,7 +10,7 @@ import { faceFinder, loadSegmenter } from './segment';
 import { load3D } from './three3d';
 import { showsBroll } from './layouts';
 import { outToSrc, usesCutout, type Edit } from './style';
-import { cutMarks, faceMark, layoutMarks, jumpMarks, paceMarks, shotOf, sortMarks, wordMarks, type Box, type Mark, type Moment } from './finalcheck';
+import { cutMarks, faceMark, layoutMarks, lostMarks, jumpMarks, paceMarks, shotOf, sortMarks, wordMarks, type Box, type Mark, type Moment } from './finalcheck';
 import type { Hit } from './text';
 import type { Pack } from './packs';
 import type { Timeline } from './tracks';
@@ -75,7 +75,7 @@ export async function runCheck(o: CheckInput, onPicture: (p: Picture) => void, s
   const { edit, pack, W, H, look, timeline } = o, rec = recorder(W, H);
   const base = { ...look, face: o.face }, over: OverlayCtx = { frame: () => null, pack, text: look.text, capStyle: look.capStyle };
   const moments = await readTexts(o, rec, signal);
-  const marks = [...wordMarks(edit), ...paceMarks(edit), ...jumpMarks(edit), ...layoutMarks(moments, edit, W, H)];
+  const marks = [...wordMarks(edit), ...paceMarks(edit), ...(o.captions ? lostMarks(edit) : []), ...jumpMarks(edit), ...layoutMarks(moments, edit, W, H)];
 
   // One picture per shot, at the moment most of its text is up (the last one, when it stays).
   const shots = edit.shots.map((s, shot) => {
@@ -115,7 +115,7 @@ export async function runCheck(o: CheckInput, onPicture: (p: Picture) => void, s
       const px = small.getContext('2d')!.getImageData(0, 0, small.width, small.height).data; let sum = 0, sq = 0, n = 0;
       for (let i = 0; i < px.length; i += 28) { const l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]; sum += l; sq += l * l; n++; }
       if (Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) < 4 && !(wants && missing)) marks.push({ kind: 'blank', shot, t, text: 'Nothing to see in this shot' });
-      const f = raw && place && !wants ? faces?.find(raw.img as HTMLCanvasElement) : null, p = place; // under a clip there is no face to cover
+      const f = raw && place && !wants ? faces?.find(raw.img as HTMLCanvasElement, o.face) : null, p = place; // under a clip there is no face to cover
       if (f && p) {
         const [q, win] = p, box = { s: '', x0: Math.max(win.x, q.dx + f.x * q.dw), y0: Math.max(win.y, q.dy + f.y * q.dh), x1: Math.min(win.x + win.w, q.dx + (f.x + f.w) * q.dw), y1: Math.min(win.y + win.h, q.dy + (f.y + f.h) * q.dh) };
         // He hardly moves within a shot, so its face is held against every caption of the shot, not only this moment's.

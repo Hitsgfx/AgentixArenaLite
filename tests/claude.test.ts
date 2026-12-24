@@ -45,7 +45,17 @@ test('what breaks a rule is named by scene and never drawn', () => {
   wrong((o) => { o.scenes[0].show = 'graphic'; }, /graphic.kind is missing|first scene must be/); wrong((o) => { o.scenes[3].phrase = 0; }, /Scene 4 starts at phrase 0/);
   wrong((o) => { o.scenes[3].phrase = 99; }, /no higher than/); wrong((o) => { o.scenes[3].show = 'clip'; o.scenes[3].clip = 'c9'; }, /no clip "c9"/);
   wrong((o) => { o.scenes[4].graphic.items.length = 1; }, /needs 2 to 6 items/);
+  const one = good(); one.scenes[4].graphic.text = '1. What we did'; assert.deepEqual(planOf(one, S).problems, [], 'he says "one tool", so a point may be numbered 1');
   assert.equal(planOf({ scenes: [], missing: '' }, S).plan, null); assert.equal(planOf(null as any, S).plan, null);
+});
+test('new graphics: scores in a row become one chart, a trend shows how much, a quote is his own words', () => {
+  const ws = say('Three models were tested this week. The first one scored 65, the second one scored 61, and the third one scored 59. Our bill then fell by 40% in one month. She said, I want to start on Monday. An email came in right after that. And that is why we changed everything here.'), S2 = scriptOf(ws, ws.at(-1)!.e + 0.3);
+  const w = (x: string) => S2.T.findIndex((y) => y.t === x || y.low === x), p = (x: string) => S2.phrases.findLastIndex((k) => k <= w(x));
+  const score = (v: number, name: string) => sc(p(`${v}`), 'graphic', {}, { kind: 'count', value: v, text: name, word: w(`${v}`) });
+  const { plan, problems } = planOf({ missing: '', scenes: [sc(0, 'words'), score(65, 'First'), score(61, 'Second'), score(59, 'Third'), sc(p('bill'), 'graphic', {}, { kind: 'trend', value: 40, post: '%', text: 'Our bill', word: w('40%'), up: false }), sc(p('monday'), 'graphic', {}, { kind: 'chat', word: w('want') - 1 }), sc(p('email'), 'graphic', {}, { kind: 'notify', icon: 'mail', text: 'An email came in', word: w('email') }), sc(p('changed'), 'words')] }, S2);
+  assert.ok(!problems.some((x) => /needs|does not say/.test(x)), problems.join()); readPlan(JSON.stringify(plan)); const g = plan!.scenes.map((x) => x.graphic as any);
+  assert.deepEqual(g.slice(1, 4).map((x) => x.items.length), [1, 2, 3]); assert.ok(g.slice(1, 4).every((x) => x.kind === 'bars' && x.items[0].of === 3));
+  assert.equal(g[4].kind, 'count'); assert.equal(g[4].way, 'down'); assert.equal(g[5].words.map((x: any) => x.text).join(' '), 'I want to start on Monday'); assert.equal(g[5].me, undefined); assert.equal(g[6].kind, 'notify');
 });
 test('clips: the listed ones only, each once, 8 seconds apart', () => {
   const row = (id: string) => ({ id, name: `${id}.mp4`, folder_path: '', tab: 'broll' }) as any, o = good(); o.scenes[3] = sc(o.scenes[3].phrase, 'clip', { clip: 'c1' }); o.scenes[5] = sc(o.scenes[5].phrase, 'clip', { clip: 'c1' });

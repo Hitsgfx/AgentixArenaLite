@@ -8,6 +8,7 @@ import { drawIcon, isObject } from './icons.ts';
 import { slotsFor } from './drawn.ts';
 import { mix } from './basebg.ts';
 import { FILL, wordWeight } from './keyword.ts';
+import { drawBars, drawChat, drawNotify, drawWay, type Plate } from './talk.ts';
 import { clamp01, inOut, lerp, outExpo, popIn } from './ease.ts';
 import { resetTracking, setText } from './text.ts';
 
@@ -134,7 +135,11 @@ export function skinGraphic(g: C, pack: Pack, T0: Theme, skin: Skin, s: Graphic,
     else if (c.icon && !c.icon.startsWith('mock:')) icon(g, T, c.icon, bx, by, z * (isObject(c.icon) ? 1.15 : 0.9), p); else fit(g, T, c.text.replace(/^(No|The|A) /, '').charAt(0), bx, by, z, z, z * 0.95, T.accent);
     if (flat) fit(g, T, c.text, -cw / 2 + ch * 0.95, 0, cw - ch * 1.1, ch * 0.78, 92, T.ink, { left: true }); else fit(g, T, c.text, 0, ch * 0.27, cw - 36, ch * 0.34, 64, T.ink);
   });
+  const card: Plate = (x, y, cw, ch, hot, seed) => plate(g, T0, skin, x, y, cw, ch, hot, seed);
   switch (s.kind) {
+    case 'bars': return drawBars(g, T0, s, w, wide ? h : h * 0.86, t);
+    case 'notify': return drawNotify(g, Tp, T0, s, w, h, t, start, card);
+    case 'chat': return drawChat(g, Tp, T0, { ...s, words: s.words.map(on) }, w, h, t, start);
     case 'text': {
       const ws = s.words.map(on);
       if (paper && !wide) { swing(g, t, start - 0.2, w / 2, h / 2, () => sheet(g, -w / 2 + 20, -h * 0.4, w - 40, h * 0.8)); return spoken(g, s.tone === 'bad' ? { ...Tp, accent: RED } : Tp, skin, ws, { x: 80, y: h * 0.16, w: w - 160, h: h * 0.68 }, t, { left: true, max: 170 }); }
@@ -158,6 +163,11 @@ export function skinGraphic(g: C, pack: Pack, T0: Theme, skin: Skin, s: Graphic,
         const q = since(t, on - 0.05, 0.28), ink = s.value === 0 ? RED : Tp.accent, sw = Math.min(w * 0.82, 820); swing(g, t, start - 0.3, w / 2, h / 2, () => sheet(g, -w / 2 + 30, -h / 2, w - 60, h));
         if (q > 0) { g.save(); g.translate(w / 2, y + (wide ? 8 : 0)); const k = lerp(1.5, 1, outExpo(q)); g.scale(k, k); g.rotate(-0.07); g.globalAlpha *= clamp01(q * 3) * 0.92; g.strokeStyle = ink; g.lineWidth = 9; rr(g, -sw / 2, -nh * 0.42, sw, nh * 0.84, 16); g.stroke(); g.lineWidth = 3; rr(g, -sw / 2 + 16, -nh * 0.42 + 16, sw - 32, nh * 0.84 - 32, 8); g.stroke(); fit(g, Tp, num, 0, 0, sw - 90, nh * 0.7, 300, ink); g.restore(); }
         return spoken(g, { ...Tp, accent: Tp.ink }, skin, paced(s.label, start + 0.2), { x: 80, y: wide ? h * 0.68 : h * 0.62, w: w - 160, h: h * (wide ? 0.24 : 0.24) }, t, { max: 96 });
+      }
+      if (s.way) { // which way it went, under the figure
+        const c = T0.accent, nw = wide ? w * 0.5 : w, fh = wide ? h * 0.62 : h * 0.3; fit(g, T0, num, nw / 2, wide ? h * 0.36 : fh * 0.55, nw, fh, 320, c);
+        spoken(g, { ...T0, accent: T0.ink }, skin, paced(s.label, start + 0.05), { x: 0, y: wide ? h * 0.66 : fh, w: nw, h: wide ? h * 0.3 : h * 0.16 }, t, { max: wide ? 96 : 130 });
+        return drawWay(g, s.way === 'up', c, wide ? w * 0.55 : w * 0.06, wide ? h * 0.12 : h * 0.54, wide ? w * 0.41 : w * 0.88, wide ? h * 0.7 : h * 0.36, since(t, on, 1.2), t, T0.bg);
       }
       const k = popIn(since(t, on - 0.1, 0.5)); g.save(); g.globalAlpha *= clamp01(k * 3); g.translate(w / 2, y); g.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k); g.shadowColor = rgba(T0.accent, 0.55); g.shadowBlur = 50 + 14 * Math.sin(t * 2.2); fit(g, T0, num, 0, 0, w, nh, 420, T0.accent); g.restore();
       const bar = outExpo(since(t, s.at, Math.max(0.8, s.to - s.at + 0.6))), bw = w * 0.5, by = y + nh * 0.56; box(g, (w - bw) / 2, by, bw, 8, 4, rgba('#ffffff', 0.14)); box(g, (w - bw) / 2, by, bw * bar, 8, 4, T0.accent); if (s.of) fit(g, T0, `out of ${s.of}`, w / 2, by + 44, w, 44, 40, T0.soft, { body: true });

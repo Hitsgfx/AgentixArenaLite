@@ -7,6 +7,7 @@ import { contrast, mix } from './basebg.ts';
 import { clamp01, inOut, lerp, outExpo, popIn } from './ease.ts';
 import { drawIcon, isObject } from './icons.ts';
 import { slotsFor } from './drawn.ts';
+import { drawBars, drawChat, drawNotify, drawWay } from './talk.ts';
 import { layWords, lineText, resetTracking, setText } from './text.ts';
 
 type C = CanvasRenderingContext2D;
@@ -178,14 +179,18 @@ function stack(g: C, T: Theme, s: { items: Cue[]; head: string }, t: number, sta
 export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number, tall = false, feed = false) {
   // what is due at the cut is already in place on its first frame: a cut never lands on an empty page (later items still come in on their words)
   const landed = <X extends { at: number }>(c: X) => (c.at <= start + 0.2 ? { ...c, at: c.at - 0.6 } : c);
-  if (s.kind === 'text') s = { ...s, words: s.words.map(landed) }; else if ('items' in s && s.items.length) s = { ...s, items: [landed(s.items[0]), ...s.items.slice(1)] };
+  if (s.kind === 'text' || s.kind === 'chat') s = { ...s, words: s.words.map(landed) }; else if (s.kind === 'bars') { /* old columns stand already, see drawBars */ } else if ('items' in s && s.items.length) s = { ...s, items: [landed(s.items[0]), ...s.items.slice(1)] };
   const show = tall ? SHOW : feed ? 3 : Infinity;
   if (tall && (s.kind === 'tiles' || s.kind === 'hub')) return stack(g, T, s, t, start - 0.14);
   if (feed && s.kind === 'tiles' && s.items.length > 3) return stack(g, T, s, t, start - 0.14, 3);
   start -= 0.14; // already landing on the first frame: a cut never shows an empty page
   const e = outExpo(since(t, start, 0.55)), float = Math.sin((t - start) * 1.1) * 7;
   g.save(); g.translate(0, float);
+  const inBox = (f: () => void) => { g.save(); g.translate(80, 300); f(); g.restore(); };
   switch (s.kind) {
+    case 'bars': inBox(() => drawBars(g, T, s, 920, 1040, t)); break;
+    case 'notify': inBox(() => drawNotify(g, T, T, s, 920, 1000, t, start, (x, y, w, h, hot) => card(g, T, x, y, w, h, 40, T.card, hot ? T.accent : T.line))); break;
+    case 'chat': inBox(() => drawChat(g, T, T, s, 920, 1000, t, start)); break;
     case 'search': {
       const y = lerp(760, 560, inOut(since(t, s.send, 0.5))), q = typed(s.type, t);
       g.save(); g.globalAlpha *= clamp01(e * 2); g.translate(0, 80 * (1 - e)); card(g, T, 70, y - 84, 940, 168, 84); lens(g, 160, y - 8, 28, T.accent); small(g, T, 62);
@@ -202,6 +207,7 @@ export function drawGraphic(g: C, T: Theme, s: Graphic, t: number, start: number
       g.restore(); g.restore(); pointer(g, CX + 40, 800, t, Math.max(start + 0.9, s.url.to + 0.25)); break;
     }
     case 'count': {
+      if (s.way) drawWay(g, s.way === 'up', s.way === 'up' ? T.accent : RED, 150, 1180, 780, 230, since(t, Math.min(s.at, start + 0.15), 1.2), t, T.bg);
       const p = outExpo(since(t, s.at, Math.max(0.5, s.to - s.at))), v = lerp(s.from ?? 0, s.value, p), dec = Number.isInteger(s.value) ? 0 : 1, num = `${s.pre ?? ''}${v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec })}${s.post ?? ''}`, ring = s.of || s.timer;
       if (ring) { g.lineCap = 'round'; g.lineWidth = 44; g.strokeStyle = T.line; g.beginPath(); g.arc(CX, 740, 330 * e, 0, 7); g.stroke(); const f = s.of ? (s.value / s.of) * p : since(t, s.at, Math.max(0.6, s.to - s.at + 0.25)); if (f > 0) { g.strokeStyle = T.accent; g.beginPath(); g.arc(CX, 740, 330 * e, -1.5708, -1.5708 + 6.2832 * Math.min(0.9999, f)); g.stroke(); } }
       else { const k = since(t, s.to, 0.6); if (k > 0 && k < 1) for (let i = 0; i < 12; i++) { const a = i * 0.5236, r0 = 300 + 130 * outExpo(k); line(g, [[CX + Math.cos(a) * r0 * 1.3, 740 + Math.sin(a) * r0], [CX + Math.cos(a) * (r0 * 1.3 + 60 * (1 - k)), 740 + Math.sin(a) * (r0 + 50 * (1 - k))]], 12, T.accent); } }
